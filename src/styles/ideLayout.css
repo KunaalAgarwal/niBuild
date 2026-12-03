@@ -242,9 +242,7 @@
     color: var(--text-muted);
     font-family: var(--font-ui);
     font-size: var(--size-xs);
-    transition:
-        background-color var(--transition-fast),
-        color var(--transition-fast);
+    transition: background-color var(--transition-fast);
     flex-shrink: 0;
     user-select: none;
     /* Required for the ::before/::after drop indicators (.ide-tab--drop-before/after)
@@ -253,8 +251,7 @@
 }
 
 .ide-tab:hover {
-    background-color: var(--bg-hover);
-    color: var(--text-primary);
+    background-color: rgba(255, 255, 255, 0.05);
 }
 
 .ide-tab.active {
@@ -312,8 +309,7 @@
 }
 
 .ide-tab-close:hover {
-    background-color: var(--bg-interactive);
-    color: var(--text-primary);
+    background-color: transparent;
     transform: none;
     box-shadow: none;
 }
@@ -333,14 +329,11 @@
     font-size: 1rem;
     cursor: pointer;
     flex-shrink: 0;
-    transition:
-        background-color var(--transition-fast),
-        color var(--transition-fast);
+    transition: background-color var(--transition-fast);
 }
 
 .ide-tab-add:hover {
-    background-color: var(--bg-hover);
-    color: var(--text-primary);
+    background-color: rgba(255, 255, 255, 0.05);
     transform: none;
     box-shadow: none;
 }
