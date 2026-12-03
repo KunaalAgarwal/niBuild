@@ -1,5 +1,6 @@
 import { getToolConfigSync } from './toolRegistry.js';
 import { checkExtensionCompatibility } from './extensionValidation.js';
+import { getTemplateById } from '../data/standardTemplates.js';
 
 /**
  * Type compatibility checking utilities for edge mapping.
@@ -117,24 +118,17 @@ export const checkTypeCompatibility = (
 export const getToolIO = (nodeData) => {
     const { label: toolLabel, isDummy, isCustomWorkflow, internalNodes } = nodeData;
 
-    // Standard Template nodes: one File output named after the chosen template id
-    if (isDummy && nodeData.isStandardTemplate) {
-        const tpl = nodeData.template;
-        const tplId = nodeData.templateId;
-        if (!tplId || !tpl) {
-            return {
-                outputs: [{ name: 'template', type: 'File', label: 'template (not configured)', extensions: [] }],
-                inputs: [],
-                isGeneric: false,
-                isStandardTemplate: true,
-            };
-        }
+    // Standard Template nodes: one File output named after the template id.
+    // A node whose id is not in the registry falls through to the generic
+    // dummy-node handling below.
+    const tpl = isDummy && nodeData.isStandardTemplate ? getTemplateById(nodeData.templateId) : null;
+    if (tpl) {
         return {
             outputs: [
                 {
-                    name: tplId,
+                    name: tpl.id,
                     type: 'File',
-                    label: tpl.label || tplId,
+                    label: tpl.label,
                     description: tpl.citation || '',
                     extensions: ['.nii.gz', '.nii', '.gii', '.mgz', '.mgh'],
                 },

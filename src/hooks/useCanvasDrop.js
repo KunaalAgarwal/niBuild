@@ -84,7 +84,10 @@ export function useCanvasDrop({
     );
 
     const buildNodeOverrides = useCallback(
-        (name, { isDummy, isBIDS, isOutputNode, isStandardTemplate, customWorkflowId, pipelineId }) => {
+        (
+            name,
+            { isDummy, isBIDS, isOutputNode, isStandardTemplate, standardTemplateId, customWorkflowId, pipelineId },
+        ) => {
             if (pipelineId) {
                 const def = getPipelineDefinition(pipelineId);
                 if (!def) return null;
@@ -114,16 +117,17 @@ export function useCanvasDrop({
                 };
             }
             if (isStandardTemplate) {
+                // Standard-template I/O nodes carry only the id of their
+                // registry entry — the menu offers one node per template.
+                // Everything else (label, filename, citation) is looked up
+                // from the registry by that id wherever it is needed.
                 return {
                     overrides: (id) => ({
                         isDummy: true,
                         isStandardTemplate: true,
-                        templateId: null,
-                        template: null,
-                        resolvedFilename: null,
+                        templateId: standardTemplateId,
                         onSaveParameters: null,
                         onSaveIO: (data) => handlers.handleIONodeUpdate(id, data),
-                        onUpdateStandardTemplate: (updates) => handlers.handleStandardTemplateUpdate(id, updates),
                     }),
                 };
             }
@@ -290,7 +294,7 @@ export function useCanvasDrop({
             }
             // Defense-in-depth: the drag protocol in workflowMenu only sets
             // node/expand=true for kind='workflow' entries, but a programmatic
-            // drop (CWL import, paste, command palette) could route a
+            // drop (paste, command palette) could route a
             // custom-node id here. Splatting a custom-node's internals would
             // contradict its "single composite node" semantics.
             if ((saved.kind || 'custom-node') !== 'workflow') {
@@ -314,12 +318,6 @@ export function useCanvasDrop({
                     ...d,
                     onSaveParameters: d.isDummy ? null : (newParams) => handlers.handleNodeUpdate(newId, newParams),
                     ...(d.isBIDS ? { onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(newId, updates) } : {}),
-                    ...(d.isStandardTemplate
-                        ? {
-                              onUpdateStandardTemplate: (updates) =>
-                                  handlers.handleStandardTemplateUpdate(newId, updates),
-                          }
-                        : {}),
                     onSaveIO: d.isDummy ? (data2) => handlers.handleIONodeUpdate(newId, data2) : null,
                     onSaveOutputConfig:
                         d.isDummy && d.label === 'Output'
@@ -387,6 +385,7 @@ export function useCanvasDrop({
             const isBIDS = event.dataTransfer.getData('node/isBIDS') === 'true';
             const isOutputNode = event.dataTransfer.getData('node/isOutputNode') === 'true';
             const isStandardTemplate = event.dataTransfer.getData('node/isStandardTemplate') === 'true';
+            const standardTemplateId = event.dataTransfer.getData('node/standardTemplateId') || null;
             const customWorkflowId = event.dataTransfer.getData('node/customWorkflowId');
             const pipelineId = event.dataTransfer.getData('node/pipelineId');
 
@@ -395,6 +394,7 @@ export function useCanvasDrop({
                 isBIDS,
                 isOutputNode,
                 isStandardTemplate,
+                standardTemplateId,
                 customWorkflowId,
                 pipelineId,
             });

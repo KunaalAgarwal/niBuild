@@ -29,8 +29,13 @@ const nodeTypes = { default: NodeComponent };
 // Shared edge arrow marker config
 const EDGE_ARROW = { type: MarkerType.ArrowClosed, width: 10, height: 10 };
 
-// Consistent default viewport so every workspace starts with the same canvas size
-const DEFAULT_VIEWPORT = { x: 0, y: 0, zoom: 1 };
+// Cap how far fitView zooms in so a few nodes don't balloon to fill the
+// viewport. Nodes stay at their CSS size (or smaller when many are present);
+// fitView still auto-centers. Tune this single value to taste.
+const CANVAS_MAX_ZOOM = 1;
+
+// Consistent default viewport so every workspace starts at the same zoom.
+const DEFAULT_VIEWPORT = { x: 0, y: 0, zoom: CANVAS_MAX_ZOOM };
 
 function WorkflowCanvas({
     workflowItems,
@@ -40,6 +45,10 @@ function WorkflowCanvas({
     currentWorkspaceIndex,
     workspaceId,
     saveViewportForWorkspace,
+    onUndo,
+    onRedo,
+    canUndo,
+    canRedo,
 }) {
     const { customWorkflows } = useCustomWorkflowsContext();
     const reactFlowWrapper = useRef(null);
@@ -191,12 +200,6 @@ function WorkflowCanvas({
                         ...(node.data.isBIDS
                             ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(node.id, updates) }
                             : {}),
-                        // Reattach Standard Template callback
-                        ...(node.data.isStandardTemplate
-                            ? {
-                                  onUpdateStandardTemplate: (updates) => handleStandardTemplateUpdate(node.id, updates),
-                              }
-                            : {}),
                         // Reattach internal BIDS callback for custom workflow nodes
                         ...(node.data.isCustomWorkflow
                             ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(node.id, updates) }
@@ -258,7 +261,7 @@ function WorkflowCanvas({
                 if (workspaceSwitched && reactFlowInstance) {
                     // Small delay so React commits new nodes and ReactFlow measures DOM before fitView
                     setTimeout(() => {
-                        reactFlowInstance.fitView({ padding: 0.2 });
+                        reactFlowInstance.fitView({ padding: 0.2, maxZoom: CANVAS_MAX_ZOOM });
                     }, 50);
                 }
 
@@ -281,7 +284,7 @@ function WorkflowCanvas({
         const observer = new ResizeObserver(() => {
             clearTimeout(timeoutId);
             timeoutId = setTimeout(() => {
-                reactFlowInstance.fitView();
+                reactFlowInstance.fitView({ maxZoom: CANVAS_MAX_ZOOM });
             }, 150);
         });
 
@@ -399,15 +402,6 @@ function WorkflowCanvas({
             selectedOutputs: u.selectedOutputs,
         }));
 
-    const handleStandardTemplateUpdate = (nodeId, u) =>
-        updateNodeData(nodeId, (d) => ({
-            ...d,
-            ...(u.templateId !== undefined ? { templateId: u.templateId } : {}),
-            ...(u.template !== undefined ? { template: u.template } : {}),
-            ...(u.resolvedFilename !== undefined ? { resolvedFilename: u.resolvedFilename } : {}),
-            ...(u.label !== undefined ? { label: u.label } : {}),
-        }));
-
     // Forward declaration: filled in after `expandPipelineNode` is returned
     // from useCanvasDrop below. Used by the pipeline wrapper's Expand button.
     const handlePipelineExpandRef = useRef(null);
@@ -451,7 +445,6 @@ function WorkflowCanvas({
             handleInternalBIDSUpdate,
             handleIONodeUpdate,
             handleOutputNodeUpdate,
-            handleStandardTemplateUpdate,
             handlePipelineExpand,
             handlePipelineOpenOptions,
         },
@@ -518,7 +511,7 @@ function WorkflowCanvas({
         setNodes(layoutedNodes);
         markForSync();
         requestAnimationFrame(() => {
-            reactFlowInstance?.fitView({ padding: 0.05, duration: 300 });
+            reactFlowInstance?.fitView({ padding: 0.05, duration: 300, maxZoom: CANVAS_MAX_ZOOM });
         });
         // Reason: setNodes from useNodesState is stable; ESLint can't see that.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -552,9 +545,6 @@ function WorkflowCanvas({
                       ? (newData) => handleCustomNodeUpdate(newId, newData)
                       : (newParams) => handleNodeUpdate(newId, newParams),
                 ...(d.isBIDS ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(newId, updates) } : {}),
-                ...(d.isStandardTemplate
-                    ? { onUpdateStandardTemplate: (updates) => handleStandardTemplateUpdate(newId, updates) }
-                    : {}),
                 ...(d.isCustomWorkflow
                     ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(newId, updates) }
                     : {}),
@@ -603,6 +593,8 @@ function WorkflowCanvas({
         onAutoLayout: handleAutoLayout,
         onCopy: handleCopy,
         onPaste: handlePaste,
+        onUndo,
+        onRedo,
     });
 
     // Provide complete workflow data for exporting.
@@ -654,6 +646,18 @@ function WorkflowCanvas({
                                 onNodesDelete={onNodesDelete}
                                 onSelectionChange={onSelectionChange}
                                 onEdgeDoubleClick={onEdgeDoubleClick}
+                                onNodeDragStop={() => {
+                                    // Drag-stop has no concurrent setNodes to trip
+                                    // the markForSync effect, so persist directly.
+                                    // The reducer's contentChanged guard makes a
+                                    // zero-distance drag (or a repeat fire from a
+                                    // multi-select drag) a no-op for undo history.
+                                    updateCurrentWorkspaceItems?.({
+                                        nodes,
+                                        edges,
+                                        viewport: reactFlowInstance?.getViewport() || null,
+                                    });
+                                }}
                                 nodeTypes={nodeTypes}
                                 multiSelectionKeyCode="Shift"
                                 onInit={(instance) => {
@@ -673,13 +677,29 @@ function WorkflowCanvas({
                                     style={{ backgroundColor: 'var(--minimap-bg)' }}
                                 />
                                 <Background variant="dots" gap={12} size={1} />
-                                {!toolsHidden && <Controls />}
+                                {!toolsHidden && <Controls showInteractive={false} />}
                                 <div className={`canvas-bottom-bar${toolsHidden ? ' tools-hidden' : ''}`}>
                                     <button
                                         className="canvas-bottom-btn"
                                         onClick={() => setToolsHidden((prev) => !prev)}
                                     >
                                         {toolsHidden ? 'Show tools' : 'Hide tools'}
+                                    </button>
+                                    <button
+                                        className="canvas-bottom-btn collapsible"
+                                        onClick={onUndo}
+                                        disabled={!canUndo}
+                                        title="Undo (Ctrl+Z)"
+                                    >
+                                        Undo
+                                    </button>
+                                    <button
+                                        className="canvas-bottom-btn collapsible"
+                                        onClick={onRedo}
+                                        disabled={!canRedo}
+                                        title="Redo (Ctrl+Y)"
+                                    >
+                                        Redo
                                     </button>
                                     <button
                                         className="canvas-bottom-btn collapsible"

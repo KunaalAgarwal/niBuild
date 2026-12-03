@@ -164,7 +164,12 @@ export function useCustomWorkflows() {
     const renameWorkflow = useCallback((id, name) => {
         const trimmed = (name || '').trim();
         if (!trimmed) return;
-        setCustomWorkflows((prev) => prev.map((w) => (w.id === id ? { ...w, name: trimmed } : w)));
+        setCustomWorkflows((prev) => {
+            // An unchanged name (a rename input blurred without edits) keeps the
+            // array identity so nothing downstream re-syncs or re-persists.
+            if (!prev.some((w) => w.id === id && w.name !== trimmed)) return prev;
+            return prev.map((w) => (w.id === id ? { ...w, name: trimmed } : w));
+        });
     }, []);
 
     /**

@@ -1,9 +1,9 @@
 /**
  * Empty-state welcome screen for the Workflow Manager — shown when no saved
- * workflows exist. Pure static markup plus two creation actions; extracted
+ * workflows exist. Pure static markup plus one creation action; extracted
  * from WorkflowManagerPage so that page file stays focused on the table.
  */
-function WorkflowManagerWelcome({ onNewWorkflow, onImportWorkflow }) {
+function WorkflowManagerWelcome({ onNewWorkflow }) {
     return (
         <div className="wm-welcome">
             <header className="wm-welcome-hero">
@@ -38,33 +38,7 @@ function WorkflowManagerWelcome({ onNewWorkflow, onImportWorkflow }) {
                                 </svg>
                                 <span className="wm-welcome-action-text">
                                     <span className="wm-welcome-action-label">New Workflow</span>
-                                    <span className="wm-welcome-action-sub">
-                                        Create a custom workflow from scratch
-                                    </span>
-                                </span>
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" className="wm-welcome-action" onClick={() => onImportWorkflow?.()}>
-                                <svg
-                                    className="wm-welcome-action-icon"
-                                    width="18"
-                                    height="18"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.75"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                >
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                    <polyline points="17 8 12 3 7 8" />
-                                    <line x1="12" y1="3" x2="12" y2="15" />
-                                </svg>
-                                <span className="wm-welcome-action-text">
-                                    <span className="wm-welcome-action-label">Import CWL</span>
-                                    <span className="wm-welcome-action-sub">Load a prebuilt CWL workflow</span>
+                                    <span className="wm-welcome-action-sub">Create a custom workflow from scratch</span>
                                 </span>
                             </button>
                         </li>
@@ -154,9 +128,7 @@ function WorkflowManagerWelcome({ onNewWorkflow, onImportWorkflow }) {
                                 </svg>
                                 <div className="wm-welcome-card-body">
                                     <div className="wm-welcome-card-title">Report an Issue</div>
-                                    <div className="wm-welcome-card-desc">
-                                        Found a bug or have a feature request?
-                                    </div>
+                                    <div className="wm-welcome-card-desc">Found a bug or have a feature request?</div>
                                 </div>
                             </a>
                         </li>

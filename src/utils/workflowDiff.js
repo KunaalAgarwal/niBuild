@@ -50,8 +50,6 @@ export function serializeNodes(nodes) {
         bidsSelections: n.data?.bidsSelections || n.bidsSelections || null,
         isStandardTemplate: n.data?.isStandardTemplate || n.isStandardTemplate || false,
         templateId: n.data?.templateId || n.templateId || null,
-        template: n.data?.template || n.template || null,
-        resolvedFilename: n.data?.resolvedFilename || n.resolvedFilename || null,
         // Pipeline wrapper persistence: an `isPipeline` node only needs its
         // pipelineId + current pipelineOptions to round-trip. The constituent
         // graph itself is looked up from PIPELINE_DEFINITIONS at expand time.
@@ -87,8 +85,6 @@ export function deserializeNode(n) {
             bidsSelections: n.bidsSelections || null,
             isStandardTemplate: n.isStandardTemplate || false,
             templateId: n.templateId || null,
-            template: n.template || null,
-            resolvedFilename: n.resolvedFilename || null,
             isPipeline: n.isPipeline || false,
             pipelineId: n.pipelineId || null,
             pipelineOptions: n.pipelineOptions || null,
@@ -117,15 +113,13 @@ export function serializeEdges(edges) {
 
 /**
  * Compare workspace content against a saved custom workflow (ignoring node positions).
+ * Names are not compared: a bound workspace takes its name from the saved entry
+ * (see the name-ownership note in useWorkspaces.js), so a name is never an
+ * unsaved change.
  * Returns true if there are differences (unsaved changes).
  */
 export function hasUnsavedChanges(workspace, savedWorkflow) {
     if (!workspace || !savedWorkflow) return false;
-
-    // Tab name (workspace.name) vs saved record's name. Legacy records may
-    // carry `outputName` instead of (or alongside) `name` — fall through to it.
-    const savedName = savedWorkflow.name || savedWorkflow.outputName || '';
-    if ((workspace.name || '') !== savedName) return true;
 
     const wsNodes = serializeNodes(workspace.nodes || []).map(({ position: _position, ...rest }) => rest);
     const savedNodes = serializeNodes(savedWorkflow.nodes || []).map(({ position: _position, ...rest }) => rest);
@@ -330,19 +324,10 @@ function computePropagation(flatNodes, flatEdges) {
  */
 export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
     const result = {
-        metadata: [],
         nodes: { added: [], removed: [], modified: [] },
         edges: { added: [], removed: [], modified: [] },
         hasDifferences: false,
     };
-
-    // ── Metadata ────────────────────────────────────────────────
-    // Legacy saved records may carry `outputName` instead of `name`.
-    const savedName = savedWorkflow.name || savedWorkflow.outputName || '';
-    const currentName = currentWorkspace.name || '';
-    if (savedName !== currentName) {
-        result.metadata.push({ field: 'Name', saved: savedName, current: currentName });
-    }
 
     // ── Nodes ───────────────────────────────────────────────────
     const wsNodes = serializeNodes(currentWorkspace.nodes || []);
@@ -561,7 +546,6 @@ export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
 
     // ── Summary ─────────────────────────────────────────────────
     result.hasDifferences =
-        result.metadata.length > 0 ||
         result.nodes.added.length > 0 ||
         result.nodes.removed.length > 0 ||
         result.nodes.modified.length > 0 ||

@@ -11,6 +11,7 @@ import {
 } from '../utils/toolAnnotations';
 import { useCustomWorkflowsContext } from '../context/CustomWorkflowsContext.jsx';
 import { hasPipelineDefinition } from '../data/pipelineDefinitions.js';
+import { getStandardTemplateMenuNodes } from '../data/standardTemplates.js';
 import '../styles/workflowMenu.css';
 
 // VS Code–style chevron: points right when collapsed, rotates 90° when expanded.
@@ -36,7 +37,7 @@ function Chevron({ expanded }) {
 function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
     // `workflows` (kind='workflow') and `customNodes` (kind='custom-node') are
     // per-kind views of `customWorkflows` — the single hook still owns storage.
-    const { customWorkflows, workflows, customNodes, updateWorkflow } = useCustomWorkflowsContext();
+    const { customWorkflows, workflows, customNodes, renameWorkflow } = useCustomWorkflowsContext();
 
     // Collapse is handled by the panel system (react-resizable-panels)
 
@@ -56,13 +57,12 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
 
     const commitRename = useCallback(
         (id, newName) => {
-            const trimmed = newName.trim();
-            if (trimmed) {
-                updateWorkflow(id, { name: trimmed });
-            }
+            // Same rename the Workflow Manager and the tab strip use — it
+            // trims, ignores blank names, and leaves `updatedAt` alone.
+            renameWorkflow(id, newName);
             setRenamingId(null);
         },
-        [updateWorkflow],
+        [renameWorkflow],
     );
 
     const cancelRename = useCallback(() => {
@@ -88,28 +88,44 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
         }));
     }, []);
 
-    const handleDragStart = useCallback((event, name, isDummy = false) => {
-        event.dataTransfer.setData('node/name', name);
-        event.dataTransfer.setData('node/isDummy', isDummy.toString());
-        // Pass isBIDS flag for BIDS nodes
-        const dummyDef = dummyNodes['I/O']?.find((d) => d.name === name);
-        if (dummyDef?.isBIDS) {
-            event.dataTransfer.setData('node/isBIDS', 'true');
-        }
-        if (dummyDef?.isOutputNode) {
-            event.dataTransfer.setData('node/isOutputNode', 'true');
-        }
-        if (dummyDef?.isStandardTemplate) {
-            event.dataTransfer.setData('node/isStandardTemplate', 'true');
-        }
-        // Pipeline tools (e.g. fmriprep) with a registered constituent
-        // graph drop as a collapsed PipelineNode wrapper. The canvas drop
-        // handler chooses between the standard tool path and the pipeline
-        // path based on `node/pipelineId`.
-        if (!isDummy && hasPipelineDefinition(name)) {
-            event.dataTransfer.setData('node/pipelineId', name);
-        }
-    }, []);
+    // The I/O section: the static dummy nodes (Input / Output / BIDS Input)
+    // followed by a "Standard Templates" sub-group — one draggable node per
+    // template variant. `ioNodes` is the flattened union used for drag lookup
+    // and search; the two halves render as separate sub-groups below. Stable
+    // for the component's lifetime — derived entirely from module data.
+    const templateMenuNodes = useMemo(() => getStandardTemplateMenuNodes(), []);
+    const ioNodes = useMemo(() => [...dummyNodes['I/O'], ...templateMenuNodes], [templateMenuNodes]);
+
+    const handleDragStart = useCallback(
+        (event, name, isDummy = false) => {
+            event.dataTransfer.setData('node/name', name);
+            event.dataTransfer.setData('node/isDummy', isDummy.toString());
+            // Pass isBIDS flag for BIDS nodes
+            const dummyDef = ioNodes.find((d) => d.name === name);
+            if (dummyDef?.isBIDS) {
+                event.dataTransfer.setData('node/isBIDS', 'true');
+            }
+            if (dummyDef?.isOutputNode) {
+                event.dataTransfer.setData('node/isOutputNode', 'true');
+            }
+            if (dummyDef?.isStandardTemplate) {
+                event.dataTransfer.setData('node/isStandardTemplate', 'true');
+                // Per-variant nodes carry their template id so the dropped
+                // node is pre-bound — no picker step needed.
+                if (dummyDef.templateId) {
+                    event.dataTransfer.setData('node/standardTemplateId', dummyDef.templateId);
+                }
+            }
+            // Pipeline tools (e.g. fmriprep) with a registered constituent
+            // graph drop as a collapsed PipelineNode wrapper. The canvas drop
+            // handler chooses between the standard tool path and the pipeline
+            // path based on `node/pipelineId`.
+            if (!isDummy && hasPipelineDefinition(name)) {
+                event.dataTransfer.setData('node/pipelineId', name);
+            }
+        },
+        [ioNodes],
+    );
 
     // Workflow row (kind='workflow') → drop expands into all the saved nodes+edges.
     const handleWorkflowDragStart = useCallback((event, workflow) => {
@@ -194,7 +210,7 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
 
         // Also search I/O (dummy) nodes
         if (!modalityFilter || 'i/o'.includes(modalityFilter)) {
-            for (const tool of dummyNodes['I/O']) {
+            for (const tool of ioNodes) {
                 const searchTerm = toolQuery || query;
                 const matchFields = [tool.name, tool.fullName || '', tool.function || '', 'I/O'];
                 if (matchFields.some((f) => f.toLowerCase().includes(searchTerm))) {
@@ -235,7 +251,7 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
         }
 
         return results;
-    }, [searchQuery, customWorkflows]);
+    }, [searchQuery, customWorkflows, ioNodes]);
 
     const clearSearch = () => {
         setSearchQuery('');
@@ -584,7 +600,7 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
                                 <div className="library-header io-header" onClick={() => toggleSection('DummyNodes')}>
                                     <Chevron expanded={expandedSections['DummyNodes']} />
                                     <span className="library-name">I/O</span>
-                                    <span className="tool-count">{dummyNodes['I/O'].length}</span>
+                                    <span className="tool-count">{ioNodes.length}</span>
                                 </div>
 
                                 {expandedSections['DummyNodes'] && (
@@ -592,7 +608,7 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
                                         <div className="subsection-tools">
                                             {dummyNodes['I/O'].map((tool, index) => (
                                                 <WorkflowMenuItem
-                                                    key={`dummy-${index}`}
+                                                    key={`io-${index}`}
                                                     name={tool.name}
                                                     toolInfo={{
                                                         fullName: tool.fullName,
@@ -602,6 +618,25 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
                                                     onDragStart={(event, name) => handleDragStart(event, name, true)}
                                                 />
                                             ))}
+                                        </div>
+                                        <div className="subsection">
+                                            <div className="subsection-header">Standard Templates</div>
+                                            <div className="subsection-tools">
+                                                {templateMenuNodes.map((tool, index) => (
+                                                    <WorkflowMenuItem
+                                                        key={`tpl-${index}`}
+                                                        name={tool.name}
+                                                        toolInfo={{
+                                                            fullName: tool.fullName,
+                                                            function: tool.function,
+                                                            typicalUse: tool.typicalUse,
+                                                        }}
+                                                        onDragStart={(event, name) =>
+                                                            handleDragStart(event, name, true)
+                                                        }
+                                                    />
+                                                ))}
+                                            </div>
                                         </div>
                                     </div>
                                 )}

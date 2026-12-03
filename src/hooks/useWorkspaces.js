@@ -67,6 +67,30 @@ function migrateWorkspace(ws, kindById) {
     };
 }
 
+// ── Name ownership ───────────────────────────────────────────────
+// A workspace bound to a saved entry does not own its name — the entry does,
+// so the tab, TopBar, sidebar row and Workflow Manager row always read the
+// same string. `workspace.name` is independent only while unbound. When both
+// kinds are bound the workflow entry wins (same precedence as the tab badge).
+function isBound(ws) {
+    return !!(ws.boundWorkflowId || ws.boundCustomNodeId);
+}
+
+// Id of the saved entry that names this workspace, or null if it owns its own
+// name. `nameById` is Map<entryId, name> of live entries; a binding whose
+// entry is missing or nameless is skipped so a stale id never hijacks a name.
+export function primaryBoundId(ws, nameById) {
+    if (ws.boundWorkflowId && nameById.get(ws.boundWorkflowId)) return ws.boundWorkflowId;
+    if (ws.boundCustomNodeId && nameById.get(ws.boundCustomNodeId)) return ws.boundCustomNodeId;
+    return null;
+}
+
+// The name a workspace must carry, or null when it keeps its own.
+export function boundEntryName(ws, nameById) {
+    const id = primaryBoundId(ws, nameById);
+    return id ? nameById.get(id) : null;
+}
+
 // Returns `desiredName` if no other workspace shares the same name, otherwise
 // appends " (2)", " (3)", … until unique. Empty stays empty (unnamed tabs show
 // the index-based fallback "Workspace N" and are exempt from uniqueness).
@@ -83,11 +107,12 @@ function disambiguateName(workspaces, desiredName, excludeIndex = -1) {
 
 // Walks workspaces in order and disambiguates any duplicates against earlier
 // entries. Called once at init to repair sessions persisted before uniqueness
-// enforcement existed.
+// enforcement existed. Bound workspaces are left alone — their name belongs
+// to the saved entry and is never suffixed.
 function dedupeWorkspaceNames(workspaces) {
     const result = [];
     for (const ws of workspaces) {
-        if (!ws.name) {
+        if (!ws.name || isBound(ws)) {
             result.push(ws);
             continue;
         }
@@ -117,13 +142,41 @@ function initState() {
     } catch {
         /* fall through */
     }
-    return { workspaces, currentIndex };
+    return { workspaces, currentIndex, history: {} };
 }
 
 // Per-kind binding field name. Kept as a small helper so action handlers and
 // callers reading the binding stay symmetric.
 function bindingFieldForKind(kind) {
     return kind === 'workflow' ? 'boundWorkflowId' : 'boundCustomNodeId';
+}
+
+// ── Undo / redo history ──────────────────────────────────────────
+// History is per-workspace and session-only: it lives in reducer state but is
+// intentionally absent from the persisted `workspaces` array (useDebouncedStorage
+// only writes state.workspaces). HISTORY_LIMIT caps each workspace's past/future
+// stacks so a long editing session can't grow memory without bound.
+const HISTORY_LIMIT = 50;
+
+// Snapshot a workspace's pre-change { nodes, edges } onto its undo stack and
+// clear the redo stack — a fresh edit invalidates any redo branch. Keyed by
+// workspace id so each tab keeps an independent history.
+function pushHistory(history, ws) {
+    const prev = history[ws.id] || { past: [], future: [] };
+    const past = [...prev.past, { nodes: ws.nodes, edges: ws.edges }].slice(-HISTORY_LIMIT);
+    return { ...history, [ws.id]: { past, future: [] } };
+}
+
+// True when a sync carries a real node/edge change. This keeps no-op syncs out
+// of the undo stack and — critically — stops the canvas re-sync that follows an
+// UNDO/REDO from clearing the redo stack. Node callbacks are functions and so
+// are dropped by JSON.stringify, leaving only meaningful data (positions
+// included) to compare.
+function contentChanged(prevNodes, prevEdges, nextNodes, nextEdges) {
+    return (
+        JSON.stringify(prevNodes) !== JSON.stringify(nextNodes) ||
+        JSON.stringify(prevEdges) !== JSON.stringify(nextEdges)
+    );
 }
 
 function workspaceReducer(state, action) {
@@ -140,12 +193,14 @@ function workspaceReducer(state, action) {
                 syncVersion: 0,
             };
             const updated = [...state.workspaces, newWs];
-            return { workspaces: updated, currentIndex: updated.length - 1 };
+            return { workspaces: updated, currentIndex: updated.length - 1, history: state.history };
         }
         case 'ADD_WORKSPACE_WITH_DATA': {
             const { data, id } = action;
             const requested = data.name || '';
-            const name = requested ? disambiguateName(state.workspaces, requested, -1) : '';
+            // A workspace opened from a saved entry carries that entry's exact
+            // name; only unbound workspaces are disambiguated.
+            const name = requested && !isBound(data) ? disambiguateName(state.workspaces, requested, -1) : requested;
             // The id is generated in the dispatcher (so the caller can return it
             // synchronously) and threaded through the action.
             const newWs = {
@@ -159,7 +214,7 @@ function workspaceReducer(state, action) {
                 syncVersion: 0,
             };
             const updated = [...state.workspaces, newWs];
-            return { workspaces: updated, currentIndex: updated.length - 1 };
+            return { workspaces: updated, currentIndex: updated.length - 1, history: state.history };
         }
         case 'CLEAR_CURRENT': {
             const ws = state.workspaces[state.currentIndex];
@@ -174,7 +229,10 @@ function workspaceReducer(state, action) {
                 viewport: null,
                 syncVersion: ws?.syncVersion || 0,
             };
-            return { ...state, workspaces: updated };
+            // Clearing a non-empty workspace is undoable.
+            const history =
+                ws && (ws.nodes.length > 0 || ws.edges.length > 0) ? pushHistory(state.history, ws) : state.history;
+            return { ...state, workspaces: updated, history };
         }
         case 'UPDATE_CURRENT_ITEMS': {
             const { newItems } = action;
@@ -189,25 +247,40 @@ function workspaceReducer(state, action) {
                 viewport: newItems.viewport !== undefined ? newItems.viewport : ws?.viewport || null,
                 syncVersion: ws?.syncVersion || 0,
             };
-            return { ...state, workspaces: updated };
+            // Capture an undo snapshot only when node/edge content actually
+            // changed. A viewport-only sync — or the canvas re-sync that
+            // follows an UNDO — must not push history (the latter would
+            // otherwise wipe the redo stack).
+            const history =
+                ws && contentChanged(ws.nodes, ws.edges, newItems.nodes, newItems.edges)
+                    ? pushHistory(state.history, ws)
+                    : state.history;
+            return { ...state, workspaces: updated, history };
         }
         case 'REMOVE_CURRENT': {
             if (state.workspaces.length === 0) return state;
             const idx = state.currentIndex;
+            const removed = state.workspaces[idx];
             const updated = state.workspaces.filter((_, i) => i !== idx);
+            const history = { ...state.history };
+            if (removed) delete history[removed.id];
             return {
                 workspaces: updated,
                 currentIndex: idx >= updated.length ? updated.length - 1 : idx,
+                history,
             };
         }
         case 'REMOVE_AT': {
             if (state.workspaces.length === 0) return state;
             const rmIdx = action.index;
+            const removed = state.workspaces[rmIdx];
             const remaining = state.workspaces.filter((_, i) => i !== rmIdx);
             let newIndex = state.currentIndex;
             if (rmIdx < state.currentIndex) newIndex--;
             else if (rmIdx === state.currentIndex) newIndex = Math.min(newIndex, remaining.length - 1);
-            return { workspaces: remaining, currentIndex: newIndex };
+            const history = { ...state.history };
+            if (removed) delete history[removed.id];
+            return { workspaces: remaining, currentIndex: newIndex, history };
         }
         case 'RENAME_AT': {
             const uniqueName = disambiguateName(state.workspaces, action.name, action.index);
@@ -293,6 +366,21 @@ function workspaceReducer(state, action) {
             });
             return anyChanged ? { ...state, workspaces: updated } : state;
         }
+        case 'SYNC_BOUND_NAMES': {
+            // Enforce name ownership: every workspace bound to a saved entry
+            // carries that entry's exact name (no disambiguation). Index-free
+            // and idempotent, so it is safe against state having moved since
+            // the dispatching render.
+            const { nameById } = action;
+            let anyChanged = false;
+            const updated = state.workspaces.map((ws) => {
+                const name = boundEntryName(ws, nameById);
+                if (!name || name === ws.name) return ws;
+                anyChanged = true;
+                return { ...ws, name };
+            });
+            return anyChanged ? { ...state, workspaces: updated } : state;
+        }
         case 'REVERT_CURRENT_ITEMS': {
             const { nodes, edges } = action;
             const ws = state.workspaces[state.currentIndex];
@@ -303,7 +391,44 @@ function workspaceReducer(state, action) {
                 edges,
                 syncVersion: (ws.syncVersion || 0) + 1,
             };
-            return { ...state, workspaces: updated };
+            // A revert is undoable — Ctrl+Z restores the pre-revert graph.
+            return { ...state, workspaces: updated, history: pushHistory(state.history, ws) };
+        }
+        case 'UNDO': {
+            const ws = state.workspaces[state.currentIndex];
+            if (!ws) return state;
+            const wsHist = state.history[ws.id];
+            if (!wsHist || wsHist.past.length === 0) return state;
+            const snapshot = wsHist.past[wsHist.past.length - 1];
+            const past = wsHist.past.slice(0, -1);
+            const future = [{ nodes: ws.nodes, edges: ws.edges }, ...wsHist.future].slice(0, HISTORY_LIMIT);
+            const updated = [...state.workspaces];
+            updated[state.currentIndex] = {
+                ...ws,
+                nodes: snapshot.nodes,
+                edges: snapshot.edges,
+                // Bump syncVersion so the canvas re-initialises from this
+                // workspace — the same channel REVERT_CURRENT_ITEMS uses.
+                syncVersion: (ws.syncVersion || 0) + 1,
+            };
+            return { ...state, workspaces: updated, history: { ...state.history, [ws.id]: { past, future } } };
+        }
+        case 'REDO': {
+            const ws = state.workspaces[state.currentIndex];
+            if (!ws) return state;
+            const wsHist = state.history[ws.id];
+            if (!wsHist || wsHist.future.length === 0) return state;
+            const snapshot = wsHist.future[0];
+            const future = wsHist.future.slice(1);
+            const past = [...wsHist.past, { nodes: ws.nodes, edges: ws.edges }].slice(-HISTORY_LIMIT);
+            const updated = [...state.workspaces];
+            updated[state.currentIndex] = {
+                ...ws,
+                nodes: snapshot.nodes,
+                edges: snapshot.edges,
+                syncVersion: (ws.syncVersion || 0) + 1,
+            };
+            return { ...state, workspaces: updated, history: { ...state.history, [ws.id]: { past, future } } };
         }
         default:
             return state;
@@ -347,6 +472,8 @@ export function useWorkspaces() {
         [],
     );
     const clearStaleBindings = useCallback((liveIds) => dispatch({ type: 'CLEAR_STALE_BINDINGS', liveIds }), []);
+    // `nameById` is Map<entryId, name> of the live saved entries.
+    const syncBoundNames = useCallback((nameById) => dispatch({ type: 'SYNC_BOUND_NAMES', nameById }), []);
     const saveViewportForWorkspace = useCallback(
         (index, viewport) => dispatch({ type: 'SAVE_VIEWPORT', index, viewport }),
         [],
@@ -356,6 +483,15 @@ export function useWorkspaces() {
         [],
     );
     const setCurrentWorkspace = useCallback((index) => dispatch({ type: 'SET_CURRENT_INDEX', index }), []);
+    const undo = useCallback(() => dispatch({ type: 'UNDO' }), []);
+    const redo = useCallback(() => dispatch({ type: 'REDO' }), []);
+
+    // Undo/redo availability for the *current* workspace — drives the canvas
+    // buttons' disabled state and lets the shortcut handler no-op cleanly.
+    const currentWs = state.workspaces[state.currentIndex];
+    const currentHistory = currentWs ? state.history[currentWs.id] : null;
+    const canUndo = !!currentHistory && currentHistory.past.length > 0;
+    const canRedo = !!currentHistory && currentHistory.future.length > 0;
 
     return {
         workspaces: state.workspaces,
@@ -371,7 +507,12 @@ export function useWorkspaces() {
         updateBinding,
         removeWorkflowNodesFromAll,
         clearStaleBindings,
+        syncBoundNames,
         revertCurrentWorkspaceItems,
         saveViewportForWorkspace,
+        undo,
+        redo,
+        canUndo,
+        canRedo,
     };
 }

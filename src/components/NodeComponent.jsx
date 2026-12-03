@@ -2,6 +2,7 @@ import { useContext, useEffect } from 'react';
 import { useUpdateNodeInternals } from 'reactflow';
 import { ScatterPropagationContext } from '../context/ScatterPropagationContext.jsx';
 import { WiredInputsContext } from '../context/WiredInputsContext.jsx';
+import { getTemplateById } from '../data/standardTemplates.js';
 import IONodeComponent from './IONodeComponent.jsx';
 import BIDSNodeComponent from './BIDSNodeComponent.jsx';
 import StandardTemplateNodeComponent from './StandardTemplateNodeComponent.jsx';
@@ -33,11 +34,14 @@ const NodeComponent = ({ data, id }) => {
 
     const isDummy = data.isDummy === true;
 
-    // Standard Template I/O nodes (MNI152, fsaverage, atlases)
-    if (isDummy && data.isStandardTemplate) {
+    // Standard Template I/O nodes (MNI152, fsaverage, atlases). A node whose
+    // id is not in the registry falls through to the plain I/O renderer.
+    const template = isDummy && data.isStandardTemplate ? getTemplateById(data.templateId) : null;
+    if (template) {
         return (
             <StandardTemplateNodeComponent
                 data={data}
+                template={template}
                 isScatterInherited={isScatterInherited}
                 isGatherNode={isGatherNode}
             />

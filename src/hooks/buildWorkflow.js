@@ -4,6 +4,7 @@ import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPr
 import { topoSort } from '../utils/topoSort.js';
 import { deserializeNode } from '../utils/workflowDiff.js';
 import { getPipelineDefinition, filterPipelineByOptions } from '../data/pipelineDefinitions.js';
+import { getTemplateById } from '../data/standardTemplates.js';
 
 /**
  * Inline any unexpanded `isPipeline` wrapper nodes by replacing each with
@@ -714,9 +715,7 @@ export function buildCWLWorkflowObject(graph) {
 
     // Extract Standard Template nodes — they generate workflow-level File inputs
     // and pre-fill the job template with a relative path into additional_inputs/.
-    const templateNodes = graph.nodes.filter(
-        (n) => n.data?.isStandardTemplate && n.data?.templateId && n.data?.template,
-    );
+    const templateNodes = graph.nodes.filter((n) => n.data?.isStandardTemplate && getTemplateById(n.data.templateId));
     const templateNodeIds = new Set(templateNodes.map((n) => n.id));
     const templateEdges = graph.edges.filter((e) => templateNodeIds.has(e.source));
 
@@ -825,7 +824,7 @@ export function buildCWLWorkflowObject(graph) {
         for (const m of edge.data?.mappings || []) {
             // sourceOutput is the templateId (set by getToolIO for Standard Templates)
             if (!consumedTemplates.has(m.sourceOutput)) {
-                consumedTemplates.set(m.sourceOutput, srcNode.data.template);
+                consumedTemplates.set(m.sourceOutput, getTemplateById(srcNode.data.templateId));
             }
         }
     }

@@ -324,21 +324,6 @@ function BindingDiff({ workspace, savedWorkflow, kind, onUpdate, onRevert }) {
             </div>
 
             <div className="sc-binding-body">
-                {diffData.metadata.length > 0 && (
-                    <DiffSection
-                        title="Metadata"
-                        badgeCounts={{ added: 0, removed: 0, modified: diffData.metadata.length }}
-                        defaultExpanded={true}
-                    >
-                        {diffData.metadata.map((m) => (
-                            <div key={m.field} className="sc-metadata-row">
-                                <span className="sc-metadata-field">{m.field}</span>
-                                <ValueStack saved={m.saved || '(empty)'} current={m.current || '(empty)'} />
-                            </div>
-                        ))}
-                    </DiffSection>
-                )}
-
                 <DiffSection
                     title="Nodes"
                     badgeCounts={{

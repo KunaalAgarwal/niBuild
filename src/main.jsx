@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import IDELayout from './components/IDELayout';
 import WorkflowMenu from './components/workflowMenu';
@@ -7,18 +7,15 @@ import WorkflowCanvas from './components/workflowCanvas';
 import CWLPreviewPanel from './components/CWLPreviewPanel';
 import AuxTabRenderer from './components/AuxTabRenderer.jsx';
 import CommandPalette from './components/CommandPalette';
-import { useWorkspaces } from './hooks/useWorkspaces';
+import { useWorkspaces, primaryBoundId, boundEntryName } from './hooks/useWorkspaces';
 import { useGenerateWorkflow } from './hooks/generateWorkflow';
 import { ToastProvider, useToast } from './context/ToastContext.jsx';
 import { AuxTabProvider, useAuxTabsContext } from './context/AuxTabContext.jsx';
 import { CustomWorkflowsProvider, useCustomWorkflowsContext } from './context/CustomWorkflowsContext.jsx';
 import { SidebarProvider, useSidebar } from './context/SidebarContext.jsx';
-import { TemplateAssetProvider } from './context/TemplateAssetContext.jsx';
 import { TOOL_ANNOTATIONS } from './utils/toolAnnotations.js';
 import { preloadAllCWL } from './utils/cwlParser.js';
 import { invalidateMergeCache } from './utils/toolRegistry.js';
-import { readImportDirectory } from './utils/cwlImporter.js';
-import { buildGraphFromManifest } from './utils/cwlGraphBuilder.js';
 import {
     serializeNodes,
     serializeEdges,
@@ -86,8 +83,13 @@ function App() {
         updateBinding,
         removeWorkflowNodesFromAll,
         clearStaleBindings,
+        syncBoundNames,
         revertCurrentWorkspaceItems,
         saveViewportForWorkspace,
+        undo,
+        redo,
+        canUndo,
+        canRedo,
     } = useWorkspaces();
 
     const currentName = workspaces[currentWorkspace]?.name || '';
@@ -144,6 +146,10 @@ function App() {
         syncTabOrder,
     } = useAuxTabsContext();
 
+    // Saved-entry names by id — the source of truth for the name of every
+    // workspace bound to one (see the name-ownership sweep below).
+    const entryNameById = useMemo(() => new Map(customWorkflows.map((w) => [w.id, w.name])), [customWorkflows]);
+
     // Preload all CWL files on mount so getToolConfigSync() works synchronously
     useEffect(() => {
         const cwlPaths = Object.values(TOOL_ANNOTATIONS)
@@ -194,8 +200,11 @@ function App() {
                 return null;
             }
 
-            // Use the workspace (tab) name, or auto-generate one (per-kind counter)
-            const name = currentName.trim() || getNextDefaultName(kind);
+            // A bound entry owns its name, so an Update never renames it. Only
+            // a first save of this kind names the entry: from the tab name, or
+            // an auto-generated one (per-kind counter) when the tab is unnamed.
+            const boundId = kind === 'workflow' ? boundWorkflowId : boundCustomNodeId;
+            const name = (boundId && entryNameById.get(boundId)) || currentName.trim() || getNextDefaultName(kind);
 
             // Serialize nodes and edges (strip callbacks)
             const serializedNodes = serializeNodes(data.nodes);
@@ -216,7 +225,15 @@ function App() {
                 name,
             };
         },
-        [getWorkflowData, currentName, getNextDefaultName, showError],
+        [
+            getWorkflowData,
+            boundWorkflowId,
+            boundCustomNodeId,
+            entryNameById,
+            currentName,
+            getNextDefaultName,
+            showError,
+        ],
     );
 
     // Each save kind reads its own binding directly — no more cross-kind
@@ -237,25 +254,13 @@ function App() {
             const { result, id } = saveWorkflow(workflowData);
             // Always bind on save — the binding lives per-kind, so this never
             // clobbers a sibling custom-node binding the workspace might
-            // already carry.
+            // already carry. Once bound, the tab takes the entry's name via
+            // the name-ownership sweep below (an unnamed tab adopts the
+            // auto-generated one this way).
             updateBinding('workflow', id);
             showSuccess(result === 'updated' ? `Updated workflow "${name}"` : `Saved workflow "${name}"`);
         }
-
-        // If the tab was unnamed, adopt the auto-generated name. Disambiguation
-        // may append " (n)" against other tabs; the next save reconciles.
-        if (!currentName.trim()) renameWorkspace(currentWorkspace, name);
-    }, [
-        buildSavePayload,
-        boundWorkflowId,
-        saveWorkflow,
-        updateWorkflow,
-        updateBinding,
-        currentName,
-        currentWorkspace,
-        renameWorkspace,
-        showSuccess,
-    ]);
+    }, [buildSavePayload, boundWorkflowId, saveWorkflow, updateWorkflow, updateBinding, showSuccess]);
 
     const handleSaveAsCustomNode = useCallback(() => {
         const payload = buildSavePayload('custom-node');
@@ -270,19 +275,7 @@ function App() {
             updateBinding('custom-node', id);
             showSuccess(result === 'updated' ? `Updated custom node "${name}"` : `Saved as custom node "${name}"`);
         }
-
-        if (!currentName.trim()) renameWorkspace(currentWorkspace, name);
-    }, [
-        buildSavePayload,
-        boundCustomNodeId,
-        saveWorkflow,
-        updateWorkflow,
-        updateBinding,
-        currentName,
-        currentWorkspace,
-        renameWorkspace,
-        showSuccess,
-    ]);
+    }, [buildSavePayload, boundCustomNodeId, saveWorkflow, updateWorkflow, updateBinding, showSuccess]);
 
     // Creating a workspace also activates its tab. The reducer marks the new
     // workspace as `current`, but `activeTabKey` is independent — without this
@@ -298,30 +291,37 @@ function App() {
     // way in for workspaces bound to a saved custom workflow.
     const handleWorkspaceSwitch = useCallback(
         (newIndex) => {
-            // Warn if leaving a workspace with unsaved custom workflow changes
+            // Warn if leaving a workspace with unsaved custom workflow changes.
+            // The saved entry is found through the workspace's bindings, not
+            // its name — a workflow and a custom node may share a name.
             const currentWs = workspaces[currentWorkspace];
-            const currentWsName = currentWs?.name?.trim();
-            if (currentWsName) {
-                const savedWf = customWorkflows.find((w) => w.name === currentWsName);
-                if (savedWf && hasUnsavedChanges(currentWs, savedWf)) {
-                    showWarning(`Workflow "${currentWsName}" has unsaved changes`);
-                }
-            }
+            const dirtyEntry = currentWs
+                ? customWorkflows.find(
+                      (w) =>
+                          (w.id === currentWs.boundWorkflowId || w.id === currentWs.boundCustomNodeId) &&
+                          hasUnsavedChanges(currentWs, w),
+                  )
+                : null;
+            if (dirtyEntry) showWarning(`Workflow "${dirtyEntry.name}" has unsaved changes`);
 
             // Notify if arriving at a workspace editing a custom workflow
             const targetWs = workspaces[newIndex];
-            const targetWsName = targetWs?.name?.trim();
-            if (targetWsName) {
-                const targetSaved = customWorkflows.find((w) => w.name === targetWsName);
-                if (targetSaved) {
-                    showInfo(`Editing custom workflow "${targetWsName}"`);
-                }
-            }
+            const targetName = targetWs ? boundEntryName(targetWs, entryNameById) : null;
+            if (targetName) showInfo(`Editing custom workflow "${targetName}"`);
 
             setCurrentWorkspace(newIndex);
             if (targetWs) setActiveTabKey(`ws-${targetWs.id}`);
         },
-        [workspaces, currentWorkspace, customWorkflows, setCurrentWorkspace, setActiveTabKey, showWarning, showInfo],
+        [
+            workspaces,
+            currentWorkspace,
+            customWorkflows,
+            entryNameById,
+            setCurrentWorkspace,
+            setActiveTabKey,
+            showWarning,
+            showInfo,
+        ],
     );
 
     // Unified tab-activation handler: dispatches on key prefix.
@@ -415,6 +415,22 @@ function App() {
         clearStaleBindings(liveIds);
     }, [customWorkflows, clearStaleBindings]);
 
+    // Name ownership: a workspace bound to a saved entry always carries that
+    // entry's name, so the tab, TopBar, sidebar row and Workflow Manager row
+    // can't disagree. This is the single enforcement point — it propagates
+    // renames made in the sidebar, Workflow Manager or tab strip, names a
+    // workspace on its first save, re-syncs a dual-bound workspace that loses
+    // its workflow entry, and repairs sessions persisted with diverged names.
+    // A layout effect so the corrected name lands in the same paint; the
+    // reducer no-ops when nothing has drifted.
+    useLayoutEffect(() => {
+        const drifted = workspaces.some((ws) => {
+            const name = boundEntryName(ws, entryNameById);
+            return name && name !== ws.name;
+        });
+        if (drifted) syncBoundNames(entryNameById);
+    }, [workspaces, entryNameById, syncBoundNames]);
+
     // Wrap workspace removal: close its aux tabs and, if the workspace (or one
     // of its aux tabs) was active, pick the next active tab before tearing down.
     const handleRemoveWorkspaceAt = useCallback(
@@ -450,6 +466,21 @@ function App() {
             closeAuxTabsForWorkspace,
             removeWorkspace,
         ],
+    );
+
+    // Tab rename. A bound workspace doesn't own its name, so renaming its tab
+    // renames the saved entry (immediately — a name is not a staged change)
+    // and the sweep above carries it back to the tab. Unbound workspaces keep
+    // the plain rename, disambiguated against the other tabs by the reducer.
+    const handleRenameWorkspace = useCallback(
+        (index, name) => {
+            const ws = workspaces[index];
+            if (!ws) return;
+            const entryId = primaryBoundId(ws, entryNameById);
+            if (entryId) renameWorkflow(entryId, name);
+            else renameWorkspace(index, name);
+        },
+        [workspaces, entryNameById, renameWorkflow, renameWorkspace],
     );
 
     const handleEditWorkflow = useCallback(
@@ -608,10 +639,9 @@ function App() {
             }));
 
             revertCurrentWorkspaceItems(nodes, edges);
-            renameWorkspace(currentWorkspace, entry.name || entry.outputName || '');
             showSuccess(`Reverted to "${entry.name}" (${kind === 'workflow' ? 'workflow' : 'custom node'}).`);
         },
-        [boundWorkflow, boundCustomNode, currentWorkspace, revertCurrentWorkspaceItems, renameWorkspace, showSuccess],
+        [boundWorkflow, boundCustomNode, revertCurrentWorkspaceItems, showSuccess],
     );
 
     // Per-workspace status for tab annotations: 'unsaved' | 'modified' | null
@@ -689,56 +719,9 @@ function App() {
         if (showCommandPalette) setPaletteQuery('');
     }, [showCommandPalette]);
 
-    const handleImportCWL = useCallback(() => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.webkitdirectory = true;
-        input.multiple = true;
-        input.onchange = async (e) => {
-            const files = e.target.files;
-            if (!files || files.length === 0) return;
-            const manifest = await readImportDirectory(files);
-
-            if (manifest.errors.length) {
-                manifest.errors.forEach((issue) => showError(issue.message, 6000));
-                console.warn('[cwlImporter] Import aborted:', manifest);
-                return;
-            }
-            if (manifest.warnings.length) {
-                manifest.warnings.forEach((issue) => showWarning(issue.message, 5000));
-            }
-
-            let graph;
-            try {
-                graph = buildGraphFromManifest(manifest);
-            } catch (err) {
-                showError(`Could not build the imported workflow: ${err.message}`, 6000);
-                return;
-            }
-            graph.warnings.forEach((w) => showWarning(w, 5000));
-
-            const wsName = manifest.workflowFile.name.replace(/\.cwl$/i, '');
-            const newWsId = addNewWorkspaceWithData({ nodes: graph.nodes, edges: graph.edges, name: wsName });
-            setActiveTabKey(`ws-${newWsId}`);
-
-            if (graph.stats.placeholderCount > 0) {
-                const n = graph.stats.placeholderCount;
-                showWarning(
-                    `${n} step${n === 1 ? '' : 's'} imported as placeholder${n === 1 ? '' : 's'} — replace with real tools before exporting.`,
-                    7000,
-                );
-            }
-            showSuccess(
-                `Imported "${wsName}" — ${graph.nodes.length} node${graph.nodes.length === 1 ? '' : 's'}.`,
-                5000,
-            );
-        };
-        input.click();
-    }, [showError, showWarning, showSuccess, addNewWorkspaceWithData, setActiveTabKey]);
-
     // Mirrors the TopBar's left-to-right action order: workspace lifecycle,
     // then the two save kinds (Save as Workflow → Save as Custom Node), then
-    // Generate, then CWL import. Both save entries are always enabled — the
+    // Generate. Both save entries are always enabled — the
     // kind-aware binding logic in handleSaveAsWorkflow / handleSaveAsCustomNode
     // (see resolveBinding above) already routes overwrites vs. new saves
     // correctly per kind, so the palette doesn't need its own guard.
@@ -765,7 +748,6 @@ function App() {
                 label: 'Generate Workflow',
                 handler: () => generateWorkflow(getWorkflowData, currentName),
             },
-            { id: 'import-cwl', label: 'Import CWL', handler: handleImportCWL },
         ],
         [
             handleNewWorkspace,
@@ -779,7 +761,6 @@ function App() {
             generateWorkflow,
             getWorkflowData,
             currentName,
-            handleImportCWL,
         ],
     );
 
@@ -821,7 +802,6 @@ function App() {
                 onUpdateWorkflow={handleSaveAsWorkflow}
                 onUpdateCustomNode={handleSaveAsCustomNode}
                 onRevertToBinding={handleRevertToBinding}
-                workflowDisplayName={currentName.trim() || getNextDefaultName()}
                 onOpenCommandPalette={() => setShowCommandPalette(true)}
                 isCommandPaletteOpen={showCommandPalette}
                 onSearchRefReady={setSearchAnchorEl}
@@ -832,7 +812,7 @@ function App() {
                 workspaces={workspaces}
                 onWorkspaceSwitch={handleWorkspaceSwitch}
                 onRemoveWorkspaceAt={handleRemoveWorkspaceAt}
-                onRenameWorkspace={renameWorkspace}
+                onRenameWorkspace={handleRenameWorkspace}
                 workspaceStatuses={workspaceStatuses}
                 validationProblems={validationProblems}
                 workflowIO={workflowIO}
@@ -867,6 +847,10 @@ function App() {
                             currentWorkspaceIndex={currentWorkspace}
                             workspaceId={workspaces[currentWorkspace]?.id}
                             saveViewportForWorkspace={saveViewportForWorkspace}
+                            onUndo={undo}
+                            onRedo={redo}
+                            canUndo={canUndo}
+                            canRedo={canRedo}
                         />
                     ) : (
                         <div className="ide-loading-placeholder">Loading tool definitions…</div>
@@ -880,7 +864,6 @@ function App() {
                         onEditWorkflow={handleEditWorkflow}
                         onDeleteWorkflow={handleDeleteWorkflow}
                         onNewWorkflow={handleNewWorkspace}
-                        onImportWorkflow={handleImportCWL}
                         onDuplicateWorkflow={duplicateWorkflow}
                         onAccessArtifact={handleOpenWorkflowWithAction}
                         onUpdateNotes={updateWorkflowNotes}
@@ -908,9 +891,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <AuxTabProvider>
             <CustomWorkflowsProvider>
                 <SidebarProvider>
-                    <TemplateAssetProvider>
-                        <App />
-                    </TemplateAssetProvider>
+                    <App />
                 </SidebarProvider>
             </CustomWorkflowsProvider>
         </AuxTabProvider>
