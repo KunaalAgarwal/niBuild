@@ -9,12 +9,23 @@ import { useToast } from '../context/ToastContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
 import '../styles/ideLayout.css';
 
+// Narrowest width at which each side panel's content is still readable. Dragging a
+// panel narrower than this snaps it shut to its collapsed strip: react-resizable-panels
+// holds the panel at minSize and collapses it once the pointer passes the midpoint
+// between minSize and collapsedSize. Fixed px (not vh/%) so the threshold tracks
+// content legibility rather than window size.
+const SIDEBAR_MIN_SIZE = '240px'; // tab labels shortened but still readable
+const CWL_PREVIEW_MIN_SIZE = '320px'; // ~35 chars of code per line; header on one row
+
+// Display label for a workspace tab; unnamed workspaces get an index-based
+// fallback. The TopBar reads the same helper so the two can never disagree.
+const workspaceLabel = (ws, index) => ws.name || `Workspace ${index + 1}`;
+
 function IDELayout({
     onNewWorkspace,
     onGenerateWorkflow,
     onSaveAsWorkflow,
     onSaveAsCustomNode,
-    workflowDisplayName,
     onOpenCommandPalette,
     isCommandPaletteOpen,
     onSearchRefReady,
@@ -170,6 +181,12 @@ function IDELayout({
     // selected node should populate the Params tab. Manager mode has no
     // associated workspace, so the Params tab disables in that case.
     const activeWorkspace = !isManagerActive && currentWorkspace != null ? workspaces[currentWorkspace] : null;
+
+    // TopBar label: the current workspace's tab label. `currentWorkspace` keeps
+    // pointing at the last-focused workspace while the Workflow Manager tab is
+    // active, so the fallback only shows when no workspace is open at all.
+    const currentWs = workspaces[currentWorkspace];
+    const workflowDisplayName = currentWs ? workspaceLabel(currentWs, currentWorkspace) : 'Workflow Manager';
 
     // Params tab is disabled unless the active workspace has a selected node
     // whose kind is editable in this plan (tool or customWorkflow). BIDS / IO
@@ -435,7 +452,7 @@ function IDELayout({
                         collapsible={true}
                         panelRef={sidebarRef}
                         collapsedSize="40px"
-                        minSize="15vh"
+                        minSize={SIDEBAR_MIN_SIZE}
                         maxSize="50%"
                         defaultSize="20%"
                         onResize={handleSidebarResize}
@@ -640,10 +657,7 @@ function IDELayout({
                                                                         else onWorkspaceSwitch(i);
                                                                     }}
                                                                     onDoubleClick={() =>
-                                                                        startEditingTab(
-                                                                            i,
-                                                                            ws.name || `Workspace ${i + 1}`,
-                                                                        )
+                                                                        startEditingTab(i, workspaceLabel(ws, i))
                                                                     }
                                                                     onDragStart={(e) => handleDragStart(e, key)}
                                                                     onDragOver={(e) => handleTabDragOver(e, key)}
@@ -675,7 +689,7 @@ function IDELayout({
                                                                     ) : (
                                                                         <>
                                                                             <span className="ide-tab-label">
-                                                                                {ws.name || `Workspace ${i + 1}`}
+                                                                                {workspaceLabel(ws, i)}
                                                                             </span>
                                                                             {status && (
                                                                                 <span className="ide-tab-badge">
@@ -806,7 +820,7 @@ function IDELayout({
                                         collapsible={true}
                                         panelRef={cwlRef}
                                         collapsedSize="40px"
-                                        minSize="15vh"
+                                        minSize={CWL_PREVIEW_MIN_SIZE}
                                         maxSize="50%"
                                         onResize={handleCwlResize}
                                     >
