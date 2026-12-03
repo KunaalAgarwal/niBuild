@@ -19,7 +19,17 @@ function StatusBar({ currentWorkspace, totalWorkspaces, isManagerActive }) {
                     >
                         [Info]
                     </a>
-                    {' · '}
+                    {', '}
+                    Dawood A.{' '}
+                    <a
+                        className="status-bar-link"
+                        href="https://scholar.google.com/citations?hl=en&user=Xd_NPwIAAAAJ"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        [Info]
+                    </a>
+                    {', '}
                     Rasero J.{' '}
                     <a
                         className="status-bar-link"

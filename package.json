@@ -18,7 +18,7 @@
     "deploy": "gh-pages -d dist"
   },
   "keywords": [],
-  "author": "Kunaal Agarwal and Javier Rasero",
+  "author": "Kunaal Agarwal, Adam Dawood, Javier Rasero",
   "license": "MIT",
   "dependencies": {
     "bootstrap": "^5.3.3",
