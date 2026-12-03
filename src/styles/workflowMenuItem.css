@@ -20,7 +20,7 @@
 }
 
 .workflow-menu-item:hover {
-    background-color: var(--bg-hover);
+    background-color: transparent;
     transform: none;
     box-shadow: none;
     border: none;
@@ -77,7 +77,11 @@
     border-radius: 4px;
 }
 
+/* Subtle-only hover — neutralize the global button:hover scale + shadow +
+   background swap (background.css); a faint color shift is enough. */
 .tooltip-close-btn:hover {
     color: var(--text-primary);
-    background-color: var(--bg-surface);
+    background: none;
+    transform: none;
+    box-shadow: none;
 }

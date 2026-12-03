@@ -94,7 +94,8 @@
     /* Pastel tangerine — the dedicated color for "custom (workflow) nodes":
        saved composites that drag onto a canvas as a single reusable unit.
        Used by the TopBar Save-as-Custom-Node button, the workflowMenu
-       "Custom Nodes" section header, and the CUSTOM tab decoration. */
+       "Custom Nodes" section header, the CUSTOM tab decoration, and the
+       custom-workflow node decoration on the canvas. */
     --color-custom: #ff9d56;
     --color-custom-hover: #ffb37a;
     --color-custom-muted: rgba(255, 157, 86, 0.15);

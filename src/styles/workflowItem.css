@@ -845,15 +845,10 @@
 
 /* Custom workflow node styling — applied to ReactFlow outer container */
 .react-flow__node-default:has(.node-custom-workflow) {
-    border: 2px solid var(--color-purple-border) !important;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(245, 240, 255, 0.95)) !important;
-    box-shadow: 0 0 6px var(--color-purple-muted);
+    border: 2px solid var(--color-custom-border) !important;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 248, 240, 0.95)) !important;
+    box-shadow: 0 0 6px var(--color-custom-muted);
     border-radius: var(--radius-lg);
-}
-
-.react-flow__node-default:has(.node-custom-workflow):hover {
-    border-color: rgba(168, 85, 247, 0.85) !important;
-    box-shadow: 0 0 10px rgba(168, 85, 247, 0.25);
 }
 
 .node-custom-workflow {
@@ -880,26 +875,21 @@
     font-size: 7px;
     font-family: var(--font-mono);
     font-weight: 600;
-    color: rgba(128, 60, 200, 0.95);
-    background-color: rgba(168, 85, 247, 0.08);
-    border: 1px solid rgba(168, 85, 247, 0.25);
+    color: #c2691f;
+    background-color: rgba(255, 157, 86, 0.1);
+    border: 1px solid rgba(255, 157, 86, 0.35);
     border-radius: 2px;
     padding: 0px 3px;
     white-space: nowrap;
     line-height: 1.4;
 }
 
-/* I/O node styling — green accent (mirrors custom workflow purple pattern) */
+/* I/O node styling — green accent (mirrors custom workflow tangerine pattern) */
 .react-flow__node-default:has(.node-io) {
     border: 2px solid var(--color-green-io-border) !important;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(240, 255, 245, 0.95)) !important;
     box-shadow: 0 0 6px rgba(46, 204, 113, 0.15);
     border-radius: var(--radius-lg);
-}
-
-.react-flow__node-default:has(.node-io):hover {
-    border-color: rgba(46, 204, 113, 0.85) !important;
-    box-shadow: 0 0 10px rgba(46, 204, 113, 0.25);
 }
 
 .node-io {
@@ -942,7 +932,7 @@
 }
 
 /* Pipeline node styling — cyan/info accent to distinguish from
-   custom workflows (purple) and I/O (green). Pre-baked pipeline
+   custom workflows (tangerine) and I/O (green). Pre-baked pipeline
    definitions like fMRIPrep render as collapsed wrappers until
    the user clicks Expand. */
 .react-flow__node-default:has(.node-pipeline) {
@@ -950,11 +940,6 @@
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(230, 248, 252, 0.95)) !important;
     box-shadow: 0 0 6px var(--color-info-muted);
     border-radius: var(--radius-lg);
-}
-
-.react-flow__node-default:has(.node-pipeline):hover {
-    border-color: rgba(74, 198, 226, 0.85) !important;
-    box-shadow: 0 0 10px rgba(74, 198, 226, 0.25);
 }
 
 .node-pipeline {

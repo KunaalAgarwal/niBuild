@@ -5,6 +5,11 @@
     overflow-y: auto;
     overscroll-behavior: none;
     background-color: var(--bg-sidebar);
+    scrollbar-width: none; /* Firefox */
+}
+
+.workflow-menu-container::-webkit-scrollbar {
+    display: none; /* Chrome / Safari / Edge */
 }
 
 .workflow-menu {
@@ -41,7 +46,7 @@
 
 .modality-header:hover,
 .library-header:hover {
-    background-color: var(--bg-hover);
+    background-color: transparent;
 }
 
 /* Nested library headers (inside an expanded modality) — mixed case, lighter weight */
