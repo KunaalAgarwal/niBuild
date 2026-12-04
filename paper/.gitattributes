@@ -1,0 +1,8 @@
+flanker_cortical_activation_latex_composite-eps-converted-to.pdf filter=lfs diff=lfs merge=lfs -text
+hero-eps-converted-to.pdf filter=lfs diff=lfs merge=lfs -text
+node_composite-eps-converted-to.pdf filter=lfs diff=lfs merge=lfs -text
+output_skeleton-eps-converted-to.pdf filter=lfs diff=lfs merge=lfs -text
+sn-article.pdf filter=lfs diff=lfs merge=lfs -text
+user-manual.pdf filter=lfs diff=lfs merge=lfs -text
+vbm_alzheimers_latex_composite-eps-converted-to.pdf filter=lfs diff=lfs merge=lfs -text
+workflow_manager-eps-converted-to.pdf filter=lfs diff=lfs merge=lfs -text

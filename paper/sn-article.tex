@@ -1,0 +1,314 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%                                                                 %%
+%% Please do not use \input{...} to include other tex files.       %%
+%% Submit your LaTeX manuscript as one .tex document.              %%
+%%                                                                 %%
+%% All additional figures and files should be attached             %%
+%% separately and not embedded in the \TeX\ document itself.       %%
+%%                                                                 %%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+%%Note: the following reference styles support Namedate and Numbered referencing. By default the style follows the most common style. To switch between the options you can add or remove Numbered in the optional parenthesis. 
+%%The option is available for: sn-basic.bst, sn-chicago.bst%  
+
+\documentclass[pdflatex,sn-mathphys-num,iicol,referee]{sn-jnl}% Math and Physical Sciences Numbered Reference Style
+
+%%%% Standard Packages
+%%<additional latex packages if required can be included here>
+
+\usepackage{graphicx}%
+\usepackage{multirow}%
+\usepackage{amsmath,amssymb,amsfonts}%
+\usepackage{amsthm}%
+\usepackage{mathrsfs}%
+\usepackage[title]{appendix}%
+\usepackage{xcolor}%
+\usepackage{textcomp}%
+\usepackage{manyfoot}%
+\usepackage{booktabs}%
+\usepackage{algorithm}%
+\usepackage{algorithmicx}%
+\usepackage{algpseudocode}%
+\usepackage{listings}%
+%%%%
+
+%% as per the requirement new theorem styles can be included as shown below
+\theoremstyle{thmstyleone}%
+\newtheorem{theorem}{Theorem}%  meant for continuous numbers
+%%\newtheorem{theorem}{Theorem}[section]% meant for sectionwise numbers
+%% optional argument [theorem] produces theorem numbering sequence instead of independent numbers for Proposition
+\newtheorem{proposition}[theorem]{Proposition}% 
+%%\newtheorem{proposition}{Proposition}% to get separate numbers for theorem and proposition etc.
+
+\theoremstyle{thmstyletwo}%
+\newtheorem{example}{Example}%
+\newtheorem{remark}{Remark}%
+
+\theoremstyle{thmstylethree}%
+\newtheorem{definition}{Definition}%
+
+\raggedbottom
+%%\unnumbered% uncomment this for unnumbered level heads
+
+\begin{document}
+
+\title[niBuild]{niBuild: Towards FAIR multi-modal neuroimaging analysis}
+
+%%=============================================================%%
+%% GivenName	-> \fnm{Joergen W.}
+%% Particle	-> \spfx{van der} -> surname prefix
+%% FamilyName	-> \sur{Ploeg}
+%% Suffix	-> \sfx{IV}
+%% \author*[1,2]{\fnm{Joergen W.} \spfx{van der} \sur{Ploeg} 
+%%  \sfx{IV}}\email{iauthor@gmail.com}
+%%=============================================================%%
+
+\author*[1]{\fnm{Kunaal} \sur{Agarwal}}\email{aad5ha@virginia.edu}
+
+\author[2,3]{\fnm{Teague R.} \sur{Henry}}\email{ycp6wm@virginia.edu}
+\equalcont{These authors contributed equally to this work.}
+
+\author[2,3]{\fnm{John D.} \spfx{Van} \sur{Horn}}\email{jdv7g@virginia.edu}
+\equalcont{These authors contributed equally to this work.}
+
+\author[1]{\fnm{Adam} \sur{Dawood}}\email{adam.dawood@virginia.edu}
+
+\author[2]{\fnm{Javier} \sur{Rasero}}\email{javier.rasero@virginia.edu}
+
+\affil*[1]{\orgdiv{School of Medicine}, \orgname{University of Virginia}, \orgaddress{\street{1340 Jefferson Park Ave}, \city{Charlottesville}, \postcode{22903}, \state{VA}, \country{USA}}}
+
+\affil[2]{\orgdiv{School of Data Science}, \orgname{University of Virginia}, \orgaddress{\street{1919 Ivy Rd}, \city{Charlottesville}, \postcode{22903}, \state{VA}, \country{USA}}}
+
+\affil[3]{\orgdiv{Department of Psychology}, \orgname{University of Virginia}, \orgaddress{\street{485 McCormick Rd}, \city{Charlottesville}, \postcode{22904}, \state{VA}, \country{USA}}}
+
+\abstract{
+Recent progression of non-invasive, in vivo neuroimaging techniques, including magnetic resonance imaging (MRI), electroencephalography (EEG), and their derivatives, has led to an unprecedented emphasis on imaging in computational neuroscience. The increased availability of neuroimaging datasets has motivated the development of open-source paradigms for dissemination and analysis. Despite genuine progress in standardization through platforms like OpenNeuro and the brain imaging data structure (BIDS), the inherent complexity of neuroimages has left analysis decentralized. Moreover, neuroimage analysis workflows are separated into two phases: statistical analysis and preprocessing. The latter precedes statistical analysis and is often 
+an extensive heterogeneous pipeline including reorientation, normalization, motion correction, amongst others. This leads researchers to construct non-reproducible custom workflows or rely on rigid prebuilt pipelines such as fMRIprep. To enable sharing and reproducibility of analysis workflows 
+while allowing for maximal flexibility we present niBuild: a web-based graphical user interface (GUI) for construction of multimodal neuroimaging analysis workflows. niBuild requires zero installation and runs entirely client-side, making it accessible to both experienced neuroimaging researchers and non-technical users such as clinicians and students. The application exports self
+contained Workflow RO-Crate bundles with per-tool Docker containerization, enabling portable and reproducible execution across computing environments. Finally, we validate niBuild by reproducing a task-fMRI activation analysis and a voxel-based morphometry analysis, recovering expected activation and atrophy patterns in both cases.  \\
+
+\href{https://github.com/KunaalAgarwal/niBuild}{Code}, \href{https://kunaalagarwal.github.io/niBuild-auxiliary/}{Documentation}, \href{https://kunaalagarwal.github.io/niBuild/}{Platform}.
+}
+
+\keywords{fMRI, Workflows, Neuroimaging, Preprocessing}
+
+%%\pacs[JEL Classification]{D8, H51}
+
+%%\pacs[MSC Classification]{35A01, 65L10, 65L12, 65L20, 65L70}
+
+\maketitle
+
+\section*{Introduction}\label{sec1}
+
+The Introduction section, of referenced text \cite{bib1} expands on the background of the work (some overlap with the Abstract is acceptable). The introduction should not include subheadings.
+
+\section*{Software Implementation}\label{sec2}
+
+\section*{Results}\label{sec3}
+
+\section*{Discussion}\label{sec4}
+
+\section*{Conclusion}\label{sec5}
+
+\subsubsection*{Code Availability}\label{sec6}
+
+\section*{References}\label{sec7}
+
+\section{Cross referencing}\label{sec8}
+
+Environments such as figure, table, equation and align can have a label declared via the \verb+\label{#label}+ command. For figures and table environments use the \verb+\label{}+ command inside or just
+below the \verb+\caption{}+ command. You can then use the
+\verb+\ref{#label}+ command to cross-reference them. As an example, consider
+the label declared for Figure~\ref{fig1} which is
+\verb+\label{fig1}+. To cross-reference it, use the command 
+\verb+Figure \ref{fig1}+, for which it comes up as
+``Figure~\ref{fig1}''. 
+
+\subsection{Details on reference citations}\label{subsec7}
+
+Standard \LaTeX\ permits only numerical citations. To support both numerical and author-year citations this template uses \verb+natbib+ \LaTeX\ package. For style guidance please refer to the template user manual.
+
+Here is an example for \verb+\cite{...}+: \cite{bib1}. Another example for \verb+\citep{...}+: \citep{bib2}. For author-year citation mode, \verb+\cite{...}+ prints Jones et al. (1990) and \verb+\citep{...}+ prints (Jones et al., 1990).
+
+All cited bib entries are printed at the end of this article: \cite{bib3}, \cite{bib4}, \cite{bib5}, \cite{bib6}, \cite{bib7}, \cite{bib8}, \cite{bib9}, \cite{bib10}, \cite{bib11}, \cite{bib12} and \cite{bib13}.
+
+\backmatter
+
+% \bmhead{Supplementary information}
+
+% If your article has accompanying supplementary file/s please state so here. 
+
+% Please refer to Journal-level guidance for any specific requirements.
+
+% \bmhead{Acknowledgements}
+
+
+\section*{Declarations}
+
+Some journals require declarations to be submitted in a standardised format. Please check the Instructions for Authors of the journal to which you are submitting to see if you need to complete this section. If yes, your manuscript must contain the following sections under the heading `Declarations':
+
+\begin{itemize}
+\item Funding
+\item Competing interests 
+\item Ethics approval and consent to participate
+\item Consent for publication
+\item Data availability 
+\item Materials availability
+\item Code availability 
+\item Author contribution
+\end{itemize}
+
+\noindent
+If any of the sections are not relevant to your manuscript, please include the heading and write `Not applicable' for that section. 
+
+\begin{appendices}
+
+\section{Section title of first appendix}\label{secA1}
+
+An appendix contains supplementary information that is not an essential part of the text itself but which may be helpful in providing a more comprehensive understanding of the research problem or it is information that is too cumbersome to be included in the body of the paper.
+
+%%=============================================%%
+%% For submissions to Nature Portfolio Journals %%
+%% please use the heading ``Extended Data''.   %%
+%%=============================================%%
+
+%%=============================================================%%
+%% Sample for another appendix section			       %%
+%%=============================================================%%
+
+%% \section{Example of another appendix section}\label{secA2}%
+%% Appendices may be used for helpful, supporting or essential material that would otherwise 
+%% clutter, break up or be distracting to the text. Appendices can consist of sections, figures, 
+%% tables and equations etc.
+
+\end{appendices}
+
+%%===========================================================================================%%
+%% If you are submitting to one of the Nature Portfolio journals, using the eJP submission   %%
+%% system, please include the references within the manuscript file itself. You may do this  %%
+%% by copying the reference list from your .bbl file, paste it into the main manuscript .tex %%
+%% file, and delete the associated \verb+\bibliography+ commands.                            %%
+%%===========================================================================================%%
+
+\bibliography{sn-bibliography}% common bib file
+%% if required, the content of .bbl file can be included here once bbl is generated
+%%\input sn-article.bbl
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\textwidth]{hero.eps}
+    \caption{\textbf{Screenshot of workflow builder interface displaying an fMRI preprocessing workflow.} 
+        \textbf{a. Workflow menu:} list of 172 tools and pipelines, plus I/O and saved workflow nodes.
+        \textbf{b. Workflow canvas:} drag-and-drop workflow construction space.
+        \textbf{c. Workflow preview:} CWL and YAML code generated as the workflow is built in the workflow canvas.
+        \textbf{d. Utility console:} Live validation, logging, I/O summary, environment variable access, and server connectivity.}
+    \label{fig:1}
+\end{figure*}
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\textwidth]{workflow_manager.eps}
+    \caption{Test}\label{fig:2}
+\end{figure*}
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\textwidth]{flanker_cortical_activation_latex_composite.eps}
+    \caption{Test}\label{fig:5}
+\end{figure*}
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\textwidth]{vbm_alzheimers_latex_composite.eps}
+    \caption{Test}\label{fig:5}
+\end{figure*}
+
+
+\begin{figure}
+    \includegraphics[width=\columnwidth]{node_composite.eps}
+    \caption{Test}\label{fig:3}
+\end{figure}
+
+\begin{figure}
+    \includegraphics[width=\columnwidth]{output_skeleton.eps}
+    \caption{Test}\label{fig:4}
+\end{figure}
+
+\end{document}
+
+
+% \section{Tables}\label{sec5}
+
+% Tables can be inserted via the normal table and tabular environment. To put
+% footnotes inside tables you should use \verb+\footnotetext[]{...}+ tag.
+% The footnote appears just below the table itself (refer Tables~\ref{tab1} and \ref{tab2}). 
+% For the corresponding footnotemark use \verb+\footnotemark[...]+
+
+% \begin{table}[h]
+% \caption{Caption text}\label{tab1}%
+% \begin{tabular}{@{}llll@{}}
+% \toprule
+% Column 1 & Column 2  & Column 3 & Column 4\\
+% \midrule
+% row 1    & data 1   & data 2  & data 3  \\
+% row 2    & data 4   & data 5\footnotemark[1]  & data 6  \\
+% row 3    & data 7   & data 8  & data 9\footnotemark[2]  \\
+% \botrule
+% \end{tabular}
+% \footnotetext{Source: This is an example of table footnote. This is an example of table footnote.}
+% \footnotetext[1]{Example for a first table footnote. This is an example of table footnote.}
+% \footnotetext[2]{Example for a second table footnote. This is an example of table footnote.}
+% \end{table}
+
+% \noindent
+% The input format for the above table is as follows:
+
+% %%=============================================%%
+% %% For presentation purpose, we have included  %%
+% %% \bigskip command. Please ignore this.       %%
+% %%=============================================%%
+% \bigskip
+% \begin{verbatim}
+% \begin{table}[<placement-specifier>]
+% \caption{<table-caption>}\label{<table-label>}%
+% \begin{tabular}{@{}llll@{}}
+% \toprule
+% Column 1 & Column 2 & Column 3 & Column 4\\
+% \midrule
+% row 1 & data 1 & data 2	 & data 3 \\
+% row 2 & data 4 & data 5\footnotemark[1] & data 6 \\
+% row 3 & data 7 & data 8	 & data 9\footnotemark[2]\\
+% \botrule
+% \end{tabular}
+% \footnotetext{Source: This is an example of table footnote. 
+% This is an example of table footnote.}
+% \footnotetext[1]{Example for a first table footnote.
+% This is an example of table footnote.}
+% \footnotetext[2]{Example for a second table footnote. 
+% This is an example of table footnote.}
+% \end{table}
+% \end{verbatim}
+% \bigskip
+% %%=============================================%%
+% %% For presentation purpose, we have included  %%
+% %% \bigskip command. Please ignore this.       %%
+% %%=============================================%%
+
+% \begin{table}[h]
+% \caption{Example of a lengthy table which is set to full textwidth}\label{tab2}
+% \begin{tabular*}{\textwidth}{@{\extracolsep\fill}lcccccc}
+% \toprule%
+% & \multicolumn{3}{@{}c@{}}{Element 1\footnotemark[1]} & \multicolumn{3}{@{}c@{}}{Element 2\footnotemark[2]} \\\cmidrule{2-4}\cmidrule{5-7}%
+% Project & Energy & $\sigma_{calc}$ & $\sigma_{expt}$ & Energy & $\sigma_{calc}$ & $\sigma_{expt}$ \\
+% \midrule
+% Element 3  & 990 A & 1168 & $1547\pm12$ & 780 A & 1166 & $1239\pm100$\\
+% Element 4  & 500 A & 961  & $922\pm10$  & 900 A & 1268 & $1092\pm40$\\
+% \botrule
+% \end{tabular*}
+% \footnotetext{Note: This is an example of table footnote. This is an example of table footnote this is an example of table footnote this is an example of~table footnote this is an example of table footnote.}
+% \footnotetext[1]{Example for a first table footnote.}
+% \footnotetext[2]{Example for a second table footnote.}
+% \end{table}
+
+% In case of double column layout, tables which do not fit in single column width should be set to full text width. For this, you need to use \verb+\begin{table*}+ \verb+...+ \verb+\end{table*}+ instead of \verb+\begin{table}+ \verb+...+ \verb+\end{table}+ environment. Lengthy tables which do not fit in textwidth should be set as rotated table. For this, you need to use \verb+\begin{sidewaystable}+ \verb+...+ \verb+\end{sidewaystable}+ instead of \verb+\begin{table*}+ \verb+...+ \verb+\end{table*}+ environment. This environment puts tables rotated to single column width. For tables rotated to double column width, use \verb+\begin{sidewaystable*}+ \verb+...+ \verb+\end{sidewaystable*}+.

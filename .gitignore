@@ -77,3 +77,12 @@ nul
 .prettierrc
 eslint.config.mjs
 
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.synctex*
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*-converted-to.pdf
