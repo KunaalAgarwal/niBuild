@@ -11,9 +11,10 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
  *     its own selection so switching tabs in IDELayout doesn't clobber the
  *     other workspace's "currently-being-edited" node.
  *
- * The Params tab in the sidebar reads
- * `selectedByWs[activeWorkspaceId]` to decide what panel to render (and
- * whether to enable/disable the tab itself).
+ * IDELayout reads `selectedByWs[activeWorkspaceId]` to decide which node the
+ * Params tab shows (and whether to enable/disable the tab itself). An open
+ * Params tab stays on its node when the selection is cleared; that hold lives
+ * in IDELayout, not here.
  *
  * State is intentionally NOT persisted to localStorage — reload resets to
  * 'menu' + cleared selections. Matches the existing IDELayout convention

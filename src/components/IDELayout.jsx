@@ -16,6 +16,12 @@ import '../styles/ideLayout.css';
 const SIDEBAR_MIN_SIZE = '240px'; // tab labels shortened but still readable
 const CWL_PREVIEW_MIN_SIZE = '320px'; // ~35 chars of code per line; header on one row
 
+// Sidebar widths, as a share of the window width. The Tools menu is a narrow
+// list; the Parameters and Changes panels hold forms and diffs, so the sidebar
+// opens at twice that width for them.
+const SIDEBAR_TOOLS_DEFAULT_SIZE = '20%';
+const SIDEBAR_WIDE_SIZE = '40%';
+
 // Display label for a workspace tab; unnamed workspaces get an index-based
 // fallback. The TopBar reads the same helper so the two can never disagree.
 const workspaceLabel = (ws, index) => ws.name || `Workspace ${index + 1}`;
@@ -103,6 +109,12 @@ function IDELayout({
     const layoutRef = useRef(null);
     const animTimer = useRef(null);
     const prevSidebar = useRef(false);
+    // Sidebar width for the Tools tab: the default until the user drags the edge
+    // there. Parameters and Changes have no remembered width; they open at
+    // SIDEBAR_WIDE_SIZE every time.
+    const toolsSidebarSize = useRef(SIDEBAR_TOOLS_DEFAULT_SIZE);
+    // The sidebar view ('menu' | 'params' | 'staged') the panel was last sized for.
+    const sizedSidebarView = useRef('menu');
     const prevCwl = useRef(true);
     const prevUtility = useRef(false);
     // Snapshot of side/utility panel collapsed-state taken right before entering manager
@@ -188,20 +200,40 @@ function IDELayout({
     const currentWs = workspaces[currentWorkspace];
     const workflowDisplayName = currentWs ? workspaceLabel(currentWs, currentWorkspace) : 'Workflow Manager';
 
-    // Params tab is disabled unless the active workspace has a selected node
-    // whose kind is editable in this plan (tool or customWorkflow). BIDS / IO
-    // / dummy nodes don't qualify — they're handled by the BIDS editor tab
-    // (BIDS) or not at all (plain IO).
-    const paramsDisabled = useMemo(() => {
-        if (!activeWorkspace) return true;
-        const nodeId = getSelectedNode(activeWorkspace.id);
-        if (!nodeId) return true;
-        const node = (activeWorkspace.nodes || []).find((n) => n.id === nodeId);
-        if (!node) return true;
-        const d = node.data || {};
-        if (d.isDummy) return true; // IO and BIDS nodes both have isDummy
-        return false; // tool or customWorkflow
-    }, [activeWorkspace, getSelectedNode]);
+    // The node whose parameters the Params tab shows, or null when there is
+    // none and the tab is disabled. A node qualifies when its kind is editable
+    // in this plan (tool or customWorkflow). BIDS / IO / dummy nodes don't
+    // qualify — they're handled by the BIDS editor tab (BIDS) or not at all
+    // (plain IO).
+    //
+    // This is the active workspace's selected node when that node qualifies.
+    // Otherwise, while the Params tab is open, it stays on the node the tab was
+    // already showing (heldParamsNode): clicking empty canvas or an IO node
+    // changes the selection but must not close the tab. The tab stays until the
+    // user switches tabs, selects another qualifying node, or that node is gone.
+    const [heldParamsNode, setHeldParamsNode] = useState(null); // { wsId, nodeId } | null
+    const activeWorkspaceId = activeWorkspace?.id ?? null;
+    const paramsNodeId = useMemo(() => {
+        if (!activeWorkspace) return null;
+        const qualifies = (nodeId) => {
+            const node = nodeId ? (activeWorkspace.nodes || []).find((n) => n.id === nodeId) : null;
+            return !!node && !node.data?.isDummy; // IO and BIDS nodes both have isDummy
+        };
+        const selectedId = getSelectedNode(activeWorkspace.id);
+        if (qualifies(selectedId)) return selectedId;
+        const heldId =
+            activeSidebarTab === 'params' && heldParamsNode?.wsId === activeWorkspace.id ? heldParamsNode.nodeId : null;
+        return qualifies(heldId) ? heldId : null;
+    }, [activeWorkspace, getSelectedNode, activeSidebarTab, heldParamsNode]);
+    const paramsDisabled = paramsNodeId === null;
+
+    // Keep heldParamsNode on whatever the open Params tab is showing, and drop
+    // it once the tab is left, so a closed tab is enabled by selection alone.
+    useEffect(() => {
+        const next =
+            activeSidebarTab === 'params' && paramsNodeId ? { wsId: activeWorkspaceId, nodeId: paramsNodeId } : null;
+        setHeldParamsNode((prev) => (prev?.wsId === next?.wsId && prev?.nodeId === next?.nodeId ? prev : next));
+    }, [activeSidebarTab, paramsNodeId, activeWorkspaceId]);
 
     // Staged Changes tab is enabled when EITHER binding has unsaved
     // differences. The panel itself stacks one section per binding-with-
@@ -226,6 +258,27 @@ function IDELayout({
             layoutRef.current?.classList.remove('ide-animating');
         }, 350);
     }, []);
+
+    // The sidebar is wider while Parameters or Changes is showing. Each time one
+    // of them opens, the panel goes to SIDEBAR_WIDE_SIZE, whatever width it was
+    // dragged to the time before; going back to Tools restores the Tools width.
+    // Between those switches only the user's drags change the width. A collapsed
+    // sidebar keeps its strip; the width is applied once it is expanded.
+    const sidebarView =
+        activeSidebarTab === 'params' && !paramsDisabled
+            ? 'params'
+            : activeSidebarTab === 'staged' && !stagedDisabled
+              ? 'staged'
+              : 'menu';
+    useEffect(() => {
+        const panel = sidebarRef.current;
+        // The state can trail the panel by a render, so ask the panel as well.
+        if (!panel || sidebarCollapsed || panel.isCollapsed()) return;
+        if (sizedSidebarView.current === sidebarView) return;
+        sizedSidebarView.current = sidebarView;
+        enableAnimation();
+        panel.resize(sidebarView === 'menu' ? toolsSidebarSize.current : SIDEBAR_WIDE_SIZE);
+    }, [sidebarView, sidebarCollapsed, sidebarRef, enableAnimation]);
 
     const prevLogLen = useRef(0);
     useEffect(() => {
@@ -273,14 +326,20 @@ function IDELayout({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isManagerActive]);
 
-    const handleSidebarResize = useCallback(() => {
-        const collapsed = sidebarRef.current?.isCollapsed() ?? false;
-        if (collapsed !== prevSidebar.current) {
-            enableAnimation();
-            prevSidebar.current = collapsed;
-        }
-        setSidebarCollapsed(collapsed);
-    }, [sidebarRef, enableAnimation]);
+    const handleSidebarResize = useCallback(
+        (panelSize) => {
+            const collapsed = sidebarRef.current?.isCollapsed() ?? false;
+            if (collapsed !== prevSidebar.current) {
+                enableAnimation();
+                prevSidebar.current = collapsed;
+            }
+            if (!collapsed && panelSize && sizedSidebarView.current === 'menu') {
+                toolsSidebarSize.current = `${panelSize.asPercentage}%`;
+            }
+            setSidebarCollapsed(collapsed);
+        },
+        [sidebarRef, enableAnimation],
+    );
 
     const handleCwlResize = useCallback(() => {
         const collapsed = cwlRef.current?.isCollapsed() ?? false;
@@ -441,7 +500,7 @@ function IDELayout({
                         collapsedSize="40px"
                         minSize={SIDEBAR_MIN_SIZE}
                         maxSize="50%"
-                        defaultSize="20%"
+                        defaultSize={SIDEBAR_TOOLS_DEFAULT_SIZE}
                         onResize={handleSidebarResize}
                     >
                         <div className="ide-panel-content ide-sidebar">
@@ -520,6 +579,7 @@ function IDELayout({
                                         {activeSidebarTab === 'params' && !paramsDisabled ? (
                                             <SidebarParamContent
                                                 workspace={activeWorkspace}
+                                                nodeId={paramsNodeId}
                                                 onDirtyChange={setSidebarParamsDirty}
                                             />
                                         ) : activeSidebarTab === 'staged' && !stagedDisabled ? (

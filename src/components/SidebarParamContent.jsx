@@ -7,8 +7,10 @@ import { useToast } from '../context/ToastContext.jsx';
 import { useToolParamContext, useToolParamWrite, useCustomWorkflowWiredInputs } from '../hooks/useNodeParamContext.js';
 
 /**
- * Renders the right panel for the active workspace's selected node when the
- * sidebar's "Params" tab is active. Dispatches on node type:
+ * Renders the right panel for the node IDELayout passes as `nodeId` when the
+ * sidebar's "Params" tab is active: the active workspace's selected node, or
+ * the node the open tab stays on after the selection has moved off it (see
+ * `paramsNodeId` in IDELayout). Dispatches on node type:
  *   - 'tool'           → ToolParamPanel
  *   - 'customWorkflow' → CustomWorkflowParamPanel
  *
@@ -21,7 +23,7 @@ import { useToolParamContext, useToolParamWrite, useCustomWorkflowWiredInputs } 
  * the result. The sidebar does NOT close on save — the user stays on Params,
  * and the panel stays open on the same node.
  *
- * Selection changes re-key the panel by changing `node.id`, which remounts its
+ * A change of node re-keys the panel by changing `node.id`, which remounts its
  * local state.
  *
  * Expand-to-tab: each panel renders an `expand` button in its header. Clicking
@@ -32,14 +34,14 @@ import { useToolParamContext, useToolParamWrite, useCustomWorkflowWiredInputs } 
  * The aux tab's `workspaceId` ties it to the originating workspace so
  * cascade-close / focus-return plumbing in AuxTabContext flows naturally.
  *
- * BIDS is intentionally not dispatched here (out of scope). If the user
- * single-clicks a BIDS node, IDELayout will see `paramsDisabled === true`
- * (because the node type isn't 'tool' or 'customWorkflow') and the Params
- * tab will be greyed out — preventing SidebarParamContent from ever rendering
- * for a BIDS selection.
+ * BIDS is intentionally not dispatched here (out of scope). IDELayout never
+ * passes a BIDS node: if the user single-clicks one, the Params tab is greyed
+ * out (`paramsDisabled === true`, because the node type isn't 'tool' or
+ * 'customWorkflow') or, when the tab is already open, stays on the node it was
+ * showing — so SidebarParamContent never renders for a BIDS selection.
  */
-function SidebarParamContent({ workspace, onDirtyChange = null }) {
-    const { getSelectedNode, setActiveTab } = useSidebar();
+function SidebarParamContent({ workspace, nodeId = null, onDirtyChange = null }) {
+    const { setActiveTab } = useSidebar();
     const { invokeSaveHandler, openAuxTab, setActiveTabKey } = useAuxTabsContext();
     const { showInfo, showWarning } = useToast();
 
@@ -47,7 +49,6 @@ function SidebarParamContent({ workspace, onDirtyChange = null }) {
     const onDirtyChangeRef = useRef(onDirtyChange);
     onDirtyChangeRef.current = onDirtyChange;
 
-    const nodeId = workspace ? getSelectedNode(workspace.id) : null;
     const node = useMemo(
         () => (nodeId ? (workspace?.nodes || []).find((n) => n.id === nodeId) : null),
         [workspace, nodeId],

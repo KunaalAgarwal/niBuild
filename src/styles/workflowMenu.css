@@ -220,18 +220,6 @@
     border: 1px solid var(--border-input);
     border-radius: var(--radius-sm);
     padding: 2px 6px;
-    transition: border-color var(--transition-normal);
-}
-
-.workflow-search-wrapper:focus-within {
-    border-color: var(--border-input-focus);
-    box-shadow: var(--shadow-focus);
-}
-
-.workflow-search-icon {
-    color: var(--text-muted);
-    margin-right: 6px;
-    flex-shrink: 0;
 }
 
 .workflow-search-input {
@@ -248,26 +236,6 @@
 
 .workflow-search-input::placeholder {
     color: var(--text-placeholder);
-}
-
-.workflow-search-clear {
-    display: flex;
-    align-items: center;
-    padding: 2px;
-    margin-left: 4px;
-    background: none;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    border-radius: var(--radius-xs);
-    transition:
-        background-color var(--transition-fast),
-        color var(--transition-fast);
-}
-
-.workflow-search-clear:hover {
-    color: var(--text-primary);
-    background-color: var(--bg-hover);
 }
 
 /* ============================================================

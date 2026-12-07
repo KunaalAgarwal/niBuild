@@ -36,7 +36,7 @@
    instead of overlapping them.
      flex-basis 550px  → preferred width at wide viewports
      flex-shrink 1     → shrinks down to fit when total content exceeds viewport
-     min-width 120px   → keeps the icon + placeholder usable below 700px the
+     min-width 120px   → keeps the placeholder usable below 700px the
                          media query hides the bar entirely)
      margin: 0 auto    → at viewports wide enough that the basis fits with room
                          to spare, auto margins absorb the leftover space
@@ -244,12 +244,6 @@
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     border-bottom: none;
-}
-
-.top-bar-search-icon {
-    color: var(--text-muted);
-    margin-right: 6px;
-    flex-shrink: 0;
 }
 
 .top-bar-search-input {
