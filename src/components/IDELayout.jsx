@@ -836,12 +836,6 @@ function IDELayout({
                                             )}
                                         </span>
                                         <span
-                                            className={`ide-utility-tab${activeUtilityTab === 'env' ? ' active' : ''}`}
-                                            onClick={() => handleUtilityTabClick('env')}
-                                        >
-                                            Env
-                                        </span>
-                                        <span
                                             className={`ide-utility-tab${activeUtilityTab === 'server' ? ' active' : ''}`}
                                             onClick={() => handleUtilityTabClick('server')}
                                         >
@@ -973,11 +967,6 @@ function IDELayout({
                                                     ))}
                                                 </div>
                                             ))}
-                                        {!isManagerActive && activeUtilityTab === 'env' && (
-                                            <span className="ide-placeholder-text">
-                                                No environment variables configured.
-                                            </span>
-                                        )}
                                         {!isManagerActive && activeUtilityTab === 'server' && (
                                             <span className="ide-placeholder-text">No server connected.</span>
                                         )}
