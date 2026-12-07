@@ -105,6 +105,13 @@ function buildSupportEntities(singularityFiles) {
             encodingFormat: 'text/markdown',
         },
         {
+            '@id': 'workflow_summary.md',
+            '@type': 'File',
+            name: 'Workflow summary',
+            description: 'Human-readable summary of workflow nodes, parameters, and edges',
+            encodingFormat: 'text/markdown',
+        },
+        {
             '@id': 'Dockerfile',
             '@type': 'File',
             name: 'Dockerfile',
@@ -229,6 +236,7 @@ export function buildROCrateMetadata({
         { '@id': mainWorkflowPath },
         { '@id': jobTemplatePath },
         { '@id': 'README.md' },
+        { '@id': 'workflow_summary.md' },
         { '@id': 'Dockerfile' },
         { '@id': 'run.sh' },
         { '@id': 'prefetch_images.sh' },
