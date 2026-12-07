@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Handle, Position } from 'reactflow';
 import IONodeModal from './IONodeModal.jsx';
 import OutputConfigModal from './OutputConfigModal.jsx';
-import { labelFontSize } from './nodeUtils.js';
+import RadialNode from './radial/RadialNode.jsx';
 
 /**
- * Renders I/O dummy nodes (Input/Output) with green-styled 3-row layout.
+ * Renders I/O dummy nodes (Input/Output) with the shared radial layout.
  */
 const IONodeComponent = ({ data, id, isScatterInherited, isGatherNode, propagatedIds }) => {
     const [showIOModal, setShowIOModal] = useState(false);
@@ -17,45 +16,31 @@ const IONodeComponent = ({ data, id, isScatterInherited, isGatherNode, propagate
 
     return (
         <>
-            <div className="node-wrapper node-io" onDoubleClick={() => setShowIOModal(true)}>
-                <div className="node-top-row">
-                    <span className="node-version-spacer"></span>
-                    <span className="node-info-spacer"></span>
-                </div>
-                <div className="node-content">
-                    <Handle type="target" position={Position.Left} />
-                    <span className="handle-label">IN</span>
-                    <span className="node-label" style={{ fontSize: labelFontSize(data.displayLabel || data.label) }}>
-                        {data.displayLabel || data.label}
-                    </span>
-                    <span className="handle-label">OUT</span>
-                    <Handle type="source" position={Position.Right} />
-                </div>
-                <div className="node-bottom-row">
-                    <span className="node-bottom-left">
-                        {isScatterInherited && <span className="node-scatter-badge">&#x21BB;</span>}
-                        {isGatherNode && <span className="node-gather-badge">G</span>}
-                        {data.whenExpression && <span className="node-when-badge">?</span>}
-                        {data.expressions && Object.keys(data.expressions).length > 0 && (
-                            <span className="node-fx-badge">fx</span>
-                        )}
-                        {data.notes && <span className="node-notes-badge">N</span>}
-                    </span>
-                    {isOutputNode ? (
-                        <span
-                            className="node-output-config-btn"
+            <RadialNode
+                data={data}
+                className="node-io"
+                onDoubleClick={() => setShowIOModal(true)}
+                flags={{
+                    scatter: isScatterInherited,
+                    gather: isGatherNode,
+                    when: data.whenExpression,
+                    fx: Object.keys(data.expressions || {}).length > 0,
+                    notes: data.notes,
+                }}
+                actions={
+                    isOutputNode && (
+                        <button
+                            type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 setShowOutputConfigModal(true);
                             }}
                         >
-                            {outputCount !== null ? `config (${outputCount})` : 'config'}
-                        </span>
-                    ) : (
-                        <span className="node-info-spacer"></span>
-                    )}
-                </div>
-            </div>
+                            {outputCount !== null ? `Config (${outputCount})` : 'Config'}
+                        </button>
+                    )
+                }
+            />
             <IONodeModal
                 show={showIOModal}
                 onHide={() => setShowIOModal(false)}

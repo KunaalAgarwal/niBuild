@@ -419,11 +419,7 @@
     z-index: 1;
 }
 
-/* Tab decoration: a small uppercase monospace badge on the left side of each tab,
-   indicating the tab kind (WRKF / CWL / YML / BIDS / PARAMS). Visual treatment
-   mirrors node decorations in workflowItem.css (.node-scatter-badge,
-   .node-fx-badge, etc.). Slightly larger font (9px vs node's 7px) since tabs are
-   taller than node footers — 7px would be hard to read at tab scale. */
+/* Compact monospace labels identify the kind of document in each tab. */
 .ide-tab-decoration {
     font-family: var(--font-mono);
     font-size: 9px;

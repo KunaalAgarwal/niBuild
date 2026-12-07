@@ -4,7 +4,7 @@ import { getTemplateById } from '../data/standardTemplates.js';
 
 /**
  * Type compatibility checking utilities for edge mapping.
- * Used by EdgeMappingModal to validate output→input connections.
+ * Used by the workflow canvas to validate output→input connections.
  */
 
 export const getBaseType = (type) => {
@@ -211,6 +211,7 @@ export const getToolIO = (nodeData) => {
                     name: namespacedName,
                     type: def.type,
                     label: def.label || name,
+                    description: def.description || def.label || name,
                     extensions: def.extensions || [],
                     enumSymbols: def.enumSymbols || null,
                     group: node.label,
@@ -224,6 +225,7 @@ export const getToolIO = (nodeData) => {
                     name: `${node.id}/${name}`,
                     type: def.type,
                     label: def.label || name,
+                    description: def.description || def.label || name,
                     acceptedExtensions: def.acceptedExtensions || null,
                     required: true,
                     enumSymbols: def.enumSymbols || def.options || null,
@@ -232,21 +234,20 @@ export const getToolIO = (nodeData) => {
                 });
             });
 
-            // Optional inputs (exclude record types)
-            Object.entries(tool.optionalInputs || {})
-                .filter(([_, def]) => def.type !== 'record')
-                .forEach(([name, def]) => {
-                    inputs.push({
-                        name: `${node.id}/${name}`,
-                        type: def.type,
-                        label: def.label || name,
-                        acceptedExtensions: null,
-                        required: false,
-                        enumSymbols: def.enumSymbols || def.options || null,
-                        group: node.label,
-                        groupIndex: index,
-                    });
+            // Optional inputs
+            Object.entries(tool.optionalInputs || {}).forEach(([name, def]) => {
+                inputs.push({
+                    name: `${node.id}/${name}`,
+                    type: def.type,
+                    label: def.label || name,
+                    description: def.description || def.label || name,
+                    acceptedExtensions: def.acceptedExtensions || null,
+                    required: false,
+                    enumSymbols: def.enumSymbols || def.options || null,
+                    group: node.label,
+                    groupIndex: index,
                 });
+            });
         });
 
         // Compute per-tool scatter/gather status for group header indicators
@@ -303,6 +304,7 @@ export const getToolIO = (nodeData) => {
                 name,
                 type: def.type,
                 label: def.label || name,
+                description: def.description || def.label || name,
                 extensions: def.extensions || [],
                 enumSymbols: def.enumSymbols || null,
             })),
@@ -312,21 +314,21 @@ export const getToolIO = (nodeData) => {
                     name,
                     type: def.type,
                     label: def.label || name,
+                    description: def.description || def.label || name,
                     acceptedExtensions: def.acceptedExtensions || null,
                     required: true,
                     enumSymbols: def.enumSymbols || def.options || null,
                 })),
-                // Optional inputs second (exclude record types)
-                ...Object.entries(tool.optionalInputs || {})
-                    .filter(([_, def]) => def.type !== 'record')
-                    .map(([name, def]) => ({
-                        name,
-                        type: def.type,
-                        label: def.label || name,
-                        acceptedExtensions: null,
-                        required: false,
-                        enumSymbols: def.enumSymbols || def.options || null,
-                    })),
+                // Optional inputs second
+                ...Object.entries(tool.optionalInputs || {}).map(([name, def]) => ({
+                    name,
+                    type: def.type,
+                    label: def.label || name,
+                    description: def.description || def.label || name,
+                    acceptedExtensions: def.acceptedExtensions || null,
+                    required: false,
+                    enumSymbols: def.enumSymbols || def.options || null,
+                })),
             ],
             isGeneric: false,
         };

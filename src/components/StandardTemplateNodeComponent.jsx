@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Handle, Position } from 'reactflow';
+import RadialNodeInfo from './radial/RadialNodeInfo.jsx';
 import { usePinnableTooltip } from '../hooks/usePinnableTooltip.js';
 import IONodeModal from './IONodeModal.jsx';
-import { labelFontSize } from './nodeUtils.js';
+import RadialNode from './radial/RadialNode.jsx';
 
 /**
  * Renders Standard Template I/O nodes. Each node is bound to one template
@@ -21,82 +20,56 @@ const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isG
 
     return (
         <>
-            <div className="node-wrapper node-io node-bids" onDoubleClick={() => setShowIOModal(true)}>
-                <div className="node-top-row">
-                    <span className="node-io-badge" />
-                </div>
-                <div className="node-content">
-                    <Handle type="target" position={Position.Left} />
-                    <span className="handle-label">IN</span>
-                    <span className="node-label" style={{ fontSize: labelFontSize(data.displayLabel || data.label) }}>
-                        {data.displayLabel || data.label}
-                    </span>
-                    <span className="handle-label">OUT</span>
-                    <Handle type="source" position={Position.Right} />
-                </div>
-                <div className="node-bottom-row">
-                    <span className="node-bottom-left">
-                        {isScatterInherited && <span className="node-scatter-badge">{'↻'}</span>}
-                        {isGatherNode && <span className="node-gather-badge">G</span>}
-                        {data.notes && <span className="node-notes-badge">N</span>}
-                    </span>
-                    <span ref={infoTip.iconRef} className="node-info-btn" onClick={infoTip.onClick}>
+            <RadialNode
+                data={data}
+                className="node-io node-bids"
+                onDoubleClick={() => setShowIOModal(true)}
+                flags={{ scatter: isScatterInherited, gather: isGatherNode, notes: data.notes }}
+                actions={
+                    <button type="button" ref={infoTip.iconRef} onClick={infoTip.onClick} aria-expanded={infoTip.show}>
                         Info
-                    </span>
-                </div>
-            </div>
+                    </button>
+                }
+            />
 
-            {infoTip.show &&
-                createPortal(
-                    <div
-                        ref={infoTip.tooltipRef}
-                        className="workflow-tooltip"
-                        style={{
-                            top: infoTip.pos.top,
-                            left: infoTip.pos.left,
-                            transform: 'translateY(-50%)',
-                        }}
-                    >
-                        <button className="tooltip-close-btn" onClick={infoTip.close}>
-                            &times;
-                        </button>
-                        <div className="tooltip-section tooltip-fullname">
-                            <span className="tooltip-text">Standard Template Input</span>
-                        </div>
+            {infoTip.show && (
+                <RadialNodeInfo tip={infoTip}>
+                    <div className="tooltip-section tooltip-fullname">
+                        <span className="tooltip-text">Standard Template Input</span>
+                    </div>
+                    <div className="tooltip-section">
+                        <span className="tooltip-label">Function:</span>
+                        <span className="tooltip-text">
+                            Provides a standard reference file (MNI152, fsaverage, atlas) to downstream tools. Bundled
+                            into <code>additional_inputs/</code> at export.
+                        </span>
+                    </div>
+                    <div className="tooltip-section">
+                        <span className="tooltip-label">Variant:</span>
+                        <span className="tooltip-text">{template.label}</span>
+                    </div>
+                    <div className="tooltip-section">
+                        <span className="tooltip-label">Family:</span>
+                        <span className="tooltip-text">{template.family}</span>
+                    </div>
+                    <div className="tooltip-section">
+                        <span className="tooltip-label">File:</span>
+                        <span className="tooltip-text">{template.filename}</span>
+                    </div>
+                    {template.citation && (
                         <div className="tooltip-section">
-                            <span className="tooltip-label">Function:</span>
-                            <span className="tooltip-text">
-                                Provides a standard reference file (MNI152, fsaverage, atlas) to downstream tools.
-                                Bundled into <code>additional_inputs/</code> at export.
-                            </span>
+                            <span className="tooltip-label">Citation:</span>
+                            <span className="tooltip-text">{template.citation}</span>
                         </div>
+                    )}
+                    {template.license && (
                         <div className="tooltip-section">
-                            <span className="tooltip-label">Variant:</span>
-                            <span className="tooltip-text">{template.label}</span>
+                            <span className="tooltip-label">License:</span>
+                            <span className="tooltip-text">{template.license}</span>
                         </div>
-                        <div className="tooltip-section">
-                            <span className="tooltip-label">Family:</span>
-                            <span className="tooltip-text">{template.family}</span>
-                        </div>
-                        <div className="tooltip-section">
-                            <span className="tooltip-label">File:</span>
-                            <span className="tooltip-text">{template.filename}</span>
-                        </div>
-                        {template.citation && (
-                            <div className="tooltip-section">
-                                <span className="tooltip-label">Citation:</span>
-                                <span className="tooltip-text">{template.citation}</span>
-                            </div>
-                        )}
-                        {template.license && (
-                            <div className="tooltip-section">
-                                <span className="tooltip-label">License:</span>
-                                <span className="tooltip-text">{template.license}</span>
-                            </div>
-                        )}
-                    </div>,
-                    document.body,
-                )}
+                    )}
+                </RadialNodeInfo>
+            )}
             <IONodeModal
                 show={showIOModal}
                 onHide={() => setShowIOModal(false)}

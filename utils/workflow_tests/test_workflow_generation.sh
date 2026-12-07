@@ -11,11 +11,12 @@ echo -e "fixture\tstatus" > "$SUMMARY_FILE"
 # Phase 1: Generate CWL workflows from fixtures
 echo "── Phase 1: Generating CWL workflows from fixtures ──"
 
-# Bundle with esbuild first (src/*.js use ESM syntax but package has no "type": "module")
-BUNDLED="${SCRIPT_DIR}/_bundled.mjs"
+# Keep the fixture-relative paths intact and leave the checked-in bundle untouched.
+BUNDLED="$(mktemp "${SCRIPT_DIR}/.fixture-XXXXXXXX")"
+trap 'rm -f "$BUNDLED"' EXIT
 echo "  Bundling generate_workflows.mjs with esbuild..."
 if ! npx esbuild "${SCRIPT_DIR}/generate_workflows.mjs" \
-    --bundle --platform=node --format=esm \
+    --bundle --platform=node --format=esm --define:import.meta.env.DEV=false \
     --outfile="$BUNDLED" \
     --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);" \
     --log-level=warning 2>&1; then

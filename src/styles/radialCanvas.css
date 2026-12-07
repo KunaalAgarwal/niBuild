@@ -1,0 +1,483 @@
+.workflow-canvas {
+    --radial-graphite: #353536;
+    --radial-wire: #747478;
+    --radial-ring: #6c6c70;
+    --radial-surface: #c9c9c9;
+    --radial-port: #c7c7c8;
+    --radial-focus: color-mix(in srgb, var(--border-focus) 52%, #d5f1ff);
+}
+
+/* All node types share the silver face. Only the fine rim carries the role color. */
+.workflow-canvas .react-flow__node-default:has(.radial-node) {
+    --radial-mid: var(--radial-surface);
+    --radial-top: color-mix(in srgb, var(--radial-mid) 94%, white);
+    --radial-base: color-mix(in srgb, var(--radial-mid) 97%, var(--radial-graphite));
+    --radial-rim: #777779;
+    --radial-ink: #303033;
+    --radial-secondary-ink: color-mix(in srgb, var(--radial-ink) 91%, var(--radial-mid));
+    width: 104px;
+    height: 104px;
+    border-radius: 50%;
+    padding: 0;
+    background-color: var(--radial-base);
+    background-image: radial-gradient(ellipse at 30% 0%, var(--radial-top), var(--radial-mid) 52%, var(--radial-base));
+    border: 1px solid var(--radial-rim);
+    border-top-color: color-mix(in srgb, var(--radial-rim) 55%, var(--radial-top));
+    box-shadow:
+        0 0 0 2px var(--radial-graphite),
+        0 2px 5px #0004;
+}
+.workflow-canvas .react-flow__node-default:has(.node-io) {
+    --radial-rim: color-mix(in srgb, var(--color-green-io) 36%, #777779);
+}
+.workflow-canvas .react-flow__node-default:has(.node-custom-workflow) {
+    --radial-rim: color-mix(in srgb, var(--color-custom) 40%, #777779);
+}
+.workflow-canvas .react-flow__node-default:has(.node-pipeline) {
+    --radial-rim: color-mix(in srgb, var(--color-info) 40%, #777779);
+}
+.workflow-canvas .react-flow__node-default:is(.selected, :focus-visible):has(.radial-node) {
+    outline: 2px solid var(--radial-focus);
+    outline-offset: 2px;
+}
+.radial-node {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    position: relative;
+}
+.radial-node-content {
+    width: 82%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    position: relative;
+}
+.radial-node .node-label {
+    width: 100%;
+    color: var(--radial-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 14px/19px var(--font-mono);
+    letter-spacing: -0.025em;
+    text-align: center;
+}
+.radial-full-title {
+    position: absolute;
+    transform: scale(var(--radial-inverse-zoom));
+    transform-origin: top left;
+    width: max-content;
+    max-width: 240px;
+    padding: 4px 8px;
+    border: 1px solid var(--border-medium);
+    border-radius: 5px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font: 500 12px/1.35 var(--font-mono);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+.radial-node-badges {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+.radial-node-badges > span {
+    display: grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border-radius: 5px;
+    font: 500 11px/1 var(--font-mono);
+    color: color-mix(in srgb, var(--badge-tint) 14%, var(--radial-ink));
+    background: color-mix(in srgb, var(--badge-tint) 22%, var(--radial-top));
+}
+.node-scatter-badge {
+    --badge-tint: var(--color-info);
+}
+.node-gather-badge,
+.node-notes-badge {
+    --badge-tint: var(--color-success);
+}
+.node-when-badge,
+.node-warning-badge {
+    --badge-tint: var(--color-warning);
+}
+.node-fx-badge {
+    --badge-tint: var(--color-accent);
+}
+.radial-node-summary {
+    max-width: 94%;
+    font: 400 11px/1.2 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--radial-secondary-ink);
+}
+.workflow-canvas .react-flow__handle,
+.workflow-canvas .handle-label {
+    visibility: hidden;
+    pointer-events: none;
+}
+.radial-tool-actions,
+.radial-version {
+    position: absolute;
+}
+.radial-version,
+.radial-tool-actions {
+    visibility: hidden;
+}
+.react-flow__node:is(:focus-visible, :has(:focus-visible), [data-touch-reveal])
+    :is(.radial-version, .radial-tool-actions) {
+    visibility: visible;
+}
+.radial-tool-actions,
+.radial-add-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: max-content;
+}
+.radial-tool-actions {
+    bottom: calc(100% + var(--radial-actions-offset));
+    left: 50%;
+    transform: translateX(-50%) scale(var(--radial-inverse-zoom));
+    transform-origin: bottom center;
+}
+.radial-add-row {
+    position: absolute;
+    /* Keep the open controls reachable when a nearby port label wraps around the ring. */
+    z-index: 1;
+    transform: translateX(-50%);
+}
+.radial-add-row::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    width: 100%;
+    height: 16px;
+    pointer-events: auto;
+}
+.radial-tool-actions::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    width: 100%;
+    height: var(--radial-actions-bridge);
+}
+.radial-tool-actions button,
+.radial-layer button {
+    margin: 0;
+    box-shadow: none;
+    text-transform: none;
+    letter-spacing: normal;
+    line-height: 1.25;
+}
+.radial-tool-actions button,
+.radial-add,
+.radial-disconnect,
+.radial-confirm button {
+    font: 11px var(--font-ui);
+    color: var(--text-secondary);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-default);
+    border-radius: 5px;
+    padding: 3px 6px;
+    white-space: nowrap;
+}
+.radial-tool-actions button:hover,
+.radial-layer button:hover {
+    box-shadow: none;
+}
+.radial-tool-actions button:hover {
+    transform: none;
+}
+.radial-version {
+    top: calc(100% + 4px);
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--radial-secondary-ink);
+    font: 10px/1.2 var(--font-mono);
+}
+.radial-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    overflow: hidden;
+    font-family: var(--font-ui);
+    color: var(--text-primary);
+}
+.radial-wires {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+}
+.radial-group {
+    outline: none;
+}
+.radial-stroke,
+.radial-preview,
+.radial-ring {
+    fill: none;
+    pointer-events: none;
+}
+.radial-stroke {
+    stroke: var(--radial-wire);
+    stroke-width: 1.65;
+}
+.radial-group:focus-visible .radial-stroke,
+.radial-strand.lit .radial-stroke {
+    stroke: var(--radial-focus);
+    stroke-width: 2.4;
+}
+.radial-strand.soft .radial-stroke {
+    opacity: 0.38;
+}
+.radial-hit {
+    stroke: transparent;
+    stroke-width: 16;
+    fill: none;
+    pointer-events: stroke;
+    cursor: pointer;
+    touch-action: none;
+}
+.radial-strand .radial-hit {
+    stroke-width: 11;
+}
+.radial-fan-area {
+    fill: transparent;
+    stroke: transparent;
+    stroke-width: 14;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.radial-ring {
+    stroke: var(--radial-ring);
+    stroke-width: 1.5;
+}
+.radial-preview {
+    stroke: var(--radial-focus);
+    stroke-width: 2;
+    stroke-dasharray: 4 3;
+}
+.radial-layer button,
+.radial-popup,
+.radial-detail {
+    pointer-events: auto;
+}
+.radial-layer :is(button, input):focus-visible,
+.radial-tool-actions button:focus-visible {
+    outline: 2px solid var(--radial-focus);
+    outline-offset: 2px;
+}
+.radial-disconnect,
+.radial-dot,
+.radial-dot:hover,
+.radial-disconnect:hover {
+    position: absolute;
+    transform: translate(-50%, -50%);
+}
+.radial-tool-actions button,
+.radial-layer .radial-add {
+    box-sizing: border-box;
+    min-width: 64px;
+    width: max-content;
+    height: 22px;
+    padding: 0 4px;
+    display: grid;
+    place-items: center;
+    font: 500 11px/1 var(--font-mono);
+    border-radius: var(--radius-full);
+    background: var(--bg-overlay);
+    transform: none;
+}
+.radial-tool-actions button:hover,
+.radial-layer .radial-add:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+}
+.radial-disconnect {
+    font-size: 10px;
+    cursor: pointer;
+}
+.radial-dot,
+.radial-dot:hover {
+    width: 18px;
+    height: 18px;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    border-radius: 50%;
+    touch-action: none;
+    cursor: crosshair;
+    display: grid;
+    place-items: center;
+}
+.radial-dot::after {
+    content: '';
+    border: 1px solid var(--radial-wire);
+    background: var(--radial-port);
+    border-radius: 50%;
+    width: 9px;
+    height: 9px;
+}
+.radial-dot.lit::after,
+.radial-dot:focus-visible::after {
+    background: var(--radial-focus);
+    border-color: var(--text-primary);
+}
+.radial-label,
+.radial-detail {
+    position: absolute;
+    font: 12px/16px var(--font-mono);
+    font-weight: 400;
+    color: var(--text-primary);
+    padding: 0;
+    border: none;
+    background: transparent;
+    white-space: nowrap;
+}
+.radial-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-secondary);
+    text-shadow:
+        0 1px 2px var(--bg-canvas),
+        0 -1px 2px var(--bg-canvas),
+        1px 0 2px var(--bg-canvas);
+}
+.radial-label > span {
+    background: var(--bg-canvas);
+}
+.radial-label[data-rgroup] {
+    pointer-events: auto;
+    color: var(--text-secondary);
+}
+.radial-label.lit {
+    color: var(--text-primary);
+}
+button.radial-label:hover {
+    transform: none;
+    background: transparent;
+    text-decoration: underline;
+}
+.radial-detail,
+.radial-popup {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-medium);
+    border-radius: 6px;
+    box-shadow: 0 3px 12px #0003;
+}
+.radial-detail {
+    padding: 5px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.radial-detail small,
+.radial-detail .radial-description,
+.radial-picker small,
+.radial-picker p {
+    font: 11px/1.35 var(--font-ui);
+    color: var(--text-secondary);
+    margin: 0;
+}
+.radial-detail small {
+    display: block;
+}
+.radial-popup {
+    position: absolute;
+    padding: 7px;
+    z-index: 2;
+    font: 12px/1.4 var(--font-ui);
+}
+.radial-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overscroll-behavior: contain;
+    text-align: left;
+}
+.radial-picker input {
+    min-width: 0;
+    width: 100%;
+    padding: 6px 8px;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+    border-radius: 4px;
+    font: 12px var(--font-ui);
+}
+.radial-options {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+    scrollbar-width: thin;
+}
+.radial-options [role='option'] {
+    padding: 5px 6px;
+    cursor: pointer;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+}
+.radial-options [aria-selected='true'] {
+    background: var(--bg-hover);
+    box-shadow: inset 2px 0 var(--color-accent);
+}
+.radial-options [role='option'] div {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+}
+.radial-options strong {
+    font: 12px var(--font-mono);
+}
+.radial-options small {
+    text-align: right;
+}
+.radial-options .incompatible .radial-hint {
+    color: var(--color-warning);
+}
+.radial-options .radial-empty {
+    padding: 8px;
+}
+.radial-confirm p {
+    overflow-wrap: anywhere;
+    margin: 4px 0 7px;
+}
+.radial-confirm button + button {
+    margin-left: 4px;
+}
+.radial-status.shown {
+    position: absolute;
+    bottom: 48px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 9px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-default);
+    border-radius: 4px;
+    font: 11px var(--font-ui);
+}
+
+@media (hover: hover) {
+    .react-flow__node:hover :is(.radial-version, .radial-tool-actions) {
+        visibility: visible;
+    }
+}
+
+.radial-tool-info,
+.radial-confirm {
+    overflow: auto;
+    overscroll-behavior: contain;
+}

@@ -5,13 +5,12 @@ import 'reactflow/dist/style.css';
 import '../styles/workflowCanvas.css';
 
 import NodeComponent from './NodeComponent';
-import EdgeMappingModal from './EdgeMappingModal';
+import RadialCanvas from './radial/RadialCanvas';
 import { useNodeLookup } from '../hooks/useNodeLookup.js';
 import { useBIDSHandler } from '../hooks/useBIDSHandler.js';
 import { useCanvasShortcuts } from '../hooks/useCanvasShortcuts.js';
 import { useCanvasClipboard } from '../hooks/useCanvasClipboard.js';
 import { useFlowContexts } from '../hooks/useFlowContexts.js';
-import { useEdgeMapping } from '../hooks/useEdgeMapping.js';
 import { useCanvasDrop } from '../hooks/useCanvasDrop.js';
 import { useCustomWorkflowSync } from '../hooks/useCustomWorkflowSync.js';
 import { ScatterPropagationContext } from '../context/ScatterPropagationContext.jsx';
@@ -25,6 +24,16 @@ import { layoutGraph } from '../utils/layoutGraph.js';
 
 // Define node types.
 const nodeTypes = { default: NodeComponent };
+// React Flow retains the saved edges for graph consumers such as OutputConfigModal.
+// RadialCanvas paints the directed groups and their per-port strands.
+const HiddenEdge = () => null;
+const edgeTypes = {
+    default: HiddenEdge,
+    straight: HiddenEdge,
+    step: HiddenEdge,
+    smoothstep: HiddenEdge,
+    simplebezier: HiddenEdge,
+};
 
 // Shared edge arrow marker config
 const EDGE_ARROW = { type: MarkerType.ArrowClosed, width: 10, height: 10 };
@@ -68,19 +77,25 @@ function WorkflowCanvas({
         needsSyncRef.current = true;
     }, []);
 
+    const { scatterContext, wiredContext, nodesForSync } = useFlowContexts(
+        nodes,
+        edges,
+        nodeMap,
+        setNodes,
+        markForSync,
+    );
+
     useEffect(() => {
         if (needsSyncRef.current) {
             needsSyncRef.current = false;
             if (updateCurrentWorkspaceItems) {
                 const viewport = reactFlowInstance?.getViewport() || null;
-                updateCurrentWorkspaceItems({ nodes, edges, viewport });
+                updateCurrentWorkspaceItems({ nodes: nodesForSync, edges, viewport });
             }
         }
         // Reason: reactFlowInstance is read at fire time only; we don't want to re-sync just because ReactFlow rebound the instance ref.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [nodes, edges, updateCurrentWorkspaceItems]);
-
-    const { scatterContext, wiredContext } = useFlowContexts(nodes, edges, nodeMap, setNodes, markForSync);
+    }, [nodes, edges, nodesForSync, updateCurrentWorkspaceItems]);
 
     useCustomWorkflowSync(nodes, customWorkflows, setNodes, setEdges, markForSync);
 
@@ -405,14 +420,10 @@ function WorkflowCanvas({
         setActiveSidebarTab('params');
     };
 
-    const {
-        modalState: { showEdgeModal, edgeModalData },
-        onConnect,
-        onEdgeDoubleClick,
-        handleEdgeMappingSave,
-        handleEdgeModalClose,
-        handleEdgesChange,
-    } = useEdgeMapping(nodeMap, setEdges, onEdgesChange, scatterContext, markForSync);
+    const commitMappings = (next) => {
+        markForSync();
+        setEdges(next);
+    };
 
     // Keep latest nodes accessible to expandPipelineNode (which needs to
     // read the wrapper's current position + pipelineOptions at click time).
@@ -641,11 +652,13 @@ function WorkflowCanvas({
                                 nodes={nodes}
                                 edges={edges}
                                 onNodesChange={onNodesChange}
-                                onEdgesChange={handleEdgesChange}
-                                onConnect={onConnect}
+                                onEdgesChange={onEdgesChange}
+                                nodesConnectable={false}
+                                edgesFocusable={false}
+                                edgesUpdatable={false}
+                                edgeTypes={edgeTypes}
                                 onNodesDelete={onNodesDelete}
                                 onSelectionChange={onSelectionChange}
-                                onEdgeDoubleClick={onEdgeDoubleClick}
                                 onNodeDragStop={syncAfterDrag}
                                 onSelectionDragStop={syncAfterDrag}
                                 nodeTypes={nodeTypes}
@@ -661,6 +674,13 @@ function WorkflowCanvas({
                                     }
                                 }}
                             >
+                                <RadialCanvas
+                                    key={workspaceId}
+                                    nodes={nodes}
+                                    edges={edges}
+                                    commit={commitMappings}
+                                    scattered={scatterContext.propagatedIds}
+                                />
                                 <MiniMap
                                     nodeColor="var(--color-accent)"
                                     maskColor="var(--minimap-mask)"
@@ -727,17 +747,6 @@ function WorkflowCanvas({
                         </WiredInputsContext.Provider>
                     </ScatterPropagationContext.Provider>
                 </div>
-
-                {/* Edge Mapping Modal */}
-                <EdgeMappingModal
-                    show={showEdgeModal}
-                    onClose={handleEdgeModalClose}
-                    onSave={handleEdgeMappingSave}
-                    sourceNode={edgeModalData?.sourceNode}
-                    targetNode={edgeModalData?.targetNode}
-                    existingMappings={edgeModalData?.existingMappings || []}
-                    sourceIsScattered={edgeModalData?.sourceNode?.isScattered || false}
-                />
 
                 {/* Hidden directory picker for BIDS nodes */}
                 <input

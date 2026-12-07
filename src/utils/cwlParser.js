@@ -158,6 +158,7 @@ function parseInput(name, def) {
     return {
         name,
         label,
+        description: Array.isArray(def.doc) ? def.doc.join(' ') : def.doc || label,
         flag,
         position: def.inputBinding?.position ?? null,
         hasDefault,
@@ -176,6 +177,7 @@ function parseOutput(name, def) {
     return {
         name,
         label,
+        description: Array.isArray(def.doc) ? def.doc.join(' ') : def.doc || label,
         glob,
         ...typeInfo,
     };

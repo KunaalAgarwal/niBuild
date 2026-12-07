@@ -76,6 +76,7 @@ function mergeToolData(toolName, parsed, annotation) {
         const enriched = {
             type,
             label: inputDef.label,
+            description: inputDef.description,
             flag: inputDef.flag || null,
             position: inputDef.position ?? null,
             hasDefault: inputDef.hasDefault || false,
@@ -117,6 +118,7 @@ function mergeToolData(toolName, parsed, annotation) {
         outputs[outputName] = {
             type,
             label: outputDef.label,
+            description: outputDef.description,
             glob: outputDef.glob,
         };
         if (annotation.requires?.[outputName]) {

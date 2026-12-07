@@ -1,10 +1,11 @@
 import { topoSort } from './topoSort.js';
 
 const DEFAULT_CONFIG = {
-    nodeWidth: 140,
-    nodeHeight: 60,
-    horizontalSpacing: 60,
-    verticalSpacing: 40,
+    nodeWidth: 104,
+    nodeHeight: 104,
+    // Leave a gutter for both endpoint labels between columns.
+    horizontalSpacing: 156,
+    verticalSpacing: 68,
 };
 
 /**
@@ -20,7 +21,11 @@ const DEFAULT_CONFIG = {
 export function layoutGraph(nodes, edges, config = {}) {
     if (nodes.length <= 1) return nodes;
 
-    const cfg = { ...DEFAULT_CONFIG, ...config };
+    const cfg = {
+        ...DEFAULT_CONFIG,
+        nodeHeight: Math.max(DEFAULT_CONFIG.nodeHeight, ...nodes.map((n) => n.height || 0)),
+        ...config,
+    };
 
     // 1. Topological order
     let order;

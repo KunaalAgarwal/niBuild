@@ -224,8 +224,7 @@
 
 /* ============================================
    Shared modal chrome — "minimal" variant.
-   The .edge-mapping-modal and .custom-modal modals share
-   the same compact --bg-overlay frame with --radius-md corners, hairline
+   The custom workflow dialog uses a compact --bg-overlay frame with --radius-md corners, hairline
    --border-subtle separators inside, and consistent header/body/footer
    padding. Rules flow outer→inner: dialog (sizing) → content (frame) →
    header/body/footer (sections). Surface-variant modals (cwl-preview,
@@ -233,11 +232,11 @@
    --bg-elevated + rounded corners, so they own their own chrome rules and
    are intentionally not covered here.
    ============================================ */
-:is(.edge-mapping-modal, .custom-modal) .modal-dialog {
+.custom-modal .modal-dialog {
     max-width: min(90vw, 1500px);
 }
 
-:is(.edge-mapping-modal, .custom-modal) .modal-content {
+.custom-modal .modal-content {
     border-radius: var(--radius-md);
     background-color: var(--bg-overlay);
     color: var(--text-primary);
@@ -247,16 +246,16 @@
     font-family: var(--font-ui);
 }
 
-:is(.edge-mapping-modal, .custom-modal) .modal-header {
+.custom-modal .modal-header {
     border-bottom: 1px solid var(--border-subtle);
     padding: 12px 16px;
 }
 
-:is(.edge-mapping-modal, .custom-modal) .modal-body {
+.custom-modal .modal-body {
     padding: 12px 16px;
 }
 
-:is(.edge-mapping-modal, .custom-modal) .modal-footer {
+.custom-modal .modal-footer {
     border-top: 1px solid var(--border-subtle);
     padding: 8px 16px;
     gap: 8px;

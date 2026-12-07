@@ -1,4 +1,5 @@
 import { useReducer, useCallback } from 'react';
+import { strandKey } from '../utils/radialMappings.js';
 import { useDebouncedStorage } from './useDebouncedStorage.js';
 
 // Each workspace tracks one binding *per save kind*. This lets a single
@@ -152,9 +153,9 @@ function bindingFieldForKind(kind) {
 }
 
 // ── Undo / redo history ──────────────────────────────────────────
-// Undo and redo cover canvas actions only: adding or deleting nodes and edges,
+// Undo and redo cover canvas actions only: adding or deleting nodes, wiring ports,
 // and moving nodes (by hand or with Auto Layout). The settings of a node or
-// edge (parameters, notes, BIDS data, output selection, mappings) are not part
+// edge (parameters, notes, BIDS data, output selection) are not part
 // of it; the Changes tab tracks those against the saved entry
 // (utils/workflowDiff.js). A Revert is not undoable.
 //
@@ -173,6 +174,17 @@ function pushHistory(history, ws) {
     return { ...history, [ws.id]: { past, future: [] } };
 }
 
+// The canvas draws a wire for each port pair, including pairs on the same saved edge.
+function sameWires(a, b) {
+    const left = a.data?.mappings || [];
+    const right = b.data?.mappings || [];
+    if (left === right) return true;
+    const keys = (list) => new Set(list.map((m) => strandKey(m.sourceOutput, m.targetInput)));
+    const before = keys(left);
+    const after = keys(right);
+    return before.size === after.size && [...before].every((key) => after.has(key));
+}
+
 // True when a sync carries a canvas action: a node or edge was added or
 // removed, a node moved, or an edge was re-routed. Every other sync (a setting,
 // a selection click, an automatic adjustment, the canvas re-sync that follows
@@ -188,7 +200,7 @@ function structureChanged(prevNodes, prevEdges, nextNodes, nextEdges) {
     const prevEdgeById = new Map(prevEdges.map((e) => [e.id, e]));
     for (const edge of nextEdges) {
         const prev = prevEdgeById.get(edge.id);
-        if (!prev || prev.source !== edge.source || prev.target !== edge.target) return true;
+        if (!prev || prev.source !== edge.source || prev.target !== edge.target || !sameWires(prev, edge)) return true;
     }
     return false;
 }
@@ -208,7 +220,9 @@ function restoreStructure(ws, snapshot) {
         const live = liveEdgeById.get(snapEdge.id);
         // Pipeline expansion re-routes an edge under the same id. With other
         // endpoints it is a different connection, so the snapshot's copy returns.
-        return live && live.source === snapEdge.source && live.target === snapEdge.target ? live : snapEdge;
+        if (!live || live.source !== snapEdge.source || live.target !== snapEdge.target) return snapEdge;
+        if (sameWires(live, snapEdge)) return live;
+        return { ...live, data: { ...live.data, mappings: snapEdge.data?.mappings || [] } };
     });
     return { nodes, edges };
 }

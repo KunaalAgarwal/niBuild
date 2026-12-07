@@ -5,6 +5,44 @@ import { getToolConfigSync } from '../utils/toolRegistry.js';
 
 const FLATTEN = '$(self.flat())';
 
+// Use the same derived expressions for the canvas and the undo snapshot.
+// A gather connection and its automatic flatten expression are a single edit.
+function withFlattenExpressions(nodes, flattenInputs) {
+    let changed = false;
+    const updated = nodes.map((node) => {
+        const needs = flattenInputs.get(node.id);
+        const exprs = node.data.expressions || {};
+        let newExprs = null;
+
+        // Add flatten where needed and expression is empty or already flatten
+        if (needs) {
+            for (const inputName of needs) {
+                if (!exprs[inputName] || exprs[inputName] === FLATTEN) {
+                    if (exprs[inputName] !== FLATTEN) {
+                        if (!newExprs) newExprs = { ...exprs };
+                        newExprs[inputName] = FLATTEN;
+                    }
+                }
+            }
+        }
+
+        // Remove stale flatten expressions
+        for (const [inputName, expr] of Object.entries(exprs)) {
+            if (expr === FLATTEN && (!needs || !needs.has(inputName))) {
+                if (!newExprs) newExprs = { ...exprs };
+                delete newExprs[inputName];
+            }
+        }
+
+        if (newExprs) {
+            changed = true;
+            return { ...node, data: { ...node.data, expressions: newExprs } };
+        }
+        return node;
+    });
+    return changed ? updated : nodes;
+}
+
 /**
  * Derived flow state for the workflow canvas:
  *
@@ -102,56 +140,23 @@ export function useFlowContexts(nodes, edges, nodeMap, setNodes, markForSync) {
 
     // Sync flatten expressions into node.data.expressions so they appear in the UI.
     const prevFlattenKeyRef = useRef('');
+    const flattenKey = useMemo(
+        () =>
+            [...flattenInputs]
+                .map(([id, inputs]) => JSON.stringify([id, [...inputs].sort()]))
+                .sort()
+                .join('|'),
+        [flattenInputs],
+    );
+    const nodesForSync =
+        flattenKey === prevFlattenKeyRef.current ? nodes : withFlattenExpressions(nodes, flattenInputs);
     useEffect(() => {
-        // Build a stable key to detect actual changes and avoid render loops.
-        const parts = [];
-        for (const [nodeId, inputs] of flattenInputs) {
-            parts.push(nodeId + ':' + [...inputs].sort().join(','));
+        if (flattenKey === prevFlattenKeyRef.current) return;
+        prevFlattenKeyRef.current = flattenKey;
+        if (nodesForSync !== nodes) {
+            setNodes((prev) => withFlattenExpressions(prev, flattenInputs));
+            markForSync();
         }
-        const key = parts.sort().join('|');
-        if (key === prevFlattenKeyRef.current) return;
-        prevFlattenKeyRef.current = key;
-
-        setNodes((prev) => {
-            let changed = false;
-            const updated = prev.map((node) => {
-                const needs = flattenInputs.get(node.id);
-                const exprs = node.data.expressions || {};
-                let newExprs = null;
-
-                // Add flatten where needed and expression is empty or already flatten
-                if (needs) {
-                    for (const inputName of needs) {
-                        if (!exprs[inputName] || exprs[inputName] === FLATTEN) {
-                            if (exprs[inputName] !== FLATTEN) {
-                                if (!newExprs) newExprs = { ...exprs };
-                                newExprs[inputName] = FLATTEN;
-                            }
-                        }
-                    }
-                }
-
-                // Remove stale flatten expressions
-                for (const [inputName, expr] of Object.entries(exprs)) {
-                    if (expr === FLATTEN && (!needs || !needs.has(inputName))) {
-                        if (!newExprs) newExprs = { ...exprs };
-                        delete newExprs[inputName];
-                    }
-                }
-
-                if (newExprs) {
-                    changed = true;
-                    return { ...node, data: { ...node.data, expressions: newExprs } };
-                }
-                return node;
-            });
-            if (changed) {
-                markForSync();
-                return updated;
-            }
-            return prev;
-        });
-    }, [flattenInputs, setNodes, markForSync]);
-
-    return { scatterContext, wiredContext, flattenInputs };
+    }, [flattenKey, flattenInputs, nodes, nodesForSync, setNodes, markForSync]);
+    return { scatterContext, wiredContext, flattenInputs, nodesForSync };
 }
