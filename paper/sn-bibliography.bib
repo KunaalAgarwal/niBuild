@@ -1,164 +1,433 @@
+%% Bibliography for sn-article.tex
+%%
+%% Author lists, titles, volumes and page/article numbers were taken from the
+%% registry record of each DOI (Crossref, DataCite, Europe PMC; checked
+%% 2026-12-04). Lines starting with NOTE mark where an entry differs from
+%% notes/citations.md.
+%%
+%% Conventions: every author is listed, except the two papers with very long
+%% author lists (Botvinik-Nezer: 197, Wilkinson: 53), which give the first ten
+%% followed by "and others". Braces in titles protect capitals from the
+%% bibliography style, which lower-cases article titles.
 
-%% Journal article
-@article{bib1,
-  author		= "Campbell, S. L. and Gear, C. W.",
-  title			= "The index of general nonlinear {D}{A}{E}{S}",
-  journal		= "Numer. {M}ath.",
-  volume		= "72",
-  number		= "2",
-  pages			= "173--196",
-  year			= "1995"
+%% -- 1. FAIR and neuroscience applications ---------------------------------
+
+@article{eklund2016,
+  author  = {Eklund, Anders and Nichols, Thomas E. and Knutsson, Hans},
+  title   = {Cluster failure: Why {fMRI} inferences for spatial extent have inflated false-positive rates},
+  journal = {Proceedings of the National Academy of Sciences},
+  volume  = {113},
+  number  = {28},
+  pages   = {7900--7905},
+  year    = {2016},
+  doi     = {10.1073/pnas.1602413113}
 }
 
-%% Journal article with DOI
-@article{bib2,
-  author		= "Slifka, M. K. and Whitton, J. L.",
-  title			= "Clinical implications of dysregulated cytokine production",
-  journal		= "J. {M}ol. {M}ed.",
-  volume		= "78",
-  pages			= "74--80",
-  year			= "2000",
-  doi			= "10.1007/s001090000086"
+@article{botvinik-nezer2020,
+  author  = {Botvinik-Nezer, Rotem and Holzmeister, Felix and Camerer, Colin F. and Dreber, Anna and Huber, Juergen and Johannesson, Magnus and Kirchler, Michael and Iwanir, Roni and Mumford, Jeanette A. and Adcock, R. Alison and others},
+  title   = {Variability in the analysis of a single neuroimaging dataset by many teams},
+  journal = {Nature},
+  volume  = {582},
+  pages   = {84--88},
+  year    = {2020},
+  doi     = {10.1038/s41586-020-2314-9}
 }
 
-%% Journal article
-@article{bib3,
-  author		= "Hamburger, C.",
-  title			= "Quasimonotonicity, regularity and duality for nonlinear systems of 
-					partial differential equations",
-  journal		= "Ann. Mat. Pura. Appl.",
-  volume		= "169",
-  number		= "2",
-  pages			= "321--354",
-  year			= "1995"
+@article{carp2012,
+  author  = {Carp, Joshua},
+  title   = {The secret lives of experiments: Methods reporting in the {fMRI} literature},
+  journal = {NeuroImage},
+  volume  = {63},
+  number  = {1},
+  pages   = {289--300},
+  year    = {2012},
+  doi     = {10.1016/j.neuroimage.2012.07.004}
 }
 
-%% book, authored
-@book{bib4,
-  author		= "Geddes, K. O. and Czapor, S. R. and Labahn, G.",
-  title			= "Algorithms for {C}omputer {A}lgebra",
-  address		= "Boston",
-  publisher		= "Kluwer",
-  year			= "1992"
+@article{bowring2019,
+  author  = {Bowring, Alexander and Maumet, Camille and Nichols, Thomas E.},
+  title   = {Exploring the impact of analysis software on task {fMRI} results},
+  journal = {Human Brain Mapping},
+  volume  = {40},
+  number  = {11},
+  pages   = {3362--3384},
+  year    = {2019},
+  doi     = {10.1002/hbm.24603}
 }
 
-%% Item 8. Book, chapter
-@incollection{bib5,
-  author		= "Broy, M.",
-  title			= "Software engineering---from auxiliary to key technologies",
-  editor		= "Broy, M. and Denert, E.",
-  booktitle		= "Software Pioneers",
-  pages			= "10--13",
-  address		= "New {Y}ork",
-  publisher		= "Springer",
-  year			= "1992"
+%% NOTE: listed in the notes as "Spadone, S. et al."; the paper at
+%% Nature Communications 15, 4745 is by Luppi et al. and has no author
+%% named Spadone.
+@article{luppi2024,
+  author  = {Luppi, Andrea I. and Gellersen, Helena M. and Liu, Zhen-Qi and Peattie, Alexander R. D. and Manktelow, Anne E. and Adapa, Ram and Owen, Adrian M. and Naci, Lorina and Menon, David K. and Dimitriadis, Stavros I. and Stamatakis, Emmanuel A.},
+  title   = {Systematic evaluation of {fMRI} data-processing pipelines for consistent functional connectomics},
+  journal = {Nature Communications},
+  volume  = {15},
+  pages   = {4745},
+  year    = {2024},
+  doi     = {10.1038/s41467-024-48781-5}
 }
 
-%% Book, edited
-@book{bib6,
-  editor		= "Seymour, R. S.",
-  title			= "Conductive {P}olymers",
-  address		= "New {Y}ork",
-  publisher		= "Plenum",
-  year			= "1981"
+@article{wilkinson2016,
+  author  = {Wilkinson, Mark D. and Dumontier, Michel and Aalbersberg, IJsbrand Jan and Appleton, Gabrielle and Axton, Myles and Baak, Arie and Blomberg, Niklas and Boiten, Jan-Willem and {da Silva Santos}, Luiz Bonino and Bourne, Philip E. and others},
+  title   = {The {FAIR} {G}uiding {P}rinciples for scientific data management and stewardship},
+  journal = {Scientific Data},
+  volume  = {3},
+  pages   = {160018},
+  year    = {2016},
+  doi     = {10.1038/sdata.2016.18}
 }
 
-%% Chapter in a book in a series with volume titles
-@inproceedings{bib7,
-  author		= "Smith, S. E.",
-  title			= "Neuromuscular blocking drugs in man",
-  editor		= "Zaimis, E.",
-  volume		= "42",
-  booktitle		= "Neuromuscular junction. {H}andbook of experimental pharmacology",
-  pages			= "593--660",
-  address		= "Heidelberg",
-  publisher		= "Springer",
-  year			= "1976"
+@misc{amstutz2016,
+  author  = {Amstutz, Peter and Crusoe, Michael R. and Tijani{\'c}, Neboj{\v{s}}a and Chapman, Brad and Chilton, John and Heuer, Michael and Kartashov, Andrey and Leehr, Dan and M{\'e}nager, Herv{\'e} and Nedeljkovich, Maya and Scales, Matt and Soiland-Reyes, Stian and Stojanovic, Luka},
+  title   = {Common {W}orkflow {L}anguage, v1.0},
+  year    = {2016},
+  note    = {Specification, Common Workflow Language working group},
+  doi     = {10.6084/m9.figshare.3115156.v2}
 }
 
-%% Paper presented at a conference
-@misc{bib8,
-  author		= "Chung, S. T. and Morris, R. L.",
-  title			= "Isolation and characterization of plasmid deoxyribonucleic acid from 
-					Streptomyces fradiae",
-  year			= "1978",
-  note			= "Paper presented at the 3rd international symposium on the genetics 
-					of industrial microorganisms, University of {W}isconsin, {M}adison, 
-					4--9 June 1978"
+@article{gorgolewski2016bids,
+  author  = {Gorgolewski, Krzysztof J. and Auer, Tibor and Calhoun, Vince D. and Craddock, R. Cameron and Das, Samir and Duff, Eugene P. and Flandin, Guillaume and Ghosh, Satrajit S. and Glatard, Tristan and Halchenko, Yaroslav O. and Handwerker, Daniel A. and Hanke, Michael and Keator, David and Li, Xiangrui and Michael, Zachary and Maumet, Camille and Nichols, B. Nolan and Nichols, Thomas E. and Pellman, John and Poline, Jean-Baptiste and Rokem, Ariel and Schaefer, Gunnar and Sochat, Vanessa and Triplett, William and Turner, Jessica A. and Varoquaux, Ga{\"e}l and Poldrack, Russell A.},
+  title   = {The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments},
+  journal = {Scientific Data},
+  volume  = {3},
+  pages   = {160044},
+  year    = {2016},
+  doi     = {10.1038/sdata.2016.44}
 }
 
-%% Data citation example
-@misc{bib9,
-  author		= "Hao, Z. and AghaKouchak, A. and Nakhjiri, N. and Farahmand, A.",
-  title			= "Global integrated drought monitoring and prediction system (GIDMaPS) data sets", 
-  year			= "2014",
-  note			= "figshare \url{https://doi.org/10.6084/m9.figshare.853801}"
+@article{soiland-reyes2022,
+  author  = {Soiland-Reyes, Stian and Sefton, Peter and Crosas, Merc{\`e} and Castro, Leyla Jael and Coppens, Frederik and Fern{\'a}ndez, Jos{\'e} M. and Garijo, Daniel and Gr{\"u}ning, Bj{\"o}rn and La Rosa, Marco and Leo, Simone and {\'O} Carrag{\'a}in, Eoghan and Portier, Marc and Trisovic, Ana and {RO-Crate Community} and Groth, Paul and Goble, Carole},
+  title   = {Packaging research artefacts with {RO-Crate}},
+  journal = {Data Science},
+  volume  = {5},
+  number  = {2},
+  pages   = {97--138},
+  year    = {2022},
+  doi     = {10.3233/DS-210053}
 }
 
-%% Preprint citation example
-@misc{bib10, 
-  author		= "Babichev, S. A. and Ries, J. and Lvovsky, A. I.",
-  title			= "Quantum scissors: teleportation of single-mode optical states by means 
-					of a nonlocal single photon", 
-  year			= "2002",
-  note			= "Preprint at \url{https://arxiv.org/abs/quant-ph/0208066v1}"
+@article{agarwal2023,
+  author  = {Agarwal, Kunaal and Kim, Hae Rin and Almeida, Jonas S. and Sandoval, Lorena},
+  title   = {{MedicaidJS}: a {FAIR} approach to real-time drug analytics},
+  journal = {Bioinformatics Advances},
+  volume  = {3},
+  number  = {1},
+  pages   = {vbad170},
+  year    = {2023},
+  doi     = {10.1093/bioadv/vbad170}
 }
 
-@article{bib11,
-  author		= "Beneke, M. and Buchalla, G. and Dunietz, I.",
-  title			= "Mixing induced {CP} asymmetries in inclusive {B} decays",
-  journal		= "Phys. {L}ett.",
-  volume		= "B393",
-  year			= "1997",
-  pages			= "132-142",
-  archivePrefix		= "arXiv",
-  eprint		= "0707.3168",
-  primaryClass		= "gr-gc"
+%% No DOI. Title, author and year are from linuxjournal.com; volume, issue
+%% and page are from the notes and a BibBase record.
+@article{merkel2014,
+  author  = {Merkel, Dirk},
+  title   = {Docker: Lightweight {L}inux containers for consistent development and deployment},
+  journal = {Linux Journal},
+  volume  = {2014},
+  number  = {239},
+  pages   = {2},
+  year    = {2014},
+  url     = {https://www.linuxjournal.com/content/docker-lightweight-linux-containers-consistent-development-and-deployment}
 }
 
-@softmisc{bib12,
-  author		= "Stahl, B.",
-  title			= "deep{SIP}: deep learning of {S}upernova {I}a {P}arameters",
-  version		= "0.42",
-  keywords		= "Software",
-  howpublished		= "Astrophysics {S}ource {C}ode {L}ibrary",
-  year			= "2020",
-  month			= "Jun",
-  eid			= "ascl:2006.023",
-  pages			= "ascl:2006.023",
-  archivePrefix		= "ascl",
-  eprint		= "2006.023",
-  adsurl		= "{https://ui.adsabs.harvard.edu/abs/2020ascl.soft06023S}",
-  adsnote		= "Provided by the SAO/NASA Astrophysics Data System"
+@article{kurtzer2017,
+  author  = {Kurtzer, Gregory M. and Sochat, Vanessa and Bauer, Michael W.},
+  title   = {Singularity: Scientific containers for mobility of compute},
+  journal = {PLOS ONE},
+  volume  = {12},
+  number  = {5},
+  pages   = {e0177459},
+  year    = {2017},
+  doi     = {10.1371/journal.pone.0177459}
 }
 
-@article{bib13,
-  author = "Abbott, T. M. C. and others",
-  collaboration = "DES",
-  title = "{Dark Energy Survey Year 1 Results: Constraints on Extended Cosmological Models from Galaxy Clustering and Weak Lensing}",
-  eprint = "1810.02499",
-  archivePrefix = "arXiv",
-  primaryClass = "astro-ph.CO",
-  reportNumber = "FERMILAB-PUB-18-507-PPD",
-  doi = "10.1103/PhysRevD.99.123505",
-  journal = "Phys. Rev. D",
-  volume = "99",
-  number = "12",
-  pages = "123505",
-  year = "2019"
+%% -- 3. Similar and competing tools ----------------------------------------
+
+@article{vanmourik2018,
+  author  = {{van Mourik}, Tim and Snoek, Lukas and Knapen, Tomas and Norris, David G.},
+  title   = {Porcupine: A visual pipeline tool for neuroimaging analysis},
+  journal = {PLOS Computational Biology},
+  volume  = {14},
+  number  = {5},
+  pages   = {e1006064},
+  year    = {2018},
+  doi     = {10.1371/journal.pcbi.1006064}
 }
 
-%%============================================================================%%
-%% while using chicago reference style, both abbreviated and expanded form of %%
-%% author name format is acceptable. Refer below example for expanded form    %%
-%%============================================================================%%
+@article{dinov2009,
+  author  = {Dinov, Ivo D. and Van Horn, John D. and Lozev, Kamen M. and Magsipoc, Rico and Petrosyan, Petros and Liu, Zhizhong and MacKenzie-Graham, Allan and Eggert, Paul and Parker, Douglas S. and Toga, Arthur W.},
+  title   = {Efficient, distributed and interactive neuroimaging data analysis using the {LONI} {P}ipeline},
+  journal = {Frontiers in Neuroinformatics},
+  volume  = {3},
+  pages   = {22},
+  year    = {2009},
+  doi     = {10.3389/neuro.11.022.2009}
+}
 
-%%  author		= "{Cameron, Deborah}", - single author
-%%  author		= "{Saito, Yukio} and {Hyuga, Hiroyuki}", - double author 
+@article{hung2019,
+  author  = {Hung, Ling-Hong and Hu, Jiaming and Meiss, Trevor and Ingersoll, Alyssa and Lloyd, Wes and Kristiyanto, Daniel and Xiong, Yuguang and Sobie, Eric and Yeung, Ka Yee},
+  title   = {Building containerized workflows using the {BioDepot-Workflow-Builder}},
+  journal = {Cell Systems},
+  volume  = {9},
+  number  = {5},
+  pages   = {508--514},
+  year    = {2019},
+  doi     = {10.1016/j.cels.2019.08.007}
+}
 
-%%======================================%%
-%% Example for author names with suffix %%
-%%======================================%%
+%% NOTE: the notes give "Journal of Open Source Software 9(94), 6142".
+%% No such paper exists (DOI 10.21105/joss.06142 is not registered and JOSS
+%% lists no SWANe paper). The SWANe paper by these authors is in SoftwareX.
+@article{genovese2024,
+  author  = {Genovese, Maurilio and Arcasensa, Agostino and Morbelli, Silvia and Lenge, Matteo and Barba, Carmen and Mirandola, Laura and Caligiuri, Maria Eugenia and Caulo, Massimo and Panzica, Ferruccio and Cardinale, Francesco and Rossi-Espagnet, Camilla and Tortora, Domenico and Vaudano, Anna Elisabetta},
+  title   = {{SWANe}: Standardized workflow for advanced neuroimaging in epilepsy},
+  journal = {SoftwareX},
+  volume  = {26},
+  pages   = {101703},
+  year    = {2024},
+  doi     = {10.1016/j.softx.2024.101703}
+}
 
-%%  author		= "{Price, R. A. Jr} and {Curry, N. {III}} and McCann, K. E. and 
-%%					Fielding, J. L. and {Abercrombie, E. Jr}",
+@article{gorgolewski2011nipype,
+  author  = {Gorgolewski, Krzysztof and Burns, Christopher D. and Madison, Cindee and Clark, Dav and Halchenko, Yaroslav O. and Waskom, Michael L. and Ghosh, Satrajit S.},
+  title   = {Nipype: A flexible, lightweight and extensible neuroimaging data processing framework in {P}ython},
+  journal = {Frontiers in Neuroinformatics},
+  volume  = {5},
+  pages   = {13},
+  year    = {2011},
+  doi     = {10.3389/fninf.2011.00013}
+}
+
+%% NOTE: the notes give "Rupprecht, C. et al., Journal of Open Source
+%% Software 10(105), 7498". No such paper exists (DOI 10.21105/joss.07498 is
+%% not registered and JOSS lists no Styx paper). The Styx paper is a bioRxiv
+%% preprint with no journal version registered as of 2026-12-04; its first
+%% author is Florian Rupprecht.
+@misc{rupprecht2025,
+  author  = {Rupprecht, Florian J. M. and Kai, Jason and Shrestha, Biraj and Giavasis, Steven and Xu, Ting and Glatard, Tristan and Milham, Michael P. and Kiar, Gregory},
+  title   = {Styx: A multi-language {API} generator for command-line tools},
+  year    = {2025},
+  note    = {Preprint at bioRxiv},
+  doi     = {10.1101/2025.07.24.666435}
+}
+
+%% -- 4. Neuroimaging software libraries ------------------------------------
+
+@article{jenkinson2012,
+  author  = {Jenkinson, Mark and Beckmann, Christian F. and Behrens, Timothy E. J. and Woolrich, Mark W. and Smith, Stephen M.},
+  title   = {{FSL}},
+  journal = {NeuroImage},
+  volume  = {62},
+  number  = {2},
+  pages   = {782--790},
+  year    = {2012},
+  doi     = {10.1016/j.neuroimage.2011.09.015}
+}
+
+@article{cox1996,
+  author  = {Cox, Robert W.},
+  title   = {{AFNI}: Software for analysis and visualization of functional magnetic resonance neuroimages},
+  journal = {Computers and Biomedical Research},
+  volume  = {29},
+  number  = {3},
+  pages   = {162--173},
+  year    = {1996},
+  doi     = {10.1006/cbmr.1996.0014}
+}
+
+@article{fischl2012,
+  author  = {Fischl, Bruce},
+  title   = {{FreeSurfer}},
+  journal = {NeuroImage},
+  volume  = {62},
+  number  = {2},
+  pages   = {774--781},
+  year    = {2012},
+  doi     = {10.1016/j.neuroimage.2012.01.021}
+}
+
+@article{avants2011,
+  author  = {Avants, Brian B. and Tustison, Nicholas J. and Song, Gang and Cook, Philip A. and Klein, Arno and Gee, James C.},
+  title   = {A reproducible evaluation of {ANTs} similarity metric performance in brain image registration},
+  journal = {NeuroImage},
+  volume  = {54},
+  number  = {3},
+  pages   = {2033--2044},
+  year    = {2011},
+  doi     = {10.1016/j.neuroimage.2010.09.025}
+}
+
+@article{tournier2019,
+  author  = {Tournier, J-Donald and Smith, Robert and Raffelt, David and Tabbara, Rami and Dhollander, Thijs and Pietsch, Maximilian and Christiaens, Daan and Jeurissen, Ben and Yeh, Chun-Hung and Connelly, Alan},
+  title   = {{MRtrix3}: A fast, flexible and open software framework for medical image processing and visualisation},
+  journal = {NeuroImage},
+  volume  = {202},
+  pages   = {116137},
+  year    = {2019},
+  doi     = {10.1016/j.neuroimage.2019.116137}
+}
+
+@article{marcus2011,
+  author  = {Marcus, Daniel S. and Harwell, John and Olsen, Timothy and Hodge, Michael and Glasser, Matthew F. and Prior, Fred and Jenkinson, Mark and Laumann, Timothy and Curtiss, Sandra W. and Van Essen, David C.},
+  title   = {Informatics and data mining tools and strategies for the {H}uman {C}onnectome {P}roject},
+  journal = {Frontiers in Neuroinformatics},
+  volume  = {5},
+  pages   = {4},
+  year    = {2011},
+  doi     = {10.3389/fninf.2011.00004}
+}
+
+@article{daducci2015,
+  author  = {Daducci, Alessandro and Canales-Rodr{\'\i}guez, Erick J. and Zhang, Hui and Dyrby, Tim B. and Alexander, Daniel C. and Thiran, Jean-Philippe},
+  title   = {{A}ccelerated {M}icrostructure {I}maging via {C}onvex {O}ptimization ({AMICO}) from diffusion {MRI} data},
+  journal = {NeuroImage},
+  volume  = {105},
+  pages   = {32--44},
+  year    = {2015},
+  doi     = {10.1016/j.neuroimage.2014.10.026}
+}
+
+%% NOTE: the notes give 2011. Crossref, ScienceDirect and library catalogues
+%% date this book 2007 (the publisher's shop page says late 2006); no source
+%% checked gives 2011. Editor order follows the publisher's page and the
+%% notes (Penny first); library catalogues list Friston first.
+@book{penny2007,
+  editor    = {Penny, William D. and Friston, Karl J. and Ashburner, John T. and Kiebel, Stefan J. and Nichols, Thomas E.},
+  title     = {Statistical Parametric Mapping: The Analysis of Functional Brain Images},
+  publisher = {Academic Press},
+  address   = {Amsterdam},
+  year      = {2007},
+  isbn      = {9780123725608},
+  doi       = {10.1016/B978-0-12-372560-8.X5000-1}
+}
+
+%% -- 5. Pipelines ----------------------------------------------------------
+
+@article{esteban2019,
+  author  = {Esteban, Oscar and Markiewicz, Christopher J. and Blair, Ross W. and Moodie, Craig A. and Isik, A. Ilkay and Erramuzpe, Asier and Kent, James D. and Goncalves, Mathias and DuPre, Elizabeth and Snyder, Madeleine and Oya, Hiroyuki and Ghosh, Satrajit S. and Wright, Jessey and Durnez, Joke and Poldrack, Russell A. and Gorgolewski, Krzysztof J.},
+  title   = {{fMRIPrep}: a robust preprocessing pipeline for functional {MRI}},
+  journal = {Nature Methods},
+  volume  = {16},
+  pages   = {111--116},
+  year    = {2019},
+  doi     = {10.1038/s41592-018-0235-4}
+}
+
+@article{esteban2017,
+  author  = {Esteban, Oscar and Birman, Daniel and Schaer, Marie and Koyejo, Oluwasanmi O. and Poldrack, Russell A. and Gorgolewski, Krzysztof J.},
+  title   = {{MRIQC}: Advancing the automatic prediction of image quality in {MRI} from unseen sites},
+  journal = {PLOS ONE},
+  volume  = {12},
+  number  = {9},
+  pages   = {e0184661},
+  year    = {2017},
+  doi     = {10.1371/journal.pone.0184661}
+}
+
+@article{glasser2013,
+  author  = {Glasser, Matthew F. and Sotiropoulos, Stamatios N. and Wilson, J. Anthony and Coalson, Timothy S. and Fischl, Bruce and Andersson, Jesper L. and Xu, Junqian and Jbabdi, Saad and Webster, Matthew and Polimeni, Jonathan R. and Van Essen, David C. and Jenkinson, Mark},
+  title   = {The minimal preprocessing pipelines for the {H}uman {C}onnectome {P}roject},
+  journal = {NeuroImage},
+  volume  = {80},
+  pages   = {105--124},
+  year    = {2013},
+  doi     = {10.1016/j.neuroimage.2013.04.127}
+}
+
+@article{alfaro-almagro2018,
+  author  = {Alfaro-Almagro, Fidel and Jenkinson, Mark and Bangerter, Neal K. and Andersson, Jesper L. R. and Griffanti, Ludovica and Douaud, Gwena{\"e}lle and Sotiropoulos, Stamatios N. and Jbabdi, Saad and Hernandez-Fernandez, Moises and Vallee, Emmanuel and Vidaurre, Diego and Webster, Matthew and McCarthy, Paul and Rorden, Christopher and Daducci, Alessandro and Alexander, Daniel C. and Zhang, Hui and Dragonu, Iulius and Matthews, Paul M. and Miller, Karla L. and Smith, Stephen M.},
+  title   = {Image processing and {Q}uality {C}ontrol for the first 10,000 brain imaging datasets from {UK} {B}iobank},
+  journal = {NeuroImage},
+  volume  = {166},
+  pages   = {400--424},
+  year    = {2018},
+  doi     = {10.1016/j.neuroimage.2017.10.034}
+}
+
+@article{smith2006,
+  author  = {Smith, Stephen M. and Jenkinson, Mark and Johansen-Berg, Heidi and Rueckert, Daniel and Nichols, Thomas E. and Mackay, Clare E. and Watkins, Kate E. and Ciccarelli, Olga and Cader, M. Zaheer and Matthews, Paul M. and Behrens, Timothy E. J.},
+  title   = {Tract-based spatial statistics: Voxelwise analysis of multi-subject diffusion data},
+  journal = {NeuroImage},
+  volume  = {31},
+  number  = {4},
+  pages   = {1487--1505},
+  year    = {2006},
+  doi     = {10.1016/j.neuroimage.2006.02.024}
+}
+
+@book{poldrack2011,
+  author    = {Poldrack, Russell A. and Mumford, Jeanette A. and Nichols, Thomas E.},
+  title     = {Handbook of Functional {MRI} Data Analysis},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {2011},
+  isbn      = {9780521517669},
+  doi       = {10.1017/CBO9780511895029}
+}
+
+@book{jones2010,
+  editor    = {Jones, Derek K.},
+  title     = {Diffusion {MRI}: Theory, Methods, and Applications},
+  publisher = {Oxford University Press},
+  address   = {New York},
+  year      = {2010},
+  isbn      = {9780195369779},
+  doi       = {10.1093/med/9780195369779.001.0001}
+}
+
+%% -- 8. Validation ---------------------------------------------------------
+
+@article{kelly2008,
+  author  = {Kelly, A. M. Clare and Uddin, Lucina Q. and Biswal, Bharat B. and Castellanos, F. Xavier and Milham, Michael P.},
+  title   = {Competition between functional brain networks mediates behavioral variability},
+  journal = {NeuroImage},
+  volume  = {39},
+  number  = {1},
+  pages   = {527--537},
+  year    = {2008},
+  doi     = {10.1016/j.neuroimage.2007.08.008}
+}
+
+@article{marcus2007,
+  author  = {Marcus, Daniel S. and Wang, Tracy H. and Parker, Jamie and Csernansky, John G. and Morris, John C. and Buckner, Randy L.},
+  title   = {{O}pen {A}ccess {S}eries of {I}maging {S}tudies ({OASIS}): Cross-sectional {MRI} data in young, middle aged, nondemented, and demented older adults},
+  journal = {Journal of Cognitive Neuroscience},
+  volume  = {19},
+  number  = {9},
+  pages   = {1498--1507},
+  year    = {2007},
+  doi     = {10.1162/jocn.2007.19.9.1498}
+}
+
+@article{markiewicz2021,
+  author  = {Markiewicz, Christopher J. and Gorgolewski, Krzysztof J. and Feingold, Franklin and Blair, Ross and Halchenko, Yaroslav O. and Miller, Eric and Hardcastle, Nell and Wexler, Joe and Esteban, Oscar and Goncalves, Mathias and Jwa, Anita and Poldrack, Russell},
+  title   = {The {OpenNeuro} resource for sharing of neuroscience data},
+  journal = {eLife},
+  volume  = {10},
+  pages   = {e71774},
+  year    = {2021},
+  doi     = {10.7554/eLife.71774}
+}
+
+@article{moller2013,
+  author  = {M{\"o}ller, Christiane and Vrenken, Hugo and Jiskoot, Lize and Versteeg, Adriaan and Barkhof, Frederik and Scheltens, Philip and {van der Flier}, Wiesje M.},
+  title   = {Different patterns of gray matter atrophy in early- and late-onset {A}lzheimer's disease},
+  journal = {Neurobiology of Aging},
+  volume  = {34},
+  number  = {8},
+  pages   = {2014--2022},
+  year    = {2013},
+  doi     = {10.1016/j.neurobiolaging.2013.02.013}
+}
+
+@article{ashburner2000,
+  author  = {Ashburner, John and Friston, Karl J.},
+  title   = {Voxel-based morphometry---the methods},
+  journal = {NeuroImage},
+  volume  = {11},
+  number  = {6},
+  pages   = {805--821},
+  year    = {2000},
+  doi     = {10.1006/nimg.2000.0582}
+}
