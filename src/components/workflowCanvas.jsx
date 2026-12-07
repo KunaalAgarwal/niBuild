@@ -64,26 +64,16 @@ function WorkflowCanvas({
     // Deferred workspace sync: flag-based to avoid setState-during-render.
     // Only syncs when explicitly marked (user actions), not on drag/selection changes.
     const needsSyncRef = useRef(false);
-    // Undo-coalescing key for the pending sync (see COALESCE_WINDOW_MS in
-    // useWorkspaces.js). It survives only while every change waiting to sync
-    // carries the same key, so an unrelated change that lands in the same
-    // batch still gets its own undo step.
-    const syncCoalesceKeyRef = useRef(null);
-    const markForSync = useCallback((coalesceKey = null) => {
-        const key = typeof coalesceKey === 'string' ? coalesceKey : null;
-        if (!needsSyncRef.current) syncCoalesceKeyRef.current = key;
-        else if (syncCoalesceKeyRef.current !== key) syncCoalesceKeyRef.current = null;
+    const markForSync = useCallback(() => {
         needsSyncRef.current = true;
     }, []);
 
     useEffect(() => {
         if (needsSyncRef.current) {
             needsSyncRef.current = false;
-            const coalesceKey = syncCoalesceKeyRef.current;
-            syncCoalesceKeyRef.current = null;
             if (updateCurrentWorkspaceItems) {
                 const viewport = reactFlowInstance?.getViewport() || null;
-                updateCurrentWorkspaceItems({ nodes, edges, viewport }, { coalesceKey });
+                updateCurrentWorkspaceItems({ nodes, edges, viewport });
             }
         }
         // Reason: reactFlowInstance is read at fire time only; we don't want to re-sync just because ReactFlow rebound the instance ref.
@@ -298,31 +288,26 @@ function WorkflowCanvas({
     }, [reactFlowInstance]);
 
     // Generic node data updater — applies a transform function to a single node's data.
-    // `coalesceKey` (optional) is passed on to markForSync.
-    const updateNodeData = (nodeId, transform, coalesceKey = null) => {
+    const updateNodeData = (nodeId, transform) => {
         setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, data: transform(n.data) } : n)));
-        markForSync(coalesceKey);
+        markForSync();
     };
 
     // Tool-node parameters. ToolParamPanel calls this on every edit (there is
-    // no separate Save step); `meta.coalesceKey` is set for edits typed into a field.
-    const handleNodeUpdate = (nodeId, u, meta) =>
-        updateNodeData(
-            nodeId,
-            (d) => ({
-                ...d,
-                parameters: u.params || u,
-                dockerVersion: u.dockerVersion || d.dockerVersion || 'latest',
-                scatterInputs: u.scatterInputs || d.scatterInputs || [],
-                scatterMethod: u.scatterMethod !== undefined ? u.scatterMethod : d.scatterMethod,
-                linkMergeOverrides: u.linkMergeOverrides || d.linkMergeOverrides || {},
-                whenExpression: u.whenExpression !== undefined ? u.whenExpression : d.whenExpression || '',
-                expressions: u.expressions || d.expressions || {},
-                operationOrder: u.operationOrder || d.operationOrder || [],
-                notes: u.notes ?? d.notes ?? '',
-            }),
-            meta?.coalesceKey,
-        );
+    // no separate Save step).
+    const handleNodeUpdate = (nodeId, u) =>
+        updateNodeData(nodeId, (d) => ({
+            ...d,
+            parameters: u.params || u,
+            dockerVersion: u.dockerVersion || d.dockerVersion || 'latest',
+            scatterInputs: u.scatterInputs || d.scatterInputs || [],
+            scatterMethod: u.scatterMethod !== undefined ? u.scatterMethod : d.scatterMethod,
+            linkMergeOverrides: u.linkMergeOverrides || d.linkMergeOverrides || {},
+            whenExpression: u.whenExpression !== undefined ? u.whenExpression : d.whenExpression || '',
+            expressions: u.expressions || d.expressions || {},
+            operationOrder: u.operationOrder || d.operationOrder || [],
+            notes: u.notes ?? d.notes ?? '',
+        }));
 
     const handleCustomNodeUpdate = (nodeId, u) =>
         updateNodeData(nodeId, (d) => ({
@@ -391,8 +376,8 @@ function WorkflowCanvas({
     useEffect(() => {
         const ids = toolNodeIdsKey ? toolNodeIdsKey.split(',') : [];
         const cleanups = ids.map((nodeId) =>
-            registerSaveHandler('tool-param-modal', nodeId, (payload, meta) => {
-                if (payload) handleNodeUpdateRef.current(nodeId, payload, meta);
+            registerSaveHandler('tool-param-modal', nodeId, (payload) => {
+                if (payload) handleNodeUpdateRef.current(nodeId, payload);
             }),
         );
         return () => cleanups.forEach((c) => c && c());
@@ -599,6 +584,19 @@ function WorkflowCanvas({
         onRedo,
     });
 
+    // A drag moves nodes through ReactFlow's own updates, which do not mark the
+    // workspace for syncing, so persist when the drag ends. Dragging one node
+    // and dragging a selection box end in different callbacks. ReactFlow also
+    // reports a plain click as a drag stop; it moves nothing, so it adds no
+    // undo step (see structureChanged in useWorkspaces.js).
+    const syncAfterDrag = () => {
+        updateCurrentWorkspaceItems?.({
+            nodes,
+            edges,
+            viewport: reactFlowInstance?.getViewport() || null,
+        });
+    };
+
     // Provide complete workflow data for exporting.
     const getWorkflowData = () => ({
         nodes: nodes.map((node) => ({
@@ -648,18 +646,8 @@ function WorkflowCanvas({
                                 onNodesDelete={onNodesDelete}
                                 onSelectionChange={onSelectionChange}
                                 onEdgeDoubleClick={onEdgeDoubleClick}
-                                onNodeDragStop={() => {
-                                    // Drag-stop has no concurrent setNodes to trip
-                                    // the markForSync effect, so persist directly.
-                                    // The reducer's contentChanged guard makes a
-                                    // zero-distance drag (or a repeat fire from a
-                                    // multi-select drag) a no-op for undo history.
-                                    updateCurrentWorkspaceItems?.({
-                                        nodes,
-                                        edges,
-                                        viewport: reactFlowInstance?.getViewport() || null,
-                                    });
-                                }}
+                                onNodeDragStop={syncAfterDrag}
+                                onSelectionDragStop={syncAfterDrag}
                                 nodeTypes={nodeTypes}
                                 multiSelectionKeyCode="Shift"
                                 onInit={(instance) => {

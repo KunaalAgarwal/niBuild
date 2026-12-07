@@ -152,37 +152,65 @@ function bindingFieldForKind(kind) {
 }
 
 // ── Undo / redo history ──────────────────────────────────────────
+// Undo and redo cover canvas actions only: adding or deleting nodes and edges,
+// and moving nodes (by hand or with Auto Layout). The settings of a node or
+// edge (parameters, notes, BIDS data, output selection, mappings) are not part
+// of it; the Changes tab tracks those against the saved entry
+// (utils/workflowDiff.js). A Revert is not undoable.
+//
 // History is per-workspace and session-only: it lives in reducer state but is
 // intentionally absent from the persisted `workspaces` array (useDebouncedStorage
 // only writes state.workspaces). HISTORY_LIMIT caps each workspace's past/future
 // stacks so a long editing session can't grow memory without bound.
 const HISTORY_LIMIT = 50;
 
-// Parameter edits are saved as they are typed, one sync per keystroke. Syncs
-// that carry the same `coalesceKey` (one field of one node) and arrive within
-// this window of each other share a single undo step, so typing a value takes
-// one Ctrl+Z to undo instead of one per character.
-const COALESCE_WINDOW_MS = 1000;
-
 // Snapshot a workspace's pre-change { nodes, edges } onto its undo stack and
-// clear the redo stack — a fresh edit invalidates any redo branch. Keyed by
-// workspace id so each tab keeps an independent history.
+// clear the redo stack — a fresh canvas action invalidates any redo branch.
+// Keyed by workspace id so each tab keeps an independent history.
 function pushHistory(history, ws) {
     const prev = history[ws.id] || { past: [], future: [] };
     const past = [...prev.past, { nodes: ws.nodes, edges: ws.edges }].slice(-HISTORY_LIMIT);
     return { ...history, [ws.id]: { past, future: [] } };
 }
 
-// True when a sync carries a real node/edge change. This keeps no-op syncs out
-// of the undo stack and — critically — stops the canvas re-sync that follows an
-// UNDO/REDO from clearing the redo stack. Node callbacks are functions and so
-// are dropped by JSON.stringify, leaving only meaningful data (positions
-// included) to compare.
-function contentChanged(prevNodes, prevEdges, nextNodes, nextEdges) {
-    return (
-        JSON.stringify(prevNodes) !== JSON.stringify(nextNodes) ||
-        JSON.stringify(prevEdges) !== JSON.stringify(nextEdges)
-    );
+// True when a sync carries a canvas action: a node or edge was added or
+// removed, a node moved, or an edge was re-routed. Every other sync (a setting,
+// a selection click, an automatic adjustment, the canvas re-sync that follows
+// an UNDO/REDO) leaves the history alone: no undo step, and the redo stack
+// stays.
+function structureChanged(prevNodes, prevEdges, nextNodes, nextEdges) {
+    if (prevNodes.length !== nextNodes.length || prevEdges.length !== nextEdges.length) return true;
+    const prevNodeById = new Map(prevNodes.map((n) => [n.id, n]));
+    for (const node of nextNodes) {
+        const prev = prevNodeById.get(node.id);
+        if (!prev || prev.position?.x !== node.position?.x || prev.position?.y !== node.position?.y) return true;
+    }
+    const prevEdgeById = new Map(prevEdges.map((e) => [e.id, e]));
+    for (const edge of nextEdges) {
+        const prev = prevEdgeById.get(edge.id);
+        if (!prev || prev.source !== edge.source || prev.target !== edge.target) return true;
+    }
+    return false;
+}
+
+// The graph an UNDO or REDO lands on. The snapshot decides which nodes and
+// edges exist and where the nodes sit. Whatever exists on both sides keeps its
+// live data, so settings edited since the snapshot was taken are not rolled
+// back; a node or edge the snapshot brings back returns as it was when removed.
+function restoreStructure(ws, snapshot) {
+    const liveNodeById = new Map(ws.nodes.map((n) => [n.id, n]));
+    const nodes = snapshot.nodes.map((snapNode) => {
+        const live = liveNodeById.get(snapNode.id);
+        return live ? { ...live, position: snapNode.position } : snapNode;
+    });
+    const liveEdgeById = new Map(ws.edges.map((e) => [e.id, e]));
+    const edges = snapshot.edges.map((snapEdge) => {
+        const live = liveEdgeById.get(snapEdge.id);
+        // Pipeline expansion re-routes an edge under the same id. With other
+        // endpoints it is a different connection, so the snapshot's copy returns.
+        return live && live.source === snapEdge.source && live.target === snapEdge.target ? live : snapEdge;
+    });
+    return { nodes, edges };
 }
 
 function workspaceReducer(state, action) {
@@ -241,7 +269,7 @@ function workspaceReducer(state, action) {
             return { ...state, workspaces: updated, history };
         }
         case 'UPDATE_CURRENT_ITEMS': {
-            const { newItems, coalesceKey = null, at = 0 } = action;
+            const { newItems } = action;
             const ws = state.workspaces[state.currentIndex];
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
@@ -253,25 +281,11 @@ function workspaceReducer(state, action) {
                 viewport: newItems.viewport !== undefined ? newItems.viewport : ws?.viewport || null,
                 syncVersion: ws?.syncVersion || 0,
             };
-            // Capture an undo snapshot only when node/edge content actually
-            // changed. A viewport-only sync — or the canvas re-sync that
-            // follows an UNDO — must not push history (the latter would
-            // otherwise wipe the redo stack).
-            let history = state.history;
-            if (ws && contentChanged(ws.nodes, ws.edges, newItems.nodes, newItems.edges)) {
-                const burst = history[ws.id]?.burst;
-                const continuesBurst =
-                    !!coalesceKey && !!burst && burst.key === coalesceKey && at - burst.at <= COALESCE_WINDOW_MS;
-                // A continued burst keeps the snapshot taken before its first
-                // edit; anything else is a new undo step. `burst` is absent
-                // from the entries UNDO, REDO and pushHistory build, so each
-                // of those ends the burst.
-                const { past } = continuesBurst ? history[ws.id] : pushHistory(history, ws)[ws.id];
-                history = {
-                    ...history,
-                    [ws.id]: { past, future: [], burst: coalesceKey ? { key: coalesceKey, at } : null },
-                };
-            }
+            // Only a canvas action is an undo step (see structureChanged).
+            const history =
+                ws && structureChanged(ws.nodes, ws.edges, newItems.nodes, newItems.edges)
+                    ? pushHistory(state.history, ws)
+                    : state.history;
             return { ...state, workspaces: updated, history };
         }
         case 'REMOVE_CURRENT': {
@@ -408,8 +422,11 @@ function workspaceReducer(state, action) {
                 edges,
                 syncVersion: (ws.syncVersion || 0) + 1,
             };
-            // A revert is undoable — Ctrl+Z restores the pre-revert graph.
-            return { ...state, workspaces: updated, history: pushHistory(state.history, ws) };
+            // A revert is not an undo step, and nothing recorded before it may
+            // be replayed on top of the reverted graph: drop the history.
+            const history = { ...state.history };
+            delete history[ws.id];
+            return { ...state, workspaces: updated, history };
         }
         case 'UNDO': {
             const ws = state.workspaces[state.currentIndex];
@@ -422,8 +439,7 @@ function workspaceReducer(state, action) {
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
                 ...ws,
-                nodes: snapshot.nodes,
-                edges: snapshot.edges,
+                ...restoreStructure(ws, snapshot),
                 // Bump syncVersion so the canvas re-initialises from this
                 // workspace — the same channel REVERT_CURRENT_ITEMS uses.
                 syncVersion: (ws.syncVersion || 0) + 1,
@@ -441,8 +457,7 @@ function workspaceReducer(state, action) {
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
                 ...ws,
-                nodes: snapshot.nodes,
-                edges: snapshot.edges,
+                ...restoreStructure(ws, snapshot),
                 syncVersion: (ws.syncVersion || 0) + 1,
             };
             return { ...state, workspaces: updated, history: { ...state.history, [ws.id]: { past, future } } };
@@ -474,12 +489,8 @@ export function useWorkspaces() {
         return newId;
     }, []);
     const clearCurrentWorkspace = useCallback(() => dispatch({ type: 'CLEAR_CURRENT' }), []);
-    // `coalesceKey` (optional) marks a sync as one edit in a run of edits to
-    // the same field; see COALESCE_WINDOW_MS. The timestamp is taken here so
-    // the reducer stays pure.
     const updateCurrentWorkspaceItems = useCallback(
-        (newItems, { coalesceKey = null } = {}) =>
-            dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems, coalesceKey, at: Date.now() }),
+        (newItems) => dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems }),
         [],
     );
     const removeCurrentWorkspace = useCallback(() => dispatch({ type: 'REMOVE_CURRENT' }), []);

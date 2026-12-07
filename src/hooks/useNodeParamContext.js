@@ -79,7 +79,7 @@ export function useToolParamContext(workspace, nodeId) {
  *
  * @param {string|null|undefined} nodeId     The id of the tool node being edited.
  * @param {string} nodeLabel                 Name used if a write cannot be delivered.
- * @returns {(payload: Object, meta?: {coalesceKey: string|null}) => boolean}
+ * @returns {(payload: Object) => boolean}
  *   Returns false when the node has no handler (it is not on the canvas).
  */
 export function useToolParamWrite(nodeId, nodeLabel) {
@@ -89,8 +89,8 @@ export function useToolParamWrite(nodeId, nodeLabel) {
     const failingNodeRef = useRef(null);
 
     return useCallback(
-        (payload, meta) => {
-            const delivered = invokeSaveHandler('tool-param-modal', nodeId, payload, meta);
+        (payload) => {
+            const delivered = invokeSaveHandler('tool-param-modal', nodeId, payload);
             if (delivered) {
                 failingNodeRef.current = null;
             } else if (failingNodeRef.current !== nodeId) {

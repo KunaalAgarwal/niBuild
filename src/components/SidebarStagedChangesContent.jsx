@@ -13,8 +13,9 @@ import '../styles/sidebarStagedChanges.css';
  *  - Added and removed nodes are listed by name.
  *  - A modified node lists the settings that changed. A tool node shows each
  *    one as "old → new"; a BIDS node shows the data it selects now (subjects
- *    and outputs); I/O and template nodes have notes only. A rename shows in
- *    the node's name line.
+ *    and outputs); an Output node shows the outputs it selects now, per node;
+ *    otherwise I/O and template nodes have notes only. A rename shows in the
+ *    node's name line.
  *  - An edge lists its mappings as "source field → destination field". A
  *    modified edge lists the mappings it gained (+) and lost (−).
  *
@@ -67,6 +68,8 @@ function formatValue(property, value) {
     if (property === 'bidsStructure') return [value.name || 'Unnamed dataset', plural(value.subjectCount, 'subject')];
     if (property === 'bidsSubjects') return describeSubjects(value);
     if (property === 'bidsSelections') return describeOutput(value);
+    // An Output node's selection: the output names picked from one node.
+    if (property === 'selectedOutputs') return value;
     if (Array.isArray(value)) {
         if (value.length === 0) return null;
         return value.some((v) => v !== null && typeof v === 'object') ? JSON.stringify(value) : value.join(', ');
@@ -314,7 +317,15 @@ function BindingDiff({ workspace, savedWorkflow, kind, onUpdate, onRevert }) {
                 <Section title="Nodes" counts={countsOf(nodes)}>
                     <Group kind="added" count={nodes.added.length}>
                         {nodes.added.map((node) => (
-                            <Item key={node.id} name={node.name} />
+                            <Item key={node.id} name={node.name}>
+                                {node.changes?.length > 0 && (
+                                    <div className="sc-rows">
+                                        {node.changes.map((change) => (
+                                            <SettingRow key={change.property} change={change} />
+                                        ))}
+                                    </div>
+                                )}
+                            </Item>
                         ))}
                     </Group>
                     <Group kind="removed" count={nodes.removed.length}>

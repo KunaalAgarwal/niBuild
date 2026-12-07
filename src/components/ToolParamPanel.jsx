@@ -129,24 +129,17 @@ function buildSavePayload(form, tool) {
 // What a form state would save, as one comparable string.
 const formSignature = (form, tool) => JSON.stringify(buildSavePayload(form, tool));
 
-// True for parameters filled in by typing (number and free-text fields), as
-// opposed to the switches and dropdowns ParamControl renders for the rest.
-const isTypedParam = (param) =>
-    param.type !== 'boolean' && !param.options && !(param.type === 'record' && param.recordVariants);
-
 /**
  * ToolParamPanel — parameter editor for a tool node. Rendered in the sidebar's
  * Parameters tab and, expanded, in an editor tab.
  *
  * There is no Save step and no draft: the node is the single saved copy of
  * these values. Every edit is handed to `onChange` straight away, and anything
- * else that changes the node (the same node open in the other host, undo/redo,
+ * else that changes the node (the same node open in the other host, a Revert,
  * scatter propagation) shows up here as soon as `nodeData` carries it.
  *
- * `onChange(payload, { coalesceKey })` receives the node fields to store.
- * `coalesceKey` is set for edits typed into one field, so the caller can count
- * a run of keystrokes as one undo step, and is null for one-click changes.
- * `onChange` returns false when the write could not be delivered.
+ * `onChange(payload)` receives the node fields to store and returns false when
+ * the write could not be delivered.
  */
 function ToolParamPanel({
     nodeData,
@@ -230,8 +223,7 @@ function ToolParamPanel({
     }, [nodeSignature, nodeForm]);
 
     // Apply a user edit: show it, then write the resulting node fields.
-    // `coalesceKey` names the field for edits that arrive a keystroke at a time.
-    const applyEdit = (update, coalesceKey = null) => {
+    const applyEdit = (update) => {
         const next = update(formRef.current);
         if (next === formRef.current) return;
         formRef.current = next;
@@ -240,7 +232,7 @@ function ToolParamPanel({
         const signature = JSON.stringify(payload);
         // Nothing the node stores changed (an fx editor opened but still empty, "0" becoming "0.").
         if (signature === savedSignatureRef.current) return;
-        const delivered = onChange(payload, { coalesceKey: coalesceKey ? `${nodeId}:${coalesceKey}` : null });
+        const delivered = onChange(payload);
         if (delivered === false) return;
         savedSignatureRef.current = signature;
         pendingSignaturesRef.current.push(signature);
@@ -267,12 +259,6 @@ function ToolParamPanel({
         const optional = Object.entries(tool.optionalInputs || {}).map(([name, def]) => ({ name, ...def }));
         return { required, optional };
     }, [tool]);
-
-    // Parameters edited a keystroke at a time; their saves are grouped for undo.
-    const typedParamNames = useMemo(
-        () => new Set([...allParams.required, ...allParams.optional].filter(isTypedParam).map((p) => p.name)),
-        [allParams],
-    );
 
     // Disable the "+" toggle buttons when the order panel wouldn't be visible (< 2 active ops).
     const orderPanelVisible = useMemo(() => {
@@ -456,7 +442,7 @@ function ToolParamPanel({
         }
     };
 
-    const updateDockerVersion = (version) => applyEdit((f) => ({ ...f, dockerVersion: version }), 'docker');
+    const updateDockerVersion = (version) => applyEdit((f) => ({ ...f, dockerVersion: version }));
 
     // Leaving the tag field: check the tag, and show the value that is saved
     // (trimmed, or "latest" when the field was left empty).
@@ -467,11 +453,7 @@ function ToolParamPanel({
         validateDockerVersion(saved);
     };
 
-    const updateParam = (name, value) =>
-        applyEdit(
-            (f) => ({ ...f, paramValues: { ...f.paramValues, [name]: value } }),
-            typedParamNames.has(name) ? `param:${name}` : null,
-        );
+    const updateParam = (name, value) => applyEdit((f) => ({ ...f, paramValues: { ...f.paramValues, [name]: value } }));
 
     const clampToBounds = (name, param) => {
         const val = formRef.current.paramValues[name];
@@ -503,10 +485,7 @@ function ToolParamPanel({
         });
 
     const updateExpression = (paramName, value) =>
-        applyEdit(
-            (f) => ({ ...f, expressionValues: { ...f.expressionValues, [paramName]: value } }),
-            `expr:${paramName}`,
-        );
+        applyEdit((f) => ({ ...f, expressionValues: { ...f.expressionValues, [paramName]: value } }));
 
     const buildScatterButton = (param) => {
         const isScatterLocked = (upstreamScatterInputs || new Set()).has(param.name);
@@ -634,14 +613,11 @@ function ToolParamPanel({
                                                         value={whenCondition}
                                                         onChange={(e) => {
                                                             const condition = e.target.value;
-                                                            applyEdit(
-                                                                (f) => ({
-                                                                    ...f,
-                                                                    whenCondition: condition,
-                                                                    whenTouched: true,
-                                                                }),
-                                                                'when',
-                                                            );
+                                                            applyEdit((f) => ({
+                                                                ...f,
+                                                                whenCondition: condition,
+                                                                whenTouched: true,
+                                                            }));
                                                         }}
                                                         onBlur={() =>
                                                             applyEdit((f) =>

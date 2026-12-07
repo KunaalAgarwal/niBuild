@@ -112,6 +112,10 @@ export function expandCustomWorkflowNodes(graph) {
         for (const iNode of internalNodes) {
             const deserialized = deserializeNode(iNode);
             deserialized.id = `${customNode.id}__${iNode.id}`;
+            // An internal Output node's selection configures the custom node's
+            // own workflow and is keyed by its unprefixed ids. It must not be
+            // picked up as this workflow's output selection.
+            deserialized.data.selectedOutputs = null;
             expandedNodes.push(deserialized);
         }
 

@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { MarkerType } from 'reactflow';
 
-import { deserializeNode } from '../utils/workflowDiff.js';
+import { deserializeNode, remapSelectedOutputs } from '../utils/workflowDiff.js';
 import {
     getPipelineDefinition,
     filterPipelineByOptions,
@@ -311,10 +311,12 @@ export function useCanvasDrop({
                 const d = base.data;
                 const data = {
                     ...d,
+                    // An Output node's selection names nodes by their saved ids.
+                    selectedOutputs: remapSelectedOutputs(d.selectedOutputs, idMap),
                     ...(d.isBIDS ? { onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(newId, updates) } : {}),
                     onSaveIO: d.isDummy ? (data2) => handlers.handleIONodeUpdate(newId, data2) : null,
                     onSaveOutputConfig:
-                        d.isDummy && d.label === 'Output'
+                        d.isOutputNode || (d.isDummy && d.label === 'Output')
                             ? (data2) => handlers.handleOutputNodeUpdate(newId, data2)
                             : null,
                 };

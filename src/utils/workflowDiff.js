@@ -50,6 +50,10 @@ export function serializeNodes(nodes) {
         bidsSelections: n.data?.bidsSelections || n.bidsSelections || null,
         isStandardTemplate: n.data?.isStandardTemplate || n.isStandardTemplate || false,
         templateId: n.data?.templateId || n.templateId || null,
+        // Output node: its kind, and the outputs it selects for export as
+        // { "<nodeId>/<outputName>": boolean } (null until first configured).
+        isOutputNode: n.data?.isOutputNode || n.isOutputNode || false,
+        selectedOutputs: n.data?.selectedOutputs ?? n.selectedOutputs ?? null,
         // Pipeline wrapper persistence: an `isPipeline` node only needs its
         // pipelineId + current pipelineOptions to round-trip. The constituent
         // graph itself is looked up from PIPELINE_DEFINITIONS at expand time.
@@ -85,6 +89,8 @@ export function deserializeNode(n) {
             bidsSelections: n.bidsSelections || null,
             isStandardTemplate: n.isStandardTemplate || false,
             templateId: n.templateId || null,
+            isOutputNode: n.isOutputNode || false,
+            selectedOutputs: n.selectedOutputs ?? null,
             isPipeline: n.isPipeline || false,
             pipelineId: n.pipelineId || null,
             pipelineOptions: n.pipelineOptions || null,
@@ -109,6 +115,28 @@ export function serializeEdges(edges) {
         target: e.target,
         data: { mappings: e.data?.mappings || [] },
     }));
+}
+
+/** Split an Output node's selection key "<nodeId>/<outputName>"; null when it has no "/". */
+function splitOutputKey(key) {
+    const slash = key.indexOf('/');
+    return slash === -1 ? null : { nodeId: key.slice(0, slash), outputName: key.slice(slash + 1) };
+}
+
+/**
+ * An Output node's selection with its keys rewritten for nodes that were given
+ * new ids (`idMap` is Map<oldId, newId>). Entries for nodes outside the map are
+ * dropped; a selection that was never configured stays null.
+ */
+export function remapSelectedOutputs(selectedOutputs, idMap) {
+    if (!selectedOutputs) return null;
+    const remapped = {};
+    for (const [key, isSelected] of Object.entries(selectedOutputs)) {
+        const parts = splitOutputKey(key);
+        const newId = parts && idMap.get(parts.nodeId);
+        if (newId) remapped[`${newId}/${parts.outputName}`] = isSelected;
+    }
+    return remapped;
 }
 
 /* ── Change detection ─────────────────────────────────────────────
@@ -141,10 +169,16 @@ function pickEntries(value, keep) {
  *    node and [] from then on;
  *  - `scatterMethod` only applies with more than one scattered input, and
  *    defaults to dot product;
- *  - "merge flattened" is the merge method of an input with no stored one.
+ *  - "merge flattened" is the merge method of an input with no stored one;
+ *  - an Output node's selection is read as the outputs it marks selected on
+ *    nodes that exist (see `selectedOutputKeys`).
+ * `isOutputNode` marks the node's kind and is not compared: entries saved
+ * before the selection was stored do not have it.
+ *
+ * `nodeIds` holds the ids of every node on the same side.
  */
-function toComparable(node) {
-    const { position: _position, ...settings } = node;
+function toComparable(node, nodeIds) {
+    const { position: _position, isOutputNode: _isOutputNode, ...settings } = node;
     const scatterInputs = Array.isArray(settings.scatterInputs) ? settings.scatterInputs : [];
     return {
         ...settings,
@@ -152,12 +186,28 @@ function toComparable(node) {
         scatterInputs,
         scatterMethod: scatterInputs.length > 1 ? settings.scatterMethod || DEFAULT_SCATTER_METHOD : null,
         linkMergeOverrides: pickEntries(settings.linkMergeOverrides, (v) => v && v !== DEFAULT_MERGE_METHOD),
+        selectedOutputs: selectedOutputKeys(settings.selectedOutputs, nodeIds),
     };
+}
+
+/**
+ * What the workflow builder reads from an Output node's selection: null while
+ * it was never configured (the builder then exports the outputs of the final
+ * steps), otherwise the selected outputs of nodes that exist, as sorted
+ * "<nodeId>/<outputName>" keys.
+ */
+function selectedOutputKeys(selectedOutputs, nodeIds) {
+    if (!isPlainObject(selectedOutputs)) return null;
+    return Object.keys(selectedOutputs)
+        .filter((key) => selectedOutputs[key] && nodeIds.has(splitOutputKey(key)?.nodeId))
+        .sort();
 }
 
 /** Nodes in comparable form, keyed by id. Accepts canvas nodes and saved (flat) nodes. */
 function comparableNodes(nodes) {
-    return new Map(serializeNodes(nodes || []).map((n) => [n.id, toComparable(n)]));
+    const serialized = serializeNodes(nodes || []);
+    const nodeIds = new Set(serialized.map((n) => n.id));
+    return new Map(serialized.map((n) => [n.id, toComparable(n, nodeIds)]));
 }
 
 /** JSON.stringify replacer that emits every object's keys in sorted order. */
@@ -276,14 +326,16 @@ const SETTING_NAMES = {
     bidsStructure: 'Dataset',
     bidsSubjects: 'Subjects',
     bidsSelections: 'Outputs',
+    selectedOutputs: 'Outputs',
     notes: 'Notes',
 };
 
 /**
  * Settings itemised for a modified node as "old → new", by node type. I/O,
  * template and BIDS nodes have notes only (a BIDS node's data is listed by
- * `bidsDataRows`). A rename is reported through the entry's `label` /
- * `savedLabel` instead of a row.
+ * `bidsDataRows`, an Output node's selection by `outputSelectionRow`). A
+ * rename is reported through the entry's `label` / `savedLabel` instead of a
+ * row.
  */
 const IO_NODE_SETTINGS = ['notes'];
 const OPERATIONAL_NODE_SETTINGS = [
@@ -320,6 +372,7 @@ const ROW_ORDER = [
     'bidsStructure',
     'bidsSubjects',
     'bidsSelections',
+    'selectedOutputs',
     'notes',
 ];
 
@@ -402,6 +455,32 @@ function bidsDataRows(current, changed) {
 }
 
 /**
+ * Row for an Output node's selection. Like a BIDS node's data it is listed as
+ * it is now, so `saved` is always null: one line per node, in canvas order,
+ * naming the outputs selected from it. `selectedKeys` is the comparable form
+ * from `selectedOutputKeys`.
+ */
+function outputSelectionRow(selectedKeys, nodeIdsInOrder, nameOf) {
+    const row = { property: 'selectedOutputs', displayName: SETTING_NAMES.selectedOutputs };
+    // Not configured: the builder exports the outputs of the final steps.
+    if (selectedKeys === null) return { ...row, saved: null, current: 'default' };
+
+    const outputsByNode = new Map();
+    for (const key of selectedKeys) {
+        const { nodeId, outputName } = splitOutputKey(key);
+        if (!outputsByNode.has(nodeId)) outputsByNode.set(nodeId, []);
+        outputsByNode.get(nodeId).push(outputName);
+    }
+    if (outputsByNode.size === 0) return { ...row, saved: null, current: null };
+    return {
+        ...row,
+        subChanges: nodeIdsInOrder
+            .filter((id) => outputsByNode.has(id))
+            .map((id) => ({ key: nameOf(id), saved: null, current: outputsByNode.get(id) })),
+    };
+}
+
+/**
  * Rows for the itemised settings of one modified node, keyed by property.
  * Values are raw; null means "not set".
  *  - simple setting:    { property, displayName, saved, current }
@@ -426,6 +505,30 @@ function settingRows({ saved, current, settings }) {
                 saved: saved[property] ?? null,
                 current: current[property] ?? null,
             });
+        }
+    }
+    return rows;
+}
+
+/**
+ * Settings rows for an added node. Everything is new, so `saved` is always
+ * null. Only non-empty / non-default values are listed: an added node with
+ * nothing configured shows its name in the Added section and nothing else.
+ */
+function addedNodeRows(node) {
+    const rows = new Map();
+    if (node.isBIDS) {
+        const allSettings = new Set(Object.keys(node));
+        for (const row of bidsDataRows(node, allSettings)) rows.set(row.property, row);
+    }
+    for (const property of itemisedSettings(node)) {
+        const value = node[property];
+        const displayName = SETTING_NAMES[property];
+        if (KEYED_SETTINGS.has(property)) {
+            const subChanges = diffEntries({}, value);
+            if (subChanges.length > 0) rows.set(property, { property, displayName, subChanges });
+        } else if (value !== null && value !== undefined && value !== '' && value !== 'latest') {
+            rows.set(property, { property, displayName, saved: null, current: value });
         }
     }
     return rows;
@@ -542,6 +645,15 @@ export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
     // Rows derived from the graph only apply to nodes present on both sides.
     const onBothSides = (id) => savedNodes.has(id) && currentNodes.has(id);
 
+    // ── Output node selection (named through the canvas, so added here) ──
+    for (const { current, settings } of compared.nodes.modified) {
+        if (!settings.includes('selectedOutputs')) continue;
+        rowsFor(current.id).set(
+            'selectedOutputs',
+            outputSelectionRow(current.selectedOutputs, [...currentNodes.keys()], nameOf),
+        );
+    }
+
     // ── Scatter propagation and gathering (derived from the graph) ──
     const savedSpread = computePropagation([...savedNodes.values()], savedEdges);
     const currentSpread = computePropagation([...currentNodes.values()], currentEdges);
@@ -644,7 +756,14 @@ export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
 
     const result = {
         nodes: {
-            added: compared.nodes.added.map((node) => ({ id: node.id, name: nameOf(node.id) })),
+            added: compared.nodes.added.map((node) => {
+                const rows = addedNodeRows(node);
+                return {
+                    id: node.id,
+                    name: nameOf(node.id),
+                    changes: ROW_ORDER.filter((p) => rows.has(p)).map((p) => rows.get(p)),
+                };
+            }),
             removed: compared.nodes.removed.map((node) => ({ id: node.id, name: nameOf(node.id) })),
             modified: modifiedNodes,
         },
