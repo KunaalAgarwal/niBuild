@@ -1,41 +1,22 @@
 /* ============================================
-   BIDS DATA MODAL
-   The dialog/content/header/body/footer chrome rules now live in tokens.css
-   under "Shared modal chrome — minimal variant" (alongside the matching
-   .edge-mapping-modal and .custom-modal rules). Only the title and the
-   per-modal bits remain here.
+   BIDS DATA PANEL
    ============================================ */
-.bids-modal .modal-title {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    font-size: clamp(0.9rem, 0.7rem + 0.7vw, 1.05rem);
-    color: var(--text-primary);
-}
 
-.bids-modal .modal-subtitle {
-    font-size: clamp(0.72rem, 0.55rem + 0.55vw, 0.82rem);
-    color: var(--text-muted);
-    margin-top: 2px;
-}
-
-/* Header has title (left) and the Expand button (right). */
-.bids-modal-header-left {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-/* BIDSDataPanel — wraps body + footer; layout adapts to modal vs tab. */
+/* BIDSDataPanel — header + body + footer, shown as a full aux tab: slim chrome
+   bars on bg-canvas, no card feel. Flex layout (column, height:100%; body flex
+   1 1 auto + overflow-y:auto; footer flex-shrink: 0) pins the footer at the
+   bottom naturally — no position:sticky needed. */
 .bids-data-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
 }
 
 .bids-data-panel-body {
-    padding: 12px 16px;
+    padding: 16px 24px;
     flex: 1 1 auto;
     overflow-y: auto;
     min-height: 0;
@@ -43,74 +24,27 @@
 
 .bids-data-panel-footer {
     border-top: 1px solid var(--border-subtle);
-    padding: 8px 16px;
+    padding: 12px 24px;
+    background-color: var(--bg-canvas);
     display: flex;
     justify-content: flex-end;
     gap: 8px;
     flex-shrink: 0;
 }
 
-/* Tab variant — slim chrome bars on bg-canvas, no card feel. The panel itself
-   provides the header (rendered only in tab mode in BIDSDataPanel.jsx since
-   modal mode uses Modal.Header). Flex layout (column, height:100%; body flex
-   1 1 auto + overflow-y:auto; footer flex-shrink: 0) pins the footer at the
-   bottom naturally — no position:sticky needed. */
-.bids-data-panel--tab {
-    background-color: var(--bg-canvas);
-    color: var(--text-primary);
-}
-
-/* Tab-mode header is a flex row so the Expand button can sit at the right.
-   The header element only renders in tab mode (BIDSDataPanel.jsx gates it on
-   `mode === 'tab'`), so no modal-mode special-casing is needed here. */
 .bids-data-panel-header {
     display: flex;
     align-items: center;
     gap: 12px;
+    padding: 14px 24px;
+    background-color: transparent;
+    border-bottom: 1px solid var(--border-subtle);
 }
 
 .bids-data-panel-header-text {
     display: flex;
     flex-direction: column;
     min-width: 0;
-}
-
-.bids-data-panel--tab .bids-data-panel-header {
-    padding: 14px 24px;
-    background-color: transparent;
-    border-bottom: 1px solid var(--border-subtle);
-}
-
-/* Expand-to-tab button — mirrors `.tool-param-panel-expand-btn` (in
-   `toolParamPanel.css`). Rendered only when the parent passes `onExpand` —
-   the sidebar host does; the aux tab itself doesn't (no expand-of-expand
-   recursion). `margin-left: auto` right-aligns it without depending on the
-   header-text flex sizing. */
-.bids-data-panel-expand-btn {
-    flex-shrink: 0;
-    margin-left: auto;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    line-height: 1.4;
-    letter-spacing: 0.3px;
-    text-transform: lowercase;
-    padding: 3px 8px;
-    cursor: pointer;
-    border-radius: var(--radius-xs);
-    transition:
-        color var(--transition-fast),
-        background-color var(--transition-fast);
-}
-
-.bids-data-panel-expand-btn:hover {
-    color: var(--text-primary);
-    background-color: var(--bg-hover);
-    /* Neutralize the global button:hover scale + shadow from background.css. */
-    transform: none;
-    box-shadow: none;
 }
 
 .bids-data-panel-title {
@@ -124,15 +58,6 @@
     font-size: clamp(0.72rem, 0.55rem + 0.55vw, 0.82rem);
     color: var(--text-muted);
     margin-top: 2px;
-}
-
-.bids-data-panel--tab .bids-data-panel-body {
-    padding: 16px 24px;
-}
-
-.bids-data-panel--tab .bids-data-panel-footer {
-    padding: 12px 24px;
-    background-color: var(--bg-canvas);
 }
 
 /* ---- Layout: 2-panel grid ---- */
@@ -518,9 +443,7 @@
 }
 
 /* ---- Panel footer buttons ---- */
-/* Scoped to the panel wrappers (not .bids-modal) so the same styling applies in
-   both modal mode (panel rendered inside the BIDS modal) and tab mode (panel
-   rendered as an aux tab). The Param panel uses the same selectors after
+/* Scoped to the panel wrappers. The Param panel uses the same selectors after
    CustomWorkflowParamPanel.jsx switches its <Button variant=...> usage to
    className="btn-save"/"btn-cancel". */
 .bids-data-panel .btn-save,

@@ -3,7 +3,6 @@ import { Group as PanelGroup, Panel, Separator as PanelResizeHandle } from 'reac
 import TopBar from './TopBar';
 import StatusBar from './StatusBar';
 import SidebarParamContent from './SidebarParamContent.jsx';
-import SidebarBidsContent from './SidebarBidsContent.jsx';
 import SidebarStagedChangesContent from './SidebarStagedChangesContent.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
@@ -82,12 +81,13 @@ function IDELayout({
     const [utilityCollapsed, setUtilityCollapsed] = useState(false);
     const [activeUtilityTab, setActiveUtilityTab] = useState('problems');
 
-    // Dirty markers for the sidebar's Parameters and BIDS panels. The panel
+    // Dirty marker for the sidebar's Parameters panel. The panel
     // emits dirty=true on its first edit (or on mount if hydrated from a draft)
-    // and dirty=false after a successful save. The host components also reset
-    // their slot to false on selected-node change or unmount.
+    // and dirty=false after a successful save. The host component also resets
+    // its slot to false on selected-node change or unmount. Tool nodes never
+    // raise the Parameters marker (their edits are saved as they are made);
+    // it is raised by the custom workflow panel, which still has a Save button.
     const [sidebarParamsDirty, setSidebarParamsDirty] = useState(false);
-    const [sidebarBidsDirty, setSidebarBidsDirty] = useState(false);
     const [editingTab, setEditingTab] = useState(null);
     const [editingName, setEditingName] = useState('');
     // Drag-and-drop tab reordering — local UI state, doesn't persist.
@@ -190,8 +190,8 @@ function IDELayout({
 
     // Params tab is disabled unless the active workspace has a selected node
     // whose kind is editable in this plan (tool or customWorkflow). BIDS / IO
-    // / dummy nodes don't qualify — they're handled by the BIDS tab (BIDS) or
-    // not at all (plain IO).
+    // / dummy nodes don't qualify — they're handled by the BIDS editor tab
+    // (BIDS) or not at all (plain IO).
     const paramsDisabled = useMemo(() => {
         if (!activeWorkspace) return true;
         const nodeId = getSelectedNode(activeWorkspace.id);
@@ -203,18 +203,6 @@ function IDELayout({
         return false; // tool or customWorkflow
     }, [activeWorkspace, getSelectedNode]);
 
-    // BIDS tab is enabled only when the selected node is a BIDS node
-    // (data.isBIDS === true). Inverse polarity to paramsDisabled — the two are
-    // mutually exclusive by node kind today.
-    const bidsDisabled = useMemo(() => {
-        if (!activeWorkspace) return true;
-        const nodeId = getSelectedNode(activeWorkspace.id);
-        if (!nodeId) return true;
-        const node = (activeWorkspace.nodes || []).find((n) => n.id === nodeId);
-        if (!node) return true;
-        return !node.data?.isBIDS;
-    }, [activeWorkspace, getSelectedNode]);
-
     // Staged Changes tab is enabled when EITHER binding has unsaved
     // differences. The panel itself stacks one section per binding-with-
     // changes, so even a single dirty binding is enough to make the tab
@@ -222,15 +210,14 @@ function IDELayout({
     // diff against.
     const stagedDisabled = isManagerActive || !hasStagedChanges;
 
-    // If Params, BIDS, or Staged Changes is currently active but the
+    // If Params or Staged Changes is currently active but the
     // underlying condition just became ineligible (workspace switched, node
     // deleted, save/revert applied), fall back to Menu so we don't render an
     // empty/broken panel.
     useEffect(() => {
         if (activeSidebarTab === 'params' && paramsDisabled) setActiveSidebarTab('menu');
-        if (activeSidebarTab === 'bids' && bidsDisabled) setActiveSidebarTab('menu');
         if (activeSidebarTab === 'staged' && stagedDisabled) setActiveSidebarTab('menu');
-    }, [activeSidebarTab, paramsDisabled, bidsDisabled, stagedDisabled, setActiveSidebarTab]);
+    }, [activeSidebarTab, paramsDisabled, stagedDisabled, setActiveSidebarTab]);
 
     const enableAnimation = useCallback(() => {
         layoutRef.current?.classList.add('ide-animating');
@@ -513,27 +500,6 @@ function IDELayout({
                                             )}
                                         </span>
                                         <span
-                                            className={`ide-sidebar-tab${activeSidebarTab === 'bids' ? ' active' : ''}${bidsDisabled ? ' disabled' : ''}`}
-                                            role="tab"
-                                            aria-selected={activeSidebarTab === 'bids' && !bidsDisabled}
-                                            aria-disabled={bidsDisabled || undefined}
-                                            onClick={bidsDisabled ? undefined : () => setActiveSidebarTab('bids')}
-                                            title={
-                                                bidsDisabled
-                                                    ? 'Select a BIDS node to edit its dataset selection'
-                                                    : undefined
-                                            }
-                                        >
-                                            BIDS
-                                            {sidebarBidsDirty && !bidsDisabled && (
-                                                <span
-                                                    className="ide-sidebar-tab-dot"
-                                                    title="Unsaved changes"
-                                                    aria-label="Unsaved changes"
-                                                />
-                                            )}
-                                        </span>
-                                        <span
                                             className={`ide-sidebar-tab ide-sidebar-tab-staged${activeSidebarTab === 'staged' ? ' active' : ''}${stagedDisabled ? ' disabled' : ''}`}
                                             role="tab"
                                             aria-selected={activeSidebarTab === 'staged' && !stagedDisabled}
@@ -555,11 +521,6 @@ function IDELayout({
                                             <SidebarParamContent
                                                 workspace={activeWorkspace}
                                                 onDirtyChange={setSidebarParamsDirty}
-                                            />
-                                        ) : activeSidebarTab === 'bids' && !bidsDisabled ? (
-                                            <SidebarBidsContent
-                                                workspace={activeWorkspace}
-                                                onDirtyChange={setSidebarBidsDirty}
                                             />
                                         ) : activeSidebarTab === 'staged' && !stagedDisabled ? (
                                             <SidebarStagedChangesContent

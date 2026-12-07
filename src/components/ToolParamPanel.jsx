@@ -1,5 +1,5 @@
-import { useState, useMemo, useRef, useEffect, useCallback, useId, useImperativeHandle, forwardRef } from 'react';
-import { Form, Button } from 'react-bootstrap';
+import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
+import { Form } from 'react-bootstrap';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { DOCKER_TAGS } from '../utils/toolAnnotations.js';
 import { getActiveOperations } from '../utils/getActiveOperations.js';
@@ -14,8 +14,7 @@ import '../styles/workflowItem.css';
 import '../styles/toolParamPanel.css';
 
 /**
- * Compute the initial form state from a saved tool node's `data` object.
- * Mirrors the initialization in the old ToolNodeComponent.handleOpenModal.
+ * Compute the form state from a tool node's saved `data` object.
  */
 function computeFormStateFromNode(nodeData, upstreamScatterInputs) {
     // Scatter toggles: saved scatterInputs + auto-suggest from upstream
@@ -75,73 +74,191 @@ function computeFormStateFromNode(nodeData, upstreamScatterInputs) {
 }
 
 /**
- * ToolParamPanel — body of the former ToolNodeComponent inline modal, extracted as a
- * reusable panel that renders inside the IDE's aux-tab area.
- *
- * `initialDraft` (optional) — when provided, seeds all state at once. Otherwise the
- * panel initializes from `nodeData` (the live node.data object).
- *
- * Imperative handle: `getDraftState()` returns the current internal state. Kept for
- * symmetry with sibling panels (no live modal→tab transfer remains, but the contract
- * is convenient for future debugging / state inspection).
+ * Message for the conditional (when) builder, or null when there is nothing to
+ * flag. A condition is only saved while this returns null.
  */
-const ToolParamPanel = forwardRef(function ToolParamPanel(
-    {
-        nodeData,
-        nodeId,
-        workflowName = 'Workspace',
-        upstreamScatterInputs,
-        wiredInputs,
-        initialDraft = null,
-        onSave,
-        onExpand = null,
-        onDirtyChange = null,
-        mode = 'tab',
-    },
-    ref,
-) {
-    // Ref-mirror onDirtyChange so the dirty-watch effect doesn't need it as a
-    // dep (caller doesn't have to memoize).
-    const onDirtyChangeRef = useRef(onDirtyChange);
-    onDirtyChangeRef.current = onDirtyChange;
+function getWhenWarning(whenParam, whenCondition, whenTouched) {
+    if (!whenParam) return null;
+    const cond = whenCondition.trim();
+    if (!cond) return whenTouched ? 'Enter a condition (e.g., == true)' : null;
+    const hasOperator = VALID_OPERATORS.some((op) => cond.startsWith(op));
+    if (!hasOperator) return `Condition should start with an operator: ${VALID_OPERATORS.join(', ')}`;
+    const afterOp = cond.replace(/^(==|!=|>=|<=|>|<)\s*/, '');
+    if (!afterOp) return 'Missing value after operator';
+    return null;
+}
+
+/**
+ * The node fields a form state is saved as: the payload for the canvas's
+ * `tool-param-modal` save handler (handleNodeUpdate in workflowCanvas.jsx).
+ */
+function buildSavePayload(form, tool) {
+    // Clean expressions: remove empty values and wrap in $()
+    const cleanedExpressions = {};
+    Object.entries(form.expressionValues).forEach(([k, v]) => {
+        if (v && v.trim()) {
+            const trimmed = v.trim();
+            cleanedExpressions[k] = trimmed.startsWith('$(') ? trimmed : `$(${trimmed})`;
+        }
+    });
+
+    const validInputNames = new Set([
+        ...Object.keys(tool?.requiredInputs || {}),
+        ...Object.keys(tool?.optionalInputs || {}),
+    ]);
+    const activeScatterInputs = Object.entries(form.scatterToggles)
+        .filter(([name, active]) => active && validInputNames.has(name))
+        .map(([name]) => name);
+
+    const whenCondition = form.whenCondition.trim();
+    const whenIsValid =
+        form.whenParam && whenCondition && !getWhenWarning(form.whenParam, form.whenCondition, form.whenTouched);
+
+    return {
+        params: form.paramValues,
+        dockerVersion: String(form.dockerVersion).trim() || 'latest',
+        scatterInputs: activeScatterInputs,
+        scatterMethod: activeScatterInputs.length > 1 ? form.scatterMethod : undefined,
+        linkMergeOverrides: form.linkMergeValues,
+        whenExpression: whenIsValid ? `$(inputs.${form.whenParam} ${whenCondition})` : '',
+        expressions: cleanedExpressions,
+        operationOrder: tool?.orderSensitive ? form.operationOrder : undefined,
+    };
+}
+
+// What a form state would save, as one comparable string.
+const formSignature = (form, tool) => JSON.stringify(buildSavePayload(form, tool));
+
+// True for parameters filled in by typing (number and free-text fields), as
+// opposed to the switches and dropdowns ParamControl renders for the rest.
+const isTypedParam = (param) =>
+    param.type !== 'boolean' && !param.options && !(param.type === 'record' && param.recordVariants);
+
+/**
+ * ToolParamPanel — parameter editor for a tool node. Rendered in the sidebar's
+ * Parameters tab and, expanded, in an editor tab.
+ *
+ * There is no Save step and no draft: the node is the single saved copy of
+ * these values. Every edit is handed to `onChange` straight away, and anything
+ * else that changes the node (the same node open in the other host, undo/redo,
+ * scatter propagation) shows up here as soon as `nodeData` carries it.
+ *
+ * `onChange(payload, { coalesceKey })` receives the node fields to store.
+ * `coalesceKey` is set for edits typed into one field, so the caller can count
+ * a run of keystrokes as one undo step, and is null for one-click changes.
+ * `onChange` returns false when the write could not be delivered.
+ */
+function ToolParamPanel({
+    nodeData,
+    nodeId,
+    workflowName = 'Workspace',
+    upstreamScatterInputs,
+    wiredInputs,
+    onChange,
+    onExpand = null,
+}) {
     // Tool definition (from registry, keyed by label).
     const tool = useMemo(() => getToolConfigSync(nodeData?.label), [nodeData?.label]);
     const dockerImage = tool?.dockerImage || null;
 
-    // One-shot initial-state computation — runs exactly once.
-    const initialStateRef = useRef(null);
-    if (initialStateRef.current === null) {
-        initialStateRef.current = initialDraft
-            ? {
-                  paramValues: initialDraft.paramValues || {},
-                  dockerVersion: initialDraft.dockerVersion || 'latest',
-                  scatterToggles: initialDraft.scatterToggles || {},
-                  scatterMethod: initialDraft.scatterMethod || 'dotproduct',
-                  linkMergeValues: initialDraft.linkMergeValues || {},
-                  whenParam: initialDraft.whenParam || '',
-                  whenCondition: initialDraft.whenCondition || '',
-                  whenTouched: initialDraft.whenTouched || false,
-                  expressionValues: initialDraft.expressionValues || {},
-                  expressionToggles: initialDraft.expressionToggles || {},
-                  operationOrder: initialDraft.operationOrder || [],
-              }
-            : computeFormStateFromNode(nodeData, upstreamScatterInputs);
-    }
-    const init = initialStateRef.current;
+    // ---- Form state -----------------------------------------------------------
+    // What the node holds right now, in form shape.
+    const nodeForm = useMemo(
+        () => computeFormStateFromNode(nodeData, upstreamScatterInputs),
+        // Reason: hosts pass a fresh `nodeData` object on every render; the fields listed are the ones computeFormStateFromNode reads.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [
+            nodeData?.parameters,
+            nodeData?.dockerVersion,
+            nodeData?.scatterInputs,
+            nodeData?.scatterMethod,
+            nodeData?.linkMergeOverrides,
+            nodeData?.whenExpression,
+            nodeData?.expressions,
+            nodeData?.operationOrder,
+            upstreamScatterInputs,
+        ],
+    );
+    const nodeSignature = useMemo(() => formSignature(nodeForm, tool), [nodeForm, tool]);
 
-    const [paramValues, setParamValues] = useState(init.paramValues);
-    const [dockerVersion, setDockerVersion] = useState(init.dockerVersion);
+    // `form` is what the controls show. It is held here, rather than read
+    // straight off the node, so typing stays responsive and half-typed text
+    // ("0.", an unfinished condition) survives while each edit travels to the
+    // node and back.
+    const [form, setForm] = useState(nodeForm);
+    // Latest form, readable synchronously so two edits in one event build on each other.
+    const formRef = useRef(form);
+    // Signature of the last state this panel wrote to the node or took from it.
+    const savedSignatureRef = useRef(nodeSignature);
+    // Signatures of this panel's own writes that `nodeData` has not shown yet.
+    const pendingSignaturesRef = useRef([]);
+    // Last node signature the effect below has dealt with.
+    const seenNodeSignatureRef = useRef(nodeSignature);
+
     const [versionValid, setVersionValid] = useState(true);
     const [versionWarning, setVersionWarning] = useState('');
-    const [scatterToggles, setScatterToggles] = useState(init.scatterToggles);
-    const [scatterMethod, setScatterMethod] = useState(init.scatterMethod);
-    const [linkMergeValues, setLinkMergeValues] = useState(init.linkMergeValues);
-    const [whenParam, setWhenParam] = useState(init.whenParam);
-    const [whenCondition, setWhenCondition] = useState(init.whenCondition);
-    const [whenTouched, setWhenTouched] = useState(init.whenTouched);
-    const [expressionValues, setExpressionValues] = useState(init.expressionValues);
-    const [expressionToggles, setExpressionToggles] = useState(init.expressionToggles);
-    const [operationOrder, setOperationOrder] = useState(init.operationOrder);
+
+    // Follow the node. A signature this panel wrote itself is its own edit
+    // coming back and changes nothing; any other new signature means the node
+    // was changed somewhere else, and the form takes the node's values.
+    useLayoutEffect(() => {
+        const pending = pendingSignaturesRef.current;
+        if (nodeSignature === savedSignatureRef.current) {
+            // The node holds this panel's latest write; nothing is on its way any more.
+            pending.length = 0;
+            seenNodeSignatureRef.current = nodeSignature;
+            return;
+        }
+        // The node has not changed since the last look (an own write has yet to land).
+        if (nodeSignature === seenNodeSignatureRef.current) return;
+        seenNodeSignatureRef.current = nodeSignature;
+        const echoIndex = pending.indexOf(nodeSignature);
+        if (echoIndex !== -1) {
+            // An earlier write of ours; the ones after it are still on their way.
+            pending.splice(0, echoIndex + 1);
+            return;
+        }
+        pending.length = 0;
+        savedSignatureRef.current = nodeSignature;
+        if (nodeForm.dockerVersion !== formRef.current.dockerVersion) {
+            // The tag warning belonged to the value that was typed here.
+            setVersionValid(true);
+            setVersionWarning('');
+        }
+        formRef.current = nodeForm;
+        setForm(nodeForm);
+    }, [nodeSignature, nodeForm]);
+
+    // Apply a user edit: show it, then write the resulting node fields.
+    // `coalesceKey` names the field for edits that arrive a keystroke at a time.
+    const applyEdit = (update, coalesceKey = null) => {
+        const next = update(formRef.current);
+        if (next === formRef.current) return;
+        formRef.current = next;
+        setForm(next);
+        const payload = buildSavePayload(next, tool);
+        const signature = JSON.stringify(payload);
+        // Nothing the node stores changed (an fx editor opened but still empty, "0" becoming "0.").
+        if (signature === savedSignatureRef.current) return;
+        const delivered = onChange(payload, { coalesceKey: coalesceKey ? `${nodeId}:${coalesceKey}` : null });
+        if (delivered === false) return;
+        savedSignatureRef.current = signature;
+        pendingSignaturesRef.current.push(signature);
+    };
+
+    const {
+        paramValues,
+        dockerVersion,
+        scatterToggles,
+        scatterMethod,
+        linkMergeValues,
+        whenParam,
+        whenCondition,
+        whenTouched,
+        expressionValues,
+        expressionToggles,
+        operationOrder,
+    } = form;
 
     // All parameters split into required and optional
     const allParams = useMemo(() => {
@@ -150,6 +267,12 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
         const optional = Object.entries(tool.optionalInputs || {}).map(([name, def]) => ({ name, ...def }));
         return { required, optional };
     }, [tool]);
+
+    // Parameters edited a keystroke at a time; their saves are grouped for undo.
+    const typedParamNames = useMemo(
+        () => new Set([...allParams.required, ...allParams.optional].filter(isTypedParam).map((p) => p.name)),
+        [allParams],
+    );
 
     // Disable the "+" toggle buttons when the order panel wouldn't be visible (< 2 active ops).
     const orderPanelVisible = useMemo(() => {
@@ -288,46 +411,11 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
         [],
     );
 
-    // ---- Dirty tracking -------------------------------------------------------
-    // State is synchronously initialized via initialStateRef, so a "first render"
-    // guard cleanly distinguishes mount from later user edits. If `initialDraft`
-    // is provided (expand-to-tab carried a draft over), mark dirty on mount —
-    // the draft itself represents unsaved edits.
-    const isFirstDirtyRenderRef = useRef(true);
-    useEffect(() => {
-        if (isFirstDirtyRenderRef.current) {
-            isFirstDirtyRenderRef.current = false;
-            if (initialDraft) onDirtyChangeRef.current?.(true);
-            return;
-        }
-        onDirtyChangeRef.current?.(true);
-        // Reason: initialDraft is captured at mount via initialStateRef; subsequent prop identity changes don't affect mount-time dirty inference.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [
-        paramValues,
-        dockerVersion,
-        scatterToggles,
-        scatterMethod,
-        linkMergeValues,
-        whenParam,
-        whenCondition,
-        whenTouched,
-        expressionValues,
-        expressionToggles,
-        operationOrder,
-    ]);
-
     // Validate conditional (when) expression
-    const whenWarning = useMemo(() => {
-        if (!whenParam) return null;
-        const cond = whenCondition.trim();
-        if (!cond) return whenTouched ? 'Enter a condition (e.g., == true)' : null;
-        const hasOperator = VALID_OPERATORS.some((op) => cond.startsWith(op));
-        if (!hasOperator) return `Condition should start with an operator: ${VALID_OPERATORS.join(', ')}`;
-        const afterOp = cond.replace(/^(==|!=|>=|<=|>|<)\s*/, '');
-        if (!afterOp) return 'Missing value after operator';
-        return null;
-    }, [whenParam, whenCondition, whenTouched]);
+    const whenWarning = useMemo(
+        () => getWhenWarning(whenParam, whenCondition, whenTouched),
+        [whenParam, whenCondition, whenTouched],
+    );
 
     // Validate fx expressions (bare expressions without $() wrapper)
     const expressionWarnings = useMemo(() => {
@@ -346,9 +434,9 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
     const library = dockerImage ? getLibraryFromDockerImage(dockerImage) : null;
     const knownTags = library ? DOCKER_TAGS[library] || ['latest'] : ['latest'];
 
-    // Whether this node is a gather node — derived from wiredInputs. The old modal
-    // received `isGatherNode` as a prop, but it's only used to lock scatter on array
-    // inputs that have any wired sources. We pass it through `wiredInputs` lookups.
+    // Whether this node gathers scattered outputs. The hosts add this hint to
+    // `nodeData` (from useToolParamContext); it is only used to lock scatter on
+    // array inputs that have wired sources.
     const isGatherNode = nodeData?.isGatherNode === true; // hint optional; default false
 
     const validateDockerVersion = (version) => {
@@ -368,39 +456,57 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
         }
     };
 
-    const updateParam = (name, value) => {
-        setParamValues((prev) => ({ ...prev, [name]: value }));
+    const updateDockerVersion = (version) => applyEdit((f) => ({ ...f, dockerVersion: version }), 'docker');
+
+    // Leaving the tag field: check the tag, and show the value that is saved
+    // (trimmed, or "latest" when the field was left empty).
+    const handleDockerBlur = () => {
+        const typed = formRef.current.dockerVersion;
+        const saved = typed.trim() || 'latest';
+        if (saved !== typed) applyEdit((f) => ({ ...f, dockerVersion: saved }));
+        validateDockerVersion(saved);
     };
 
+    const updateParam = (name, value) =>
+        applyEdit(
+            (f) => ({ ...f, paramValues: { ...f.paramValues, [name]: value } }),
+            typedParamNames.has(name) ? `param:${name}` : null,
+        );
+
     const clampToBounds = (name, param) => {
-        const val = paramValues[name];
+        const val = formRef.current.paramValues[name];
         if (val === null || val === undefined || !param.bounds) return;
         const [min, max] = param.bounds;
         if (val < min) updateParam(name, min);
         else if (val > max) updateParam(name, max);
     };
 
-    const updateLinkMerge = (inputName, value) => {
-        setLinkMergeValues((prev) => ({ ...prev, [inputName]: value }));
-    };
+    const updateLinkMerge = (inputName, value) =>
+        applyEdit((f) => ({ ...f, linkMergeValues: { ...f.linkMergeValues, [inputName]: value } }));
 
-    const handleToggleScatter = (paramName) => {
-        setScatterToggles((prev) => ({ ...prev, [paramName]: !prev[paramName] }));
-    };
+    const handleToggleScatter = (paramName) =>
+        applyEdit((f) => ({
+            ...f,
+            scatterToggles: { ...f.scatterToggles, [paramName]: !f.scatterToggles[paramName] },
+        }));
 
-    const handleToggleFx = (paramName) => {
-        setExpressionToggles((prev) => {
-            const wasActive = prev[paramName];
-            if (wasActive) {
-                setExpressionValues((prevExpr) => {
-                    const next = { ...prevExpr };
-                    delete next[paramName];
-                    return next;
-                });
-            }
-            return { ...prev, [paramName]: !wasActive };
+    const handleToggleFx = (paramName) =>
+        applyEdit((f) => {
+            const wasActive = f.expressionToggles[paramName];
+            const nextValues = { ...f.expressionValues };
+            if (wasActive) delete nextValues[paramName];
+            return {
+                ...f,
+                expressionValues: nextValues,
+                expressionToggles: { ...f.expressionToggles, [paramName]: !wasActive },
+            };
         });
-    };
+
+    const updateExpression = (paramName, value) =>
+        applyEdit(
+            (f) => ({ ...f, expressionValues: { ...f.expressionValues, [paramName]: value } }),
+            `expr:${paramName}`,
+        );
 
     const buildScatterButton = (param) => {
         const isScatterLocked = (upstreamScatterInputs || new Set()).has(param.name);
@@ -426,88 +532,16 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
         );
     };
 
-    const toggleFileInOrder = (name) => {
-        setOperationOrder((prev) => (prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]));
-    };
-
-    // Expose the current in-progress draft (consistent with sibling panels).
-    useImperativeHandle(
-        ref,
-        () => ({
-            getDraftState: () => ({
-                paramValues,
-                dockerVersion,
-                scatterToggles,
-                scatterMethod,
-                linkMergeValues,
-                whenParam,
-                whenCondition,
-                whenTouched,
-                expressionValues,
-                expressionToggles,
-                operationOrder,
-            }),
-        }),
-        [
-            paramValues,
-            dockerVersion,
-            scatterToggles,
-            scatterMethod,
-            linkMergeValues,
-            whenParam,
-            whenCondition,
-            whenTouched,
-            expressionValues,
-            expressionToggles,
-            operationOrder,
-        ],
-    );
-
-    const handleSave = () => {
-        const finalDockerVersion = dockerVersion.trim() || 'latest';
-        if (finalDockerVersion !== dockerVersion) setDockerVersion(finalDockerVersion);
-
-        // Clean expressions: remove empty values and wrap in $()
-        const cleanedExpressions = {};
-        Object.entries(expressionValues).forEach(([k, v]) => {
-            if (v && v.trim()) {
-                const trimmed = v.trim();
-                cleanedExpressions[k] = trimmed.startsWith('$(') ? trimmed : `$(${trimmed})`;
-            }
-        });
-
-        const validInputNames = new Set([
-            ...Object.keys(tool?.requiredInputs || {}),
-            ...Object.keys(tool?.optionalInputs || {}),
-        ]);
-        const activeScatterInputs = Object.entries(scatterToggles)
-            .filter(([name, active]) => active && validInputNames.has(name))
-            .map(([name]) => name);
-
-        onSave({
-            params: paramValues,
-            dockerVersion: finalDockerVersion,
-            scatterInputs: activeScatterInputs,
-            scatterMethod: activeScatterInputs.length > 1 ? scatterMethod : undefined,
-            linkMergeOverrides: linkMergeValues,
-            whenExpression:
-                whenParam && whenCondition.trim() && !whenWarning
-                    ? `$(inputs.${whenParam} ${whenCondition.trim()})`
-                    : '',
-            expressions: cleanedExpressions,
-            operationOrder: tool?.orderSensitive ? operationOrder : undefined,
-        });
-        // Clear dirty after dispatching the save. In the aux-tab path the parent
-        // also closes the tab in a microtask — both dispatches batch and the dot
-        // simply vanishes alongside the tab. In the sidebar path the panel stays
-        // mounted and the dot clears.
-        onDirtyChangeRef.current?.(false);
-    };
-
-    const wrapperClass = `tool-param-panel${mode === 'tab' ? ' tool-param-panel--tab' : ''}`;
+    const toggleFileInOrder = (name) =>
+        applyEdit((f) => ({
+            ...f,
+            operationOrder: f.operationOrder.includes(name)
+                ? f.operationOrder.filter((n) => n !== name)
+                : [...f.operationOrder, name],
+        }));
 
     return (
-        <div className={wrapperClass}>
+        <div className="tool-param-panel tool-param-panel--tab">
             <div className="tool-param-panel-header">
                 <div className="tool-param-breadcrumb">
                     <span className="tool-param-breadcrumb-workflow" title={workflowName}>
@@ -548,8 +582,8 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                                             <div className="param-control">
                                                 <TagDropdown
                                                     value={dockerVersion}
-                                                    onChange={setDockerVersion}
-                                                    onBlur={() => validateDockerVersion(dockerVersion)}
+                                                    onChange={updateDockerVersion}
+                                                    onBlur={handleDockerBlur}
                                                     tags={knownTags}
                                                     placeholder="latest"
                                                     isValid={versionValid}
@@ -576,8 +610,12 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                                                     className="when-param-select"
                                                     value={whenParam}
                                                     onChange={(e) => {
-                                                        setWhenParam(e.target.value);
-                                                        if (!e.target.value) setWhenCondition('');
+                                                        const name = e.target.value;
+                                                        applyEdit((f) => ({
+                                                            ...f,
+                                                            whenParam: name,
+                                                            whenCondition: name ? f.whenCondition : '',
+                                                        }));
                                                     }}
                                                 >
                                                     <option value="">None</option>
@@ -595,10 +633,21 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                                                         placeholder="== true"
                                                         value={whenCondition}
                                                         onChange={(e) => {
-                                                            setWhenCondition(e.target.value);
-                                                            setWhenTouched(true);
+                                                            const condition = e.target.value;
+                                                            applyEdit(
+                                                                (f) => ({
+                                                                    ...f,
+                                                                    whenCondition: condition,
+                                                                    whenTouched: true,
+                                                                }),
+                                                                'when',
+                                                            );
                                                         }}
-                                                        onBlur={() => setWhenTouched(true)}
+                                                        onBlur={() =>
+                                                            applyEdit((f) =>
+                                                                f.whenTouched ? f : { ...f, whenTouched: true },
+                                                            )
+                                                        }
                                                     />
                                                 )}
                                             </div>
@@ -632,7 +681,7 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                                         paramValues={paramValues}
                                         wiredInputs={wiredInputs}
                                         operationOrder={operationOrder}
-                                        onOrderChange={setOperationOrder}
+                                        onOrderChange={(names) => applyEdit((f) => ({ ...f, operationOrder: names }))}
                                     />
                                 </section>
                             )}
@@ -649,7 +698,10 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                                                     size="sm"
                                                     className="scatter-method-select"
                                                     value={scatterMethod}
-                                                    onChange={(e) => setScatterMethod(e.target.value)}
+                                                    onChange={(e) => {
+                                                        const method = e.target.value;
+                                                        applyEdit((f) => ({ ...f, scatterMethod: method }));
+                                                    }}
                                                 >
                                                     <option value="dotproduct">dotproduct</option>
                                                     <option value="flat_crossproduct">flat_crossproduct</option>
@@ -819,10 +871,7 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                                                                     isFileType={isFileType}
                                                                     value={expressionValues[param.name]}
                                                                     onChange={(val) =>
-                                                                        setExpressionValues((prev) => ({
-                                                                            ...prev,
-                                                                            [param.name]: val,
-                                                                        }))
+                                                                        updateExpression(param.name, val)
                                                                     }
                                                                     warning={expressionWarnings[param.name]}
                                                                     isScattered={nodeData?.isScatterInherited === true}
@@ -862,14 +911,8 @@ const ToolParamPanel = forwardRef(function ToolParamPanel(
                     </div>
                 </div>
             </div>
-
-            <div className="tool-param-panel-footer">
-                <Button className="btn-save" size="sm" onClick={handleSave}>
-                    Save
-                </Button>
-            </div>
         </div>
     );
-});
+}
 
 export default ToolParamPanel;

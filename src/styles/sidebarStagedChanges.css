@@ -2,22 +2,15 @@
    Rendered by SidebarStagedChangesContent when the left sidebar's
    `staged` tab is active.
 
-   VS Code Source Control styling: flat list rows, not bordered cards.
-   Each binding is a flush region with a slim header (kind eyebrow +
-   name + Update / Revert). Nodes / Edges are collapsible
-   sections with a chevron twisty + count. Each changed node or edge is
-   a row led by an A / M / D status letter, and its property diffs are
-   an indented tree. niBuild fonts (Work Sans / Roboto Mono) and color
-   tokens throughout.
+   Per binding: the saved entry's name with Update / Revert beneath it,
+   then collapsible Nodes and Edges sections (chevron twisty + count
+   badges). Each section lists its Added, Removed and Modified groups.
 
-   Indent model: the section header's chevron sits in a 10px + 14px +
-   4px gutter, so its title lands at x=28. Section children (subheaders,
-   node/edge rows) share that 28px inset so they align
-   under the title. Inside a row, the 13px status letter + 6px gap puts
-   node names — and the diff tree's indent guide — at a further +19px.
+   Colour marks the kind of change only: the count badges and the group
+   labels. Entries and their values are neutral text, and a changed
+   value reads "old → new".
 
-   All class names use the `sc-` prefix (staged-changes) so they're easy
-   to trace back here when grepping the codebase.
+   All class names use the `sc-` prefix (staged-changes).
    ─────────────────────────────────────────────────────────────────── */
 
 .sc-panel {
@@ -56,16 +49,15 @@
 }
 
 /* ── Body (scroll owner) ──────────────────────────────────────
-   Full-bleed: section headers and rows run edge to edge so their hover
-   highlight spans the panel width. Inner elements own the 12px
-   horizontal content inset. */
+   Full-bleed: section headers run edge to edge so their hover highlight
+   spans the panel width. Inner elements own the horizontal inset. */
 .sc-panel-body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    padding: 2px 0 12px;
+    padding: 0;
 }
 
 .sc-panel-body::-webkit-scrollbar {
@@ -78,9 +70,8 @@
 }
 
 /* ── Per-binding region ───────────────────────────────────────
-   One <BindingDiff> per active binding. When the workspace is bound to
-   both kinds, two regions stack — a hairline rule plus the
-   purple / tangerine eyebrow keep them distinct without a card. */
+   One <BindingDiff> per active binding. When both kinds are bound, two
+   regions stack, separated by a hairline rule. */
 .sc-binding {
     display: flex;
     flex-direction: column;
@@ -94,38 +85,13 @@
 .sc-binding-header {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-}
-
-.sc-binding-titles {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-}
-
-/* Kind eyebrow — WORKFLOW (purple) / CUSTOM NODE (tangerine), matching
-   the tab-strip decoration colors. */
-.sc-binding-eyebrow {
-    font-family: var(--font-mono);
-    font-size: var(--size-2xs);
-    font-weight: var(--weight-semibold);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-wide);
-}
-
-.sc-binding-eyebrow-workflow {
-    color: var(--color-purple);
-}
-
-.sc-binding-eyebrow-custom-node {
-    color: var(--color-custom);
+    gap: 4px;
+    padding: 8px 12px;
 }
 
 .sc-binding-name {
     font-family: var(--font-mono);
-    font-size: var(--size-md);
+    font-size: var(--size-sm);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
     overflow: hidden;
@@ -134,13 +100,11 @@
 }
 
 /* ── Update / Revert actions ──────────────────────────────────
-   Update is the primary action — a soft kind-tinted chip (purple for
-   workflow, tangerine for custom node) echoing the TopBar action
-   buttons. Revert is a quiet neutral ghost. */
+   Minimal text buttons below the binding name. No border or fill at
+   rest; a subtle background on hover. */
 .sc-binding-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: 2px;
 }
 
 .sc-action-btn {
@@ -148,23 +112,25 @@
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    height: 26px;
-    padding: 0 12px;
+    height: 22px;
+    padding: 0 8px;
     font-family: var(--font-ui);
-    font-size: var(--size-xs);
+    font-size: var(--size-2xs);
     font-weight: var(--weight-medium);
-    border: 1px solid transparent;
+    color: var(--text-muted);
+    background: transparent;
+    border: none;
     border-radius: var(--radius-sm);
     cursor: pointer;
     white-space: nowrap;
     transition:
-        background-color var(--transition-normal),
-        border-color var(--transition-normal),
-        color var(--transition-normal);
+        background-color var(--transition-fast),
+        color var(--transition-fast);
 }
 
-/* Neutralize the global button:hover scale + shadow from background.css. */
 .sc-action-btn:hover {
+    color: var(--text-primary);
+    background-color: rgba(255, 255, 255, 0.06);
     transform: none;
     box-shadow: none;
 }
@@ -178,56 +144,13 @@
     box-shadow: var(--shadow-focus);
 }
 
-/* Update — primary; grows to fill the row. */
-.sc-action-update-workflow,
-.sc-action-update-custom {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.sc-action-update-workflow {
-    color: var(--color-purple);
-    background-color: var(--color-purple-muted);
-    border-color: var(--color-purple-border);
-}
-
-.sc-action-update-workflow:hover {
-    background-color: rgba(168, 85, 247, 0.3);
-    border-color: rgba(168, 85, 247, 0.66);
-}
-
-.sc-action-update-custom {
-    color: var(--color-custom);
-    background-color: var(--color-custom-muted);
-    border-color: var(--color-custom-border);
-}
-
-.sc-action-update-custom:hover {
-    background-color: rgba(255, 157, 86, 0.3);
-    border-color: rgba(255, 157, 86, 0.66);
-}
-
-/* Revert — secondary; neutral ghost, sized to its label. */
-.sc-action-revert {
-    flex: 0 0 auto;
-    color: var(--text-muted);
-    background-color: transparent;
-    border-color: var(--border-default);
-}
-
-.sc-action-revert:hover {
-    color: var(--text-primary);
-    background-color: var(--bg-interactive);
-    border-color: var(--border-strong);
-}
-
 .sc-binding-body {
     display: flex;
     flex-direction: column;
-    padding-bottom: 6px;
+    padding-bottom: 4px;
 }
 
-/* ── Collapsible section (Metadata / Nodes / Edges) ───────────
+/* ── Collapsible section (Nodes / Edges) ──────────────────────
    VS Code "view section" header: a 22px row with a chevron twisty, an
    uppercase mono label, and count badges flushed right. */
 .sc-section + .sc-section {
@@ -247,6 +170,15 @@
 
 .sc-section-header:hover {
     background-color: rgba(255, 255, 255, 0.06);
+}
+
+/* A section with nothing to list has nothing to expand. */
+.sc-section-header.empty {
+    cursor: default;
+}
+
+.sc-section-header.empty:hover {
+    background-color: transparent;
 }
 
 .sc-chevron {
@@ -305,15 +237,23 @@
     color: var(--text-disabled);
 }
 
+/* Content starts under the section title (10px inset + 14px chevron + 4px gap). */
 .sc-section-body {
     display: flex;
     flex-direction: column;
-    padding: 2px 0 6px;
+    gap: 8px;
+    padding: 2px 12px 8px 28px;
 }
 
-/* ── Added / Removed / Modified bands ─────────────────────────── */
-.sc-subheader {
-    padding: 7px 12px 2px 28px;
+/* ── Added / Removed / Modified groups ────────────────────────
+   Always in that order. The label carries the only colour in the list. */
+.sc-group {
+    display: flex;
+    flex-direction: column;
+}
+
+.sc-group-label {
+    padding: 2px 0;
     font-family: var(--font-mono);
     font-size: var(--size-2xs);
     font-weight: var(--weight-semibold);
@@ -321,225 +261,129 @@
     letter-spacing: var(--tracking-wide);
 }
 
-.sc-subheader.added {
+.sc-group-label.added {
     color: var(--color-success);
 }
 
-.sc-subheader.removed {
+.sc-group-label.removed {
     color: var(--color-danger);
 }
 
-.sc-subheader.modified {
+.sc-group-label.modified {
     color: var(--color-warning);
 }
 
-/* ── Node / edge rows ─────────────────────────────────────────
-   Flat resource rows — no card chrome. A status letter (A / M / D)
-   leads the name; any property diff is an indented tree below. */
-.sc-card {
+/* ── Entries ──────────────────────────────────────────────────
+   One node or one edge: its name, then any detail lines indented under
+   it. An added or removed node is its name alone. */
+.sc-item {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 3px 12px 6px 28px;
+    padding-left: 12px;
 }
 
-.sc-card + .sc-card {
-    margin-top: 1px;
-}
-
-.sc-card-title {
+.sc-item-name {
+    padding: 2px 0;
     font-family: var(--font-mono);
     font-size: var(--size-sm);
     font-weight: var(--weight-medium);
+    line-height: 1.4;
     color: var(--text-primary);
-    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
-/* Status letter — A added / M modified / D deleted, in the kind color.
-   13px box + 6px margin → names (and the diff tree) align at +19px. */
-.sc-card-title::before {
-    display: inline-block;
-    width: 13px;
-    margin-right: 6px;
-    text-align: center;
-    font-weight: var(--weight-bold);
-}
-
-.sc-card-added .sc-card-title::before {
-    content: 'A';
-    color: var(--color-success);
-}
-
-.sc-card-modified .sc-card-title::before {
-    content: 'M';
-    color: var(--color-warning);
-}
-
-.sc-card-removed .sc-card-title::before {
-    content: 'D';
-    color: var(--color-danger);
-}
-
-/* Node-type sub-label (BIDS Node / I/O Node), aligned under the name. */
-.sc-card-summary {
-    padding-left: 19px;
-    font-size: var(--size-2xs);
+/* "from → to": a rename, an edge's two nodes, a mapping's two fields, a
+   setting's old and new value. */
+.sc-arrow {
+    margin: 0 0.5em;
     color: var(--text-muted);
 }
 
-/* ── Per-property diff tree ───────────────────────────────────
-   Indented under the node name with a hairline indent guide. */
-.sc-prop-list {
-    display: flex;
-    flex-direction: column;
-    margin: 2px 0 0 19px;
-    padding-left: 10px;
+/* ── Detail lines ─────────────────────────────────────────────
+   A two-column grid behind a hairline indent guide: labels size to the
+   longest one (at most half the width), values take the rest, so the
+   values of one list line up. Each `.sc-row` contributes its label and
+   value straight to the grid. */
+.sc-rows {
+    display: grid;
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 2px;
+    margin: 0 0 4px 1px;
+    padding: 1px 0 1px 10px;
     border-left: 1px solid var(--border-subtle);
-}
-
-.sc-prop-row {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 4px 0;
-}
-
-.sc-prop-row + .sc-prop-row {
-    border-top: 1px solid var(--border-subtle);
-}
-
-.sc-prop-row:first-child {
-    padding-top: 1px;
-}
-
-.sc-prop-label {
-    font-family: var(--font-mono);
-    font-size: var(--size-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-secondary);
-}
-
-/* ── Saved → current value diff ───────────────────────────────
-   Git-diff styling: full-width lines — removed value on a danger
-   ground prefixed −, added value on a success ground prefixed +. The
-   JSX ↓ arrow is hidden; the −/+ prefixes carry the direction. */
-.sc-value-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.sc-value-saved,
-.sc-value-current {
-    padding: 1px 6px;
-    border-radius: var(--radius-xs);
     font-family: var(--font-mono);
     font-size: var(--size-2xs);
     line-height: 1.5;
-    word-break: break-word;
 }
 
-.sc-value-saved {
-    background-color: var(--color-danger-muted);
-    color: var(--color-danger-text);
+.sc-row {
+    display: contents;
 }
 
-.sc-value-current {
-    background-color: var(--color-success-muted);
-    color: var(--color-success-text);
+.sc-row-label {
+    grid-column: 1;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
 }
 
-.sc-value-empty {
-    font-style: italic;
-    opacity: 0.5;
-}
-
-.sc-value-arrow {
-    flex-shrink: 0;
-    font-size: var(--size-2xs);
-    color: var(--text-disabled);
-}
-
-/* Diff prefixes for the stacked value pair — modified props and
-   modified edge mappings. Scoped so the +/-/↓ markers SubChanges
-   renders inline in JSX are left untouched. */
-.sc-value-stack .sc-value-saved::before,
-.sc-mapping-diff .sc-value-saved::before {
-    content: '− ';
-    opacity: 0.65;
-}
-
-.sc-value-stack .sc-value-current::before,
-.sc-mapping-diff .sc-value-current::before {
-    content: '+ ';
-    opacity: 0.65;
-}
-
-.sc-value-stack .sc-value-arrow,
-.sc-mapping-diff .sc-value-arrow {
-    display: none;
-}
-
-/* ── Nested object diffs (parameters, expressions, …) ────────── */
-.sc-sub-changes {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    margin-top: 3px;
-    padding-left: 10px;
-    border-left: 1px solid var(--border-subtle);
-}
-
-.sc-sub-change {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px;
-    font-size: var(--size-2xs);
-}
-
-.sc-sub-key {
-    flex-shrink: 0;
-    min-width: 64px;
-    font-family: var(--font-mono);
+.sc-row-value {
+    grid-column: 2;
+    min-width: 0;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
 }
 
-.sc-sub-value-saved,
-.sc-sub-value-current {
-    padding: 0 4px;
-    border-radius: var(--radius-xs);
-    font-family: var(--font-mono);
-    font-size: var(--size-2xs);
-    word-break: break-word;
+/* Long values (notes, expressions) take a full line under their label. */
+.sc-row-stacked > .sc-row-label,
+.sc-row-stacked > .sc-row-value {
+    grid-column: 1 / -1;
 }
 
-.sc-sub-value-saved {
-    background-color: var(--color-danger-muted);
-    color: var(--color-danger-text);
+/* A setting's per-key lines (parameters, BIDS outputs, …): a list of its
+   own inside the parent grid, so its keys align among themselves. */
+.sc-rows-nested {
+    grid-column: 1 / -1;
+    margin-bottom: 2px;
 }
 
-.sc-sub-value-current {
-    background-color: var(--color-success-muted);
-    color: var(--color-success-text);
+/* One part of a " · "-separated value: a line breaks between parts
+   before it breaks inside one. */
+.sc-part {
+    display: inline-block;
+    max-width: 100%;
 }
 
-/* ── Edge mappings ────────────────────────────────────────────── */
-.sc-mapping-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding-left: 19px;
-}
-
-.sc-mapping-item {
-    font-family: var(--font-mono);
-    font-size: var(--size-2xs);
+.sc-value-old {
     color: var(--text-muted);
 }
 
-.sc-mapping-diff {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+.sc-value-none {
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+/* Notes keep their line breaks and are clamped; the tooltip has the rest. */
+.sc-value-prose {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    overflow: hidden;
+    white-space: pre-line;
+}
+
+/* ── Edge mappings ────────────────────────────────────────────
+   One "source field → destination field" per line. A modified edge
+   prefixes the mappings it gained with + and the ones it lost with −. */
+.sc-mapping {
+    grid-column: 1 / -1;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.sc-mapping-sign {
+    display: inline-block;
+    width: 2ch;
+    color: var(--text-muted);
 }

@@ -224,7 +224,7 @@
 
 /* ============================================
    Shared modal chrome — "minimal" variant.
-   The .bids-modal, .edge-mapping-modal, and .custom-modal modals all share
+   The .edge-mapping-modal and .custom-modal modals share
    the same compact --bg-overlay frame with --radius-md corners, hairline
    --border-subtle separators inside, and consistent header/body/footer
    padding. Rules flow outer→inner: dialog (sizing) → content (frame) →
@@ -233,11 +233,11 @@
    --bg-elevated + rounded corners, so they own their own chrome rules and
    are intentionally not covered here.
    ============================================ */
-:is(.bids-modal, .edge-mapping-modal, .custom-modal) .modal-dialog {
+:is(.edge-mapping-modal, .custom-modal) .modal-dialog {
     max-width: min(90vw, 1500px);
 }
 
-:is(.bids-modal, .edge-mapping-modal, .custom-modal) .modal-content {
+:is(.edge-mapping-modal, .custom-modal) .modal-content {
     border-radius: var(--radius-md);
     background-color: var(--bg-overlay);
     color: var(--text-primary);
@@ -247,23 +247,17 @@
     font-family: var(--font-ui);
 }
 
-:is(.bids-modal, .edge-mapping-modal, .custom-modal) .modal-header {
+:is(.edge-mapping-modal, .custom-modal) .modal-header {
     border-bottom: 1px solid var(--border-subtle);
     padding: 12px 16px;
 }
 
-:is(.bids-modal, .edge-mapping-modal, .custom-modal) .modal-body {
+:is(.edge-mapping-modal, .custom-modal) .modal-body {
     padding: 12px 16px;
 }
 
-:is(.bids-modal, .edge-mapping-modal, .custom-modal) .modal-footer {
+:is(.edge-mapping-modal, .custom-modal) .modal-footer {
     border-top: 1px solid var(--border-subtle);
     padding: 8px 16px;
-}
-
-/* The edge-mapping and custom-modal footers add inter-button gap;
-   bidsDataModal historically had no gap, so it opts out by exclusion to
-   keep its existing layout pixel-identical. */
-:is(.edge-mapping-modal, .custom-modal) .modal-footer {
     gap: 8px;
 }

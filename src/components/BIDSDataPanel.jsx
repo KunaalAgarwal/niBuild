@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef, useImperativeHandle, forwardRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Button } from 'react-bootstrap';
 import '../styles/bidsDataModal.css';
 
@@ -158,30 +158,10 @@ function buildInternalStateFromSaved(savedSelections, bidsStructure) {
 }
 
 /**
- * BIDSDataPanel — reusable BIDS browser. Renders as a sidebar tab and as a full aux tab.
- * (A modal-wrapped variant existed during the redesign but has been removed; the `mode`
- * prop's 'modal' branch is now dead code, slated for a future cleanup pass.)
- *
- * `initialDraft` — if provided (e.g., transferred when expanding from sidebar to a full
- * aux tab), seeds state directly. Otherwise the panel converts `savedSelections` to
- * internal state.
- *
- * Imperative handle: `getDraftState()` returns the current internal state object,
- * for use when expanding from sidebar to a full aux tab.
+ * BIDSDataPanel — BIDS browser. Renders as a full aux tab. The panel converts
+ * `savedSelections` to internal state.
  */
-const BIDSDataPanel = forwardRef(function BIDSDataPanel(
-    {
-        bidsStructure,
-        savedSelections,
-        initialDraft = null,
-        onSave,
-        onCancel,
-        onExpand = null,
-        onDirtyChange = null,
-        mode = 'modal',
-    },
-    ref,
-) {
+function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDirtyChange = null }) {
     // Ref-mirror onDirtyChange so the dirty-watch effect doesn't need it as a
     // dep (caller doesn't have to memoize).
     const onDirtyChangeRef = useRef(onDirtyChange);
@@ -209,20 +189,13 @@ const BIDSDataPanel = forwardRef(function BIDSDataPanel(
     useEffect(() => {
         if (initialized) return;
         if (!bidsStructure) return;
-        if (initialDraft) {
-            setSelectedSubjects(new Set(initialDraft.selectedSubjects || []));
-            setSelectedDataTypes(new Set(initialDraft.selectedDataTypes || []));
-            setOutputGroups(initialDraft.outputGroups || []);
-            setSubjectSearch(initialDraft.subjectSearch || '');
-        } else {
-            const s = buildInternalStateFromSaved(savedSelections, bidsStructure);
-            setSelectedSubjects(s.selectedSubjects);
-            setSelectedDataTypes(s.selectedDataTypes);
-            setOutputGroups(s.outputGroups);
-            setSubjectSearch(s.subjectSearch);
-        }
+        const s = buildInternalStateFromSaved(savedSelections, bidsStructure);
+        setSelectedSubjects(s.selectedSubjects);
+        setSelectedDataTypes(s.selectedDataTypes);
+        setOutputGroups(s.outputGroups);
+        setSubjectSearch(s.subjectSearch);
         setInitialized(true);
-    }, [bidsStructure, savedSelections, initialDraft, initialized]);
+    }, [bidsStructure, savedSelections, initialized]);
 
     // ---- Dirty tracking -------------------------------------------------------
     // Initialization is async (gated on bidsStructure availability and a one-shot
@@ -235,29 +208,10 @@ const BIDSDataPanel = forwardRef(function BIDSDataPanel(
         if (!initialized) return;
         if (isFirstPostInitRef.current) {
             isFirstPostInitRef.current = false;
-            // If we hydrated from a transferred draft, that draft represents
-            // unsaved edits — mark dirty.
-            if (initialDraft) onDirtyChangeRef.current?.(true);
             return;
         }
         onDirtyChangeRef.current?.(true);
-        // Reason: initialDraft is captured at mount; later prop identity changes are irrelevant once init has completed.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [initialized, selectedSubjects, selectedDataTypes, outputGroups, subjectSearch]);
-
-    // Expose draft state to the parent for Expand-to-tab.
-    useImperativeHandle(
-        ref,
-        () => ({
-            getDraftState: () => ({
-                selectedSubjects: [...selectedSubjects],
-                selectedDataTypes: [...selectedDataTypes],
-                outputGroups,
-                subjectSearch,
-            }),
-        }),
-        [selectedSubjects, selectedDataTypes, outputGroups, subjectSearch],
-    );
 
     // Derived: data type availability across selected subjects
     const datatypeAvailability = useMemo(() => {
@@ -448,33 +402,17 @@ const BIDSDataPanel = forwardRef(function BIDSDataPanel(
 
     if (!bidsStructure) return null;
 
-    const wrapperClass = `bids-data-panel${mode === 'tab' ? ' bids-data-panel--tab' : ''}`;
-
     return (
-        <div className={wrapperClass}>
-            {/* In tab mode there's no Modal.Header — render an internal header
-                so the user still sees the dataset name + BIDS version. */}
-            {mode === 'tab' && (
-                <div className="bids-data-panel-header">
-                    <div className="bids-data-panel-header-text">
-                        <div className="bids-data-panel-title">{bidsStructure?.datasetName || 'BIDS Dataset'}</div>
-                        {bidsStructure?.bidsVersion && (
-                            <div className="bids-data-panel-subtitle">BIDS v{bidsStructure.bidsVersion}</div>
-                        )}
-                    </div>
-                    {onExpand && (
-                        <button
-                            type="button"
-                            className="bids-data-panel-expand-btn"
-                            onClick={onExpand}
-                            title="Open in tab"
-                            aria-label="Open in tab"
-                        >
-                            expand
-                        </button>
+        <div className="bids-data-panel">
+            {/* Header: dataset name + BIDS version. */}
+            <div className="bids-data-panel-header">
+                <div className="bids-data-panel-header-text">
+                    <div className="bids-data-panel-title">{bidsStructure?.datasetName || 'BIDS Dataset'}</div>
+                    {bidsStructure?.bidsVersion && (
+                        <div className="bids-data-panel-subtitle">BIDS v{bidsStructure.bidsVersion}</div>
                     )}
                 </div>
-            )}
+            </div>
             <div className="bids-data-panel-body">
                 <div className="bids-panels">
                     {/* ---- Level 1: Subject Panel ---- */}
@@ -769,6 +707,6 @@ const BIDSDataPanel = forwardRef(function BIDSDataPanel(
             </div>
         </div>
     );
-});
+}
 
 export default BIDSDataPanel;

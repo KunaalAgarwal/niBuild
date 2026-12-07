@@ -4,14 +4,14 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
  * Sidebar UI state for the left panel of the IDE.
  *
  * Holds two pieces:
- *   - `activeTab` ('menu' | 'params' | 'bids') — which view the sidebar tab
+ *   - `activeTab` ('menu' | 'params' | 'staged') — which view the sidebar tab
  *     strip is showing. Global across workspaces (matches the utility bar's
  *     pattern).
  *   - `selectedByWs` — per-workspace selected nodeId. Each workspace tracks
  *     its own selection so switching tabs in IDELayout doesn't clobber the
  *     other workspace's "currently-being-edited" node.
  *
- * The Params and BIDS tabs in the sidebar both read
+ * The Params tab in the sidebar reads
  * `selectedByWs[activeWorkspaceId]` to decide what panel to render (and
  * whether to enable/disable the tab itself).
  *

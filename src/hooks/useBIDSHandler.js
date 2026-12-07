@@ -6,42 +6,24 @@ import { parseBIDSDirectory } from '../utils/bidsParser.js';
  * Manages the BIDS directory picker and node updates for both regular BIDS nodes
  * and internal BIDS nodes within custom workflows.
  *
- * Opening the BIDS editor activates the left sidebar's BIDS tab (and selects
- * the target node) — callers pass `setActiveSidebarTab` and `setSidebarSelectedNode`
- * + `workspaceId` so the hook can drive the sidebar directly. The aux-tab path
- * remains available via the "expand" button inside the sidebar panel.
+ * The BIDS editor is a full editor tab — callers pass `openAuxTab` (from
+ * AuxTabContext) + `workspaceId` so the hook can open the node's 'bids-modal'
+ * aux tab.
  */
-export function useBIDSHandler({
-    setNodes,
-    markForSync,
-    showError,
-    showWarning,
-    showInfo,
-    setActiveSidebarTab,
-    setSidebarSelectedNode,
-    workspaceId,
-}) {
+export function useBIDSHandler({ setNodes, markForSync, showError, showWarning, showInfo, openAuxTab, workspaceId }) {
     const bidsFileInputRef = useRef(null);
     const bidsPickerTargetRef = useRef(null);
 
-    // For a regular BIDS node, the sidebar selection is the BIDS node id. For
-    // an internal BIDS node inside a custom workflow, the selection is the
-    // wrapping custom-workflow node id — workflowCanvas registers the save
-    // handler under that id (see registerSaveHandler('bids-modal', nodeId, ...)).
-    const openBIDSTab = (nodeIdForTab) => {
-        if (!workspaceId || !nodeIdForTab) return;
-        if (typeof setSidebarSelectedNode === 'function') {
-            setSidebarSelectedNode(workspaceId, nodeIdForTab);
-        }
-        if (typeof setActiveSidebarTab === 'function') {
-            setActiveSidebarTab('bids');
-        }
+    // Open (or focus) the editor tab of a regular BIDS node. workflowCanvas
+    // registers that node's save handler (see registerSaveHandler('bids-modal', nodeId, ...)).
+    const openBIDSTab = (nodeId) => {
+        if (!workspaceId || !nodeId) return;
+        openAuxTab({ type: 'bids-modal', workspaceId, nodeId });
     };
 
     const handleBIDSNodeUpdate = (nodeId, updates) => {
         // Handle signal actions from NodeComponent
-        if (updates._openModal || updates._openTab) {
-            bidsPickerTargetRef.current = nodeId;
+        if (updates._openModal) {
             openBIDSTab(nodeId);
             return;
         }
@@ -74,17 +56,13 @@ export function useBIDSHandler({
         markForSync();
     };
 
-    // Handle BIDS actions for internal BIDS nodes within custom workflows
+    // Handle BIDS actions for internal BIDS nodes within custom workflows.
+    // Only the directory picker applies: an internal BIDS node has no editor
+    // tab, so `_openModal` from a custom workflow node is ignored.
     const handleInternalBIDSUpdate = (cwNodeId, updates) => {
-        if (updates._openModal || updates._openTab) {
-            bidsPickerTargetRef.current = { cwNodeId };
-            openBIDSTab(cwNodeId);
-            return;
-        }
         if (updates._pickDirectory) {
             bidsPickerTargetRef.current = { cwNodeId };
             bidsFileInputRef.current?.click();
-            return;
         }
     };
 
@@ -116,10 +94,10 @@ export function useBIDSHandler({
             showInfo(result.info.join(' '));
         }
 
-        // Store structure and open the BIDS tab — route to internal or regular BIDS node.
+        // Store structure — route to internal or regular BIDS node. A regular
+        // BIDS node then opens its editor tab.
         if (target !== null && typeof target === 'object' && target.cwNodeId) {
             updateInternalBIDSNode(target.cwNodeId, { bidsStructure: result.bidsStructure });
-            openBIDSTab(target.cwNodeId);
         } else {
             handleBIDSNodeUpdate(target, { bidsStructure: result.bidsStructure });
             openBIDSTab(target);
@@ -131,7 +109,6 @@ export function useBIDSHandler({
 
     return {
         bidsFileInputRef,
-        bidsPickerTargetRef,
         handleBIDSNodeUpdate,
         handleInternalBIDSUpdate,
         triggerBIDSDirectoryPicker,

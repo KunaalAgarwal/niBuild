@@ -1,6 +1,6 @@
 /* Dialog/content/header/body/footer chrome lives in tokens.css under
    "Shared modal chrome — minimal variant" (alongside the matching
-   .bids-modal and .edge-mapping-modal rules). Only the title and the
+   .edge-mapping-modal rules). Only the title and the
    responsive @media body-padding overrides (lines ~626, ~685 below)
    remain per-modal here. */
 .custom-modal .modal-title {

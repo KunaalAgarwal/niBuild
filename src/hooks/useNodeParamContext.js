@@ -1,11 +1,14 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { buildArrayTypedInputs, computeScatteredNodes } from '../utils/scatterPropagation.js';
+import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
+import { useToast } from '../context/ToastContext.jsx';
 
 /**
  * Shared per-node context computations used by both AuxTabRenderer (when a
  * param tab is mounted in the main editor area) and SidebarParamContent (when
  * the same panel is mounted in the left sidebar's Params tab). Extracted to
- * keep the two consumers behaviourally identical — same Maps, Sets, and flags.
+ * keep the two consumers behaviourally identical — same Maps, Sets, and flags,
+ * and the same way of writing a tool node's parameters.
  */
 
 /**
@@ -66,6 +69,39 @@ export function useToolParamContext(workspace, nodeId) {
             isScatterInherited: scatteredNodeIds.has(nodeId),
         };
     }, [workspace, nodeId]);
+}
+
+/**
+ * The `onChange` for a ToolParamPanel showing `nodeId`. Each edit goes straight
+ * to the canvas, through the `tool-param-modal` save handler workflowCanvas
+ * registers for every tool node, so the node stays the one saved copy whichever
+ * host the edit was made in.
+ *
+ * @param {string|null|undefined} nodeId     The id of the tool node being edited.
+ * @param {string} nodeLabel                 Name used if a write cannot be delivered.
+ * @returns {(payload: Object, meta?: {coalesceKey: string|null}) => boolean}
+ *   Returns false when the node has no handler (it is not on the canvas).
+ */
+export function useToolParamWrite(nodeId, nodeLabel) {
+    const { invokeSaveHandler } = useAuxTabsContext();
+    const { showWarning } = useToast();
+    // Node whose writes are failing, so the Log gets one entry and not one per keystroke.
+    const failingNodeRef = useRef(null);
+
+    return useCallback(
+        (payload, meta) => {
+            const delivered = invokeSaveHandler('tool-param-modal', nodeId, payload, meta);
+            if (delivered) {
+                failingNodeRef.current = null;
+            } else if (failingNodeRef.current !== nodeId) {
+                failingNodeRef.current = nodeId;
+                console.warn('[useToolParamWrite] No tool-param-modal save handler registered for', nodeId);
+                showWarning(`Couldn't save parameters — "${nodeLabel}" is no longer on the canvas`);
+            }
+            return delivered;
+        },
+        [invokeSaveHandler, showWarning, nodeId, nodeLabel],
+    );
 }
 
 /**

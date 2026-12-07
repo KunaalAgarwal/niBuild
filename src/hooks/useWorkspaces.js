@@ -158,6 +158,12 @@ function bindingFieldForKind(kind) {
 // stacks so a long editing session can't grow memory without bound.
 const HISTORY_LIMIT = 50;
 
+// Parameter edits are saved as they are typed, one sync per keystroke. Syncs
+// that carry the same `coalesceKey` (one field of one node) and arrive within
+// this window of each other share a single undo step, so typing a value takes
+// one Ctrl+Z to undo instead of one per character.
+const COALESCE_WINDOW_MS = 1000;
+
 // Snapshot a workspace's pre-change { nodes, edges } onto its undo stack and
 // clear the redo stack — a fresh edit invalidates any redo branch. Keyed by
 // workspace id so each tab keeps an independent history.
@@ -235,7 +241,7 @@ function workspaceReducer(state, action) {
             return { ...state, workspaces: updated, history };
         }
         case 'UPDATE_CURRENT_ITEMS': {
-            const { newItems } = action;
+            const { newItems, coalesceKey = null, at = 0 } = action;
             const ws = state.workspaces[state.currentIndex];
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
@@ -251,10 +257,21 @@ function workspaceReducer(state, action) {
             // changed. A viewport-only sync — or the canvas re-sync that
             // follows an UNDO — must not push history (the latter would
             // otherwise wipe the redo stack).
-            const history =
-                ws && contentChanged(ws.nodes, ws.edges, newItems.nodes, newItems.edges)
-                    ? pushHistory(state.history, ws)
-                    : state.history;
+            let history = state.history;
+            if (ws && contentChanged(ws.nodes, ws.edges, newItems.nodes, newItems.edges)) {
+                const burst = history[ws.id]?.burst;
+                const continuesBurst =
+                    !!coalesceKey && !!burst && burst.key === coalesceKey && at - burst.at <= COALESCE_WINDOW_MS;
+                // A continued burst keeps the snapshot taken before its first
+                // edit; anything else is a new undo step. `burst` is absent
+                // from the entries UNDO, REDO and pushHistory build, so each
+                // of those ends the burst.
+                const { past } = continuesBurst ? history[ws.id] : pushHistory(history, ws)[ws.id];
+                history = {
+                    ...history,
+                    [ws.id]: { past, future: [], burst: coalesceKey ? { key: coalesceKey, at } : null },
+                };
+            }
             return { ...state, workspaces: updated, history };
         }
         case 'REMOVE_CURRENT': {
@@ -457,8 +474,12 @@ export function useWorkspaces() {
         return newId;
     }, []);
     const clearCurrentWorkspace = useCallback(() => dispatch({ type: 'CLEAR_CURRENT' }), []);
+    // `coalesceKey` (optional) marks a sync as one edit in a run of edits to
+    // the same field; see COALESCE_WINDOW_MS. The timestamp is taken here so
+    // the reducer stays pure.
     const updateCurrentWorkspaceItems = useCallback(
-        (newItems) => dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems }),
+        (newItems, { coalesceKey = null } = {}) =>
+            dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems, coalesceKey, at: Date.now() }),
         [],
     );
     const removeCurrentWorkspace = useCallback(() => dispatch({ type: 'REMOVE_CURRENT' }), []);

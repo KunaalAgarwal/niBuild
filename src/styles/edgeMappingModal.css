@@ -4,7 +4,7 @@
 
 /* Dialog/content/header/body/footer chrome (including footer gap) lives in
    tokens.css under "Shared modal chrome — minimal variant" (alongside the
-   matching .bids-modal and .custom-modal rules). Only the title and the
+   matching .custom-modal rules). Only the title and the
    per-modal bits remain here. */
 .edge-mapping-modal .modal-title {
     font-family: var(--font-mono);

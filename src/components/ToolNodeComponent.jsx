@@ -12,15 +12,10 @@ import { labelFontSize } from './nodeUtils.js';
  * Renders regular tool nodes. The parameter editor (docker version, scatter,
  * conditional, expressions, etc.) renders in the left sidebar's "Params" tab
  * — see SidebarParamContent / ToolParamPanel. Click "Params" or double-click
- * the node to select it and switch the sidebar to Params; saves are still
- * routed through the registered handler in workflowCanvas.jsx
- * (registerSaveHandler('tool-param-modal', id, ...)) — same plumbing the aux
- * tab path uses, so save behaviour is unchanged.
- *
- * Note: `upstreamScatterInputs` and `wiredInputs` props are no longer consumed here
- * because the panel computes them from the workspace in AuxTabRenderer /
- * SidebarParamContent. They're kept in the signature for compatibility with
- * NodeComponent's call site.
+ * the node to select it and switch the sidebar to Params. Edits made there are
+ * written to this node as they happen, through the handler workflowCanvas.jsx
+ * registers (registerSaveHandler('tool-param-modal', id, ...)) — the same
+ * plumbing the aux tab path uses.
  */
 const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
     const { workspaceId } = useWorkflowMeta();

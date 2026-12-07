@@ -11,10 +11,9 @@
  *     layout: flex-row holding [toc | main]; container-type: inline-size
  *       toc:  flex: 0 0 180px; non-scrolling-parent (own overflow-y if internal content overflows)
  *       main: flex: 1 1 auto; overflow-y: auto  ← scroll OWNER
- *   footer:  flex-shrink: 0 (border-top separator); single Save button right-aligned
  *
- * The footer holds only Save — Cancel was removed (the tab's `×` provides
- * discard-and-close). See plans/i-want-to-make-compiled-wigderson.md for context.
+ * There is no footer: edits are saved to the node as they are made, so the
+ * panel has no Save or Cancel button.
  *
  * The TOC + main-pane split (replacing the previous body-owned scroll) implements
  * the redesign in `niBuild/notes/redesign.md` and `niBuild/notes/img_14.png`. The
@@ -572,50 +571,4 @@
     margin: 0 0 10px 0 !important;
     border-bottom: 1px solid var(--border-subtle);
     display: block;
-}
-
-/* ---- Footer ----
-   Save-only, right-aligned. No gap needed (single button). */
-.tool-param-panel-footer {
-    flex-shrink: 0;
-    padding: 10px 18px;
-    border-top: 1px solid var(--border-subtle);
-    display: flex;
-    justify-content: flex-end;
-}
-
-.tool-param-panel--tab .tool-param-panel-footer {
-    padding: 12px 24px;
-    background-color: var(--bg-canvas);
-}
-
-/* ---- Save button ----
-   Refined version of the existing sibling-panel rules. Subtle hover brightness
-   and a focus ring via shadow-focus, matching the design system. */
-.tool-param-panel .btn-save {
-    background-color: var(--color-accent);
-    border: 1px solid var(--color-accent);
-    color: var(--text-on-accent);
-    font-family: var(--font-mono);
-    font-size: var(--size-sm);
-    padding: 5px 16px;
-    border-radius: var(--radius-sm);
-    transition:
-        background-color 120ms ease,
-        box-shadow 120ms ease;
-}
-
-.tool-param-panel .btn-save:hover {
-    background-color: var(--color-accent-hover);
-    border-color: var(--color-accent-hover);
-}
-
-.tool-param-panel .btn-save:focus,
-.tool-param-panel .btn-save:focus-visible {
-    outline: none;
-    box-shadow: var(--shadow-focus);
-}
-
-.tool-param-panel .btn-save:active {
-    transform: translateY(1px);
 }

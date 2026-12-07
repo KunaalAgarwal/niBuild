@@ -64,16 +64,26 @@ function WorkflowCanvas({
     // Deferred workspace sync: flag-based to avoid setState-during-render.
     // Only syncs when explicitly marked (user actions), not on drag/selection changes.
     const needsSyncRef = useRef(false);
-    const markForSync = useCallback(() => {
+    // Undo-coalescing key for the pending sync (see COALESCE_WINDOW_MS in
+    // useWorkspaces.js). It survives only while every change waiting to sync
+    // carries the same key, so an unrelated change that lands in the same
+    // batch still gets its own undo step.
+    const syncCoalesceKeyRef = useRef(null);
+    const markForSync = useCallback((coalesceKey = null) => {
+        const key = typeof coalesceKey === 'string' ? coalesceKey : null;
+        if (!needsSyncRef.current) syncCoalesceKeyRef.current = key;
+        else if (syncCoalesceKeyRef.current !== key) syncCoalesceKeyRef.current = null;
         needsSyncRef.current = true;
     }, []);
 
     useEffect(() => {
         if (needsSyncRef.current) {
             needsSyncRef.current = false;
+            const coalesceKey = syncCoalesceKeyRef.current;
+            syncCoalesceKeyRef.current = null;
             if (updateCurrentWorkspaceItems) {
                 const viewport = reactFlowInstance?.getViewport() || null;
-                updateCurrentWorkspaceItems({ nodes, edges, viewport });
+                updateCurrentWorkspaceItems({ nodes, edges, viewport }, { coalesceKey });
             }
         }
         // Reason: reactFlowInstance is read at fire time only; we don't want to re-sync just because ReactFlow rebound the instance ref.
@@ -132,16 +142,14 @@ function WorkflowCanvas({
     // Aux-tab context: opens tabs (BIDS / params / custom-workflow params) and registers
     // save handlers so saved data from those tabs flows back into the canvas nodes.
     // auxTabs/closeAuxTab are read by onNodesDelete to clean up orphaned tabs.
-    const { registerSaveHandler, auxTabs, closeAuxTab } = useAuxTabsContext();
+    const { registerSaveHandler, auxTabs, openAuxTab, closeAuxTab } = useAuxTabsContext();
     // Sidebar selection + active-tab — written from ReactFlow's onSelectionChange
     // so the left sidebar's Params tab reflects whichever node is currently
-    // selected, and from the BIDS handler so clicking "Data" on a BIDS node
-    // flips to the BIDS sidebar tab.
+    // selected.
     const { setSelectedNode, setActiveTab: setActiveSidebarTab } = useSidebar();
 
-    // BIDS node state and handlers. Opening the BIDS editor activates the
-    // sidebar's BIDS tab (and selects the target node) — pass the sidebar
-    // setters + workspaceId so the hook can drive the sidebar directly.
+    // BIDS node state and handlers. The BIDS editor is a full editor tab —
+    // pass openAuxTab + workspaceId so the hook can open it.
     const {
         bidsFileInputRef,
         handleBIDSNodeUpdate,
@@ -154,8 +162,7 @@ function WorkflowCanvas({
         showError,
         showWarning,
         showInfo,
-        setActiveSidebarTab,
-        setSidebarSelectedNode: setSelectedNode,
+        openAuxTab,
         workspaceId,
     });
 
@@ -191,11 +198,6 @@ function WorkflowCanvas({
                     const restoredData = {
                         ...node.data,
                         // Reattach callbacks so nodes remain interactive.
-                        onSaveParameters: node.data.isDummy
-                            ? null
-                            : node.data.isCustomWorkflow
-                              ? (newData) => handleCustomNodeUpdate(node.id, newData)
-                              : (newParams) => handleNodeUpdate(node.id, newParams),
                         // Reattach BIDS callback
                         ...(node.data.isBIDS
                             ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(node.id, updates) }
@@ -296,24 +298,31 @@ function WorkflowCanvas({
     }, [reactFlowInstance]);
 
     // Generic node data updater — applies a transform function to a single node's data.
-    const updateNodeData = (nodeId, transform) => {
+    // `coalesceKey` (optional) is passed on to markForSync.
+    const updateNodeData = (nodeId, transform, coalesceKey = null) => {
         setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, data: transform(n.data) } : n)));
-        markForSync();
+        markForSync(coalesceKey);
     };
 
-    const handleNodeUpdate = (nodeId, u) =>
-        updateNodeData(nodeId, (d) => ({
-            ...d,
-            parameters: u.params || u,
-            dockerVersion: u.dockerVersion || d.dockerVersion || 'latest',
-            scatterInputs: u.scatterInputs || d.scatterInputs || [],
-            scatterMethod: u.scatterMethod !== undefined ? u.scatterMethod : d.scatterMethod,
-            linkMergeOverrides: u.linkMergeOverrides || d.linkMergeOverrides || {},
-            whenExpression: u.whenExpression !== undefined ? u.whenExpression : d.whenExpression || '',
-            expressions: u.expressions || d.expressions || {},
-            operationOrder: u.operationOrder || d.operationOrder || [],
-            notes: u.notes ?? d.notes ?? '',
-        }));
+    // Tool-node parameters. ToolParamPanel calls this on every edit (there is
+    // no separate Save step); `meta.coalesceKey` is set for edits typed into a field.
+    const handleNodeUpdate = (nodeId, u, meta) =>
+        updateNodeData(
+            nodeId,
+            (d) => ({
+                ...d,
+                parameters: u.params || u,
+                dockerVersion: u.dockerVersion || d.dockerVersion || 'latest',
+                scatterInputs: u.scatterInputs || d.scatterInputs || [],
+                scatterMethod: u.scatterMethod !== undefined ? u.scatterMethod : d.scatterMethod,
+                linkMergeOverrides: u.linkMergeOverrides || d.linkMergeOverrides || {},
+                whenExpression: u.whenExpression !== undefined ? u.whenExpression : d.whenExpression || '',
+                expressions: u.expressions || d.expressions || {},
+                operationOrder: u.operationOrder || d.operationOrder || [],
+                notes: u.notes ?? d.notes ?? '',
+            }),
+            meta?.coalesceKey,
+        );
 
     const handleCustomNodeUpdate = (nodeId, u) =>
         updateNodeData(nodeId, (d) => ({
@@ -382,8 +391,8 @@ function WorkflowCanvas({
     useEffect(() => {
         const ids = toolNodeIdsKey ? toolNodeIdsKey.split(',') : [];
         const cleanups = ids.map((nodeId) =>
-            registerSaveHandler('tool-param-modal', nodeId, (payload) => {
-                if (payload) handleNodeUpdateRef.current(nodeId, payload);
+            registerSaveHandler('tool-param-modal', nodeId, (payload, meta) => {
+                if (payload) handleNodeUpdateRef.current(nodeId, payload, meta);
             }),
         );
         return () => cleanups.forEach((c) => c && c());
@@ -439,9 +448,7 @@ function WorkflowCanvas({
         markForSync,
         showError,
         handlers: {
-            handleNodeUpdate,
             handleBIDSNodeUpdate,
-            handleCustomNodeUpdate,
             handleInternalBIDSUpdate,
             handleIONodeUpdate,
             handleOutputNodeUpdate,
@@ -539,11 +546,6 @@ function WorkflowCanvas({
             const d = savedNode.data || {};
             const data = {
                 ...structuredClone(d),
-                onSaveParameters: d.isDummy
-                    ? null
-                    : d.isCustomWorkflow
-                      ? (newData) => handleCustomNodeUpdate(newId, newData)
-                      : (newParams) => handleNodeUpdate(newId, newParams),
                 ...(d.isBIDS ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(newId, updates) } : {}),
                 ...(d.isCustomWorkflow
                     ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(newId, updates) }
@@ -585,7 +587,7 @@ function WorkflowCanvas({
         setNodes((prev) => [...prev, ...newNodes]);
         setEdges((prev) => [...prev, ...newEdges]);
         markForSync();
-        // Reason: the per-kind update handlers (handleNodeUpdate, handleBIDSNodeUpdate, etc.) close over stable setNodes; including them would re-create handlePaste on every node mutation. Read at fire time only.
+        // Reason: the per-kind update handlers (handleBIDSNodeUpdate, handleIONodeUpdate, etc.) close over stable setNodes; including them would re-create handlePaste on every node mutation. Read at fire time only.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [clipboard, setNodes, setEdges, markForSync]);
 

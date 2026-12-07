@@ -5,14 +5,16 @@ import CustomWorkflowParamPanel from './CustomWorkflowParamPanel.jsx';
 import ToolParamPanel from './ToolParamPanel.jsx';
 import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { useToolParamContext, useCustomWorkflowWiredInputs } from '../hooks/useNodeParamContext.js';
+import { useToolParamContext, useToolParamWrite, useCustomWorkflowWiredInputs } from '../hooks/useNodeParamContext.js';
 
 /**
  * Renders the active aux tab's content inside the editor area, dispatching on `tab.type`.
  *
  * For .cwl / .yml tabs, reads workflow data from the bound workspace.
- * For modal tabs (bids-modal, param-modal, tool-param-modal), reads node data
- * and routes saves through the registered handler from AuxTabContext.
+ * For node tabs (bids-modal, param-modal, tool-param-modal), reads node data
+ * and routes saves through the registered handler from AuxTabContext. BIDS and
+ * custom workflow tabs save on their Save button and then close; a tool
+ * parameter tab writes every edit as it is made and stays open.
  */
 function AuxTabRenderer({ tab, workspace, getWorkflowData }) {
     const { closeAuxTab, invokeSaveHandler, clearInitialState, setTabDirty } = useAuxTabsContext();
@@ -20,9 +22,10 @@ function AuxTabRenderer({ tab, workspace, getWorkflowData }) {
 
     const onCloseSelf = useCallback(() => closeAuxTab(tab.id), [tab.id, closeAuxTab]);
 
-    // Wired into each editable panel. The panel emits dirty=true on its first
-    // user edit (or on mount if hydrated from an initialDraft) and dirty=false
-    // after a successful save. The reducer no-ops same-value dispatches.
+    // Wired into each panel that has a Save button (BIDS, custom workflow). The
+    // panel emits dirty=true on its first user edit (or on mount if hydrated
+    // from an initialDraft) and dirty=false after a successful save. The
+    // reducer no-ops same-value dispatches.
     const handleDirtyChange = useCallback((isDirty) => setTabDirty(tab.id, isDirty), [setTabDirty, tab.id]);
 
     // Fallback: read data straight from the workspace if no live getter is available.
@@ -54,6 +57,7 @@ function AuxTabRenderer({ tab, workspace, getWorkflowData }) {
         tab.type === 'tool-param-modal' ? workspace : null,
         tab.type === 'tool-param-modal' ? tab.nodeId : null,
     );
+    const writeToolParams = useToolParamWrite(tab.type === 'tool-param-modal' ? tab.nodeId : null, nodeLabel);
 
     if (!tab) return null;
 
@@ -80,14 +84,15 @@ function AuxTabRenderer({ tab, workspace, getWorkflowData }) {
         return (
             <div className="ide-aux-tab-content ide-aux-tab-modal">
                 <BIDSDataPanel
+                    // One panel per tab, so moving between two BIDS tabs
+                    // starts each from its own node.
+                    key={tab.id}
                     bidsStructure={node.data?.bidsStructure}
                     savedSelections={node.data?.bidsSelections}
-                    initialDraft={tab.initialState}
                     onDirtyChange={handleDirtyChange}
                     onSave={(data) => {
                         const ok = invokeSaveHandler('bids-modal', tab.nodeId, data);
                         if (ok) {
-                            clearInitialState(tab.id);
                             showInfo(`BIDS data saved for "${nodeLabel}"`);
                             // Defer so the canvas sync effect from setNodes (inside the
                             // save handler) commits before the tab tears down. Matches
@@ -100,7 +105,6 @@ function AuxTabRenderer({ tab, workspace, getWorkflowData }) {
                         }
                     }}
                     onCancel={onCloseSelf}
-                    mode="tab"
                 />
             </div>
         );
@@ -127,31 +131,15 @@ function AuxTabRenderer({ tab, workspace, getWorkflowData }) {
         return (
             <div className="ide-aux-tab-content ide-aux-tab-modal">
                 <ToolParamPanel
+                    // One panel per tab, so moving between two parameter tabs
+                    // starts each from its own node.
+                    key={tab.id}
                     nodeData={enrichedNodeData}
                     nodeId={tab.nodeId}
                     workflowName={workflowName}
                     upstreamScatterInputs={toolParamContext.upstreamScatterInputs}
                     wiredInputs={toolParamContext.wiredInputs}
-                    initialDraft={tab.initialState}
-                    onDirtyChange={handleDirtyChange}
-                    onSave={(payload) => {
-                        const ok = invokeSaveHandler('tool-param-modal', tab.nodeId, payload);
-                        if (ok) {
-                            clearInitialState(tab.id);
-                            showInfo(`Parameters saved for "${nodeLabel}"`);
-                            // Defer so the canvas sync effect from setNodes (inside the
-                            // save handler) commits before the tab tears down. closeAuxTab
-                            // automatically returns focus to the parent workspace.
-                            queueMicrotask(() => closeAuxTab(tab.id));
-                        } else {
-                            console.warn(
-                                '[AuxTabRenderer] No tool-param-modal save handler registered for',
-                                tab.nodeId,
-                            );
-                            showWarning(`Couldn't save parameters — "${nodeLabel}" is no longer on the canvas`);
-                        }
-                    }}
-                    mode="tab"
+                    onChange={writeToolParams}
                 />
             </div>
         );

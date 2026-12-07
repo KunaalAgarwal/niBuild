@@ -109,7 +109,6 @@ export function useCanvasDrop({
                         isBIDS: true,
                         bidsStructure: null,
                         bidsSelections: null,
-                        onSaveParameters: null,
                         onSaveIO: (data) => handlers.handleIONodeUpdate(id, data),
                         onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(id, updates),
                     }),
@@ -126,7 +125,6 @@ export function useCanvasDrop({
                         isDummy: true,
                         isStandardTemplate: true,
                         templateId: standardTemplateId,
-                        onSaveParameters: null,
                         onSaveIO: (data) => handlers.handleIONodeUpdate(id, data),
                     }),
                 };
@@ -144,7 +142,6 @@ export function useCanvasDrop({
                         boundaryNodes: { ...savedWorkflow.boundaryNodes },
                         hasValidationWarnings: savedWorkflow.hasValidationWarnings,
                         parameters: {},
-                        onSaveParameters: (newData) => handlers.handleCustomNodeUpdate(id, newData),
                         onUpdateInternalBIDS: (updates) => handlers.handleInternalBIDSUpdate(id, updates),
                     }),
                 };
@@ -154,7 +151,6 @@ export function useCanvasDrop({
                     isDummy,
                     isOutputNode: isOutputNode || undefined,
                     selectedOutputs: isOutputNode ? null : undefined,
-                    onSaveParameters: isDummy ? null : (newData) => handlers.handleNodeUpdate(id, newData),
                     onSaveIO: isDummy ? (data) => handlers.handleIONodeUpdate(id, data) : null,
                     onSaveOutputConfig: isOutputNode ? (data) => handlers.handleOutputNodeUpdate(id, data) : null,
                 }),
@@ -229,7 +225,6 @@ export function useCanvasDrop({
                         // doesn't know about _gap; copy it through manually).
                         _gap: pNode._gap || false,
                         stage: pNode.stage,
-                        onSaveParameters: (newData) => handlers.handleNodeUpdate(newId, newData),
                     },
                 };
             });
@@ -316,7 +311,6 @@ export function useCanvasDrop({
                 const d = base.data;
                 const data = {
                     ...d,
-                    onSaveParameters: d.isDummy ? null : (newParams) => handlers.handleNodeUpdate(newId, newParams),
                     ...(d.isBIDS ? { onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(newId, updates) } : {}),
                     onSaveIO: d.isDummy ? (data2) => handlers.handleIONodeUpdate(newId, data2) : null,
                     onSaveOutputConfig:

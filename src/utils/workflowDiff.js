@@ -111,51 +111,182 @@ export function serializeEdges(edges) {
     }));
 }
 
+/* ── Change detection ─────────────────────────────────────────────
+   A workspace is compared with the saved entry it is bound to. Nodes are
+   matched by id and compared setting by setting; edges are matched by id
+   and compared mapping by mapping. `hasUnsavedChanges` ("is anything
+   different?") and `computeWorkflowDiff` ("what is different?") share
+   the comparison below, so the Changes tab is enabled exactly when the
+   diff has something to list.
+   ─────────────────────────────────────────────────────────────────── */
+
+const DEFAULT_SCATTER_METHOD = 'dotproduct';
+const DEFAULT_MERGE_METHOD = 'merge_flattened';
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** The entries of a key-value setting that `keep` accepts (none for anything that is not an object). */
+function pickEntries(value, keep) {
+    if (!isPlainObject(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter(([, v]) => keep(v)));
+}
+
 /**
- * Compare workspace content against a saved custom workflow (ignoring node positions).
- * Names are not compared: a bound workspace takes its name from the saved entry
- * (see the name-ownership note in useWorkspaces.js), so a name is never an
- * unsaved change.
- * Returns true if there are differences (unsaved changes).
+ * A serialized node reduced to what change detection compares. Position is
+ * layout, not content. Stored values that the workflow builder reads the same
+ * way are made identical, so they never count as a change:
+ *  - a parameter emptied in the panel is stored as null and read like one
+ *    that was never set;
+ *  - `scatterInputs` is undefined until the parameter panel first writes the
+ *    node and [] from then on;
+ *  - `scatterMethod` only applies with more than one scattered input, and
+ *    defaults to dot product;
+ *  - "merge flattened" is the merge method of an input with no stored one.
+ */
+function toComparable(node) {
+    const { position: _position, ...settings } = node;
+    const scatterInputs = Array.isArray(settings.scatterInputs) ? settings.scatterInputs : [];
+    return {
+        ...settings,
+        parameters: pickEntries(settings.parameters, (v) => v !== undefined && v !== null && v !== ''),
+        scatterInputs,
+        scatterMethod: scatterInputs.length > 1 ? settings.scatterMethod || DEFAULT_SCATTER_METHOD : null,
+        linkMergeOverrides: pickEntries(settings.linkMergeOverrides, (v) => v && v !== DEFAULT_MERGE_METHOD),
+    };
+}
+
+/** Nodes in comparable form, keyed by id. Accepts canvas nodes and saved (flat) nodes. */
+function comparableNodes(nodes) {
+    return new Map(serializeNodes(nodes || []).map((n) => [n.id, toComparable(n)]));
+}
+
+/** JSON.stringify replacer that emits every object's keys in sorted order. */
+function withSortedKeys(_key, value) {
+    if (!isPlainObject(value)) return value;
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) sorted[key] = value[key];
+    return sorted;
+}
+
+/** Deep equality that ignores the order of object keys. null and undefined are the same "not set". */
+function sameValue(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null) return a == null && b == null;
+    if (typeof a !== 'object' || typeof b !== 'object') return false;
+    const jsonA = JSON.stringify(a);
+    const jsonB = JSON.stringify(b);
+    if (jsonA === jsonB) return true;
+    // Reordering keys never changes the length of the text, so a different
+    // length is a real difference and the slower sorted comparison is skipped.
+    if (jsonA.length !== jsonB.length) return false;
+    return JSON.stringify(a, withSortedKeys) === JSON.stringify(b, withSortedKeys);
+}
+
+/** Names of the settings whose values differ between two comparable nodes. */
+function differingSettings(saved, current) {
+    const names = new Set([...Object.keys(saved), ...Object.keys(current)]);
+    return [...names].filter((name) => !sameValue(saved[name], current[name]));
+}
+
+const mappingKey = (m) => JSON.stringify([m.sourceOutput, m.targetInput]);
+
+/** The mappings in `list` that `other` does not have. Order is not significant. */
+function mappingsNotIn(other, list) {
+    const present = new Set(other.map(mappingKey));
+    return list.filter((m) => !present.has(mappingKey(m)));
+}
+
+/**
+ * Sort every node and edge of the two sides into added / removed / modified.
+ * A modified node carries the names of its differing settings; a modified
+ * edge carries the mappings it gained and lost. An edge whose endpoints
+ * differ is a different connection: the old one removed, the new one added.
+ */
+function compareContent(savedWorkflow, workspace) {
+    const savedNodes = comparableNodes(savedWorkflow.nodes);
+    const currentNodes = comparableNodes(workspace.nodes);
+    const nodes = { added: [], removed: [], modified: [] };
+
+    for (const [id, current] of currentNodes) {
+        const saved = savedNodes.get(id);
+        if (!saved) {
+            nodes.added.push(current);
+            continue;
+        }
+        const settings = differingSettings(saved, current);
+        if (settings.length > 0) nodes.modified.push({ saved, current, settings });
+    }
+    for (const [id, saved] of savedNodes) {
+        if (!currentNodes.has(id)) nodes.removed.push(saved);
+    }
+
+    const savedEdges = serializeEdges(savedWorkflow.edges || []);
+    const currentEdges = serializeEdges(workspace.edges || []);
+    const savedEdgeById = new Map(savedEdges.map((e) => [e.id, e]));
+    const currentEdgeIds = new Set(currentEdges.map((e) => e.id));
+    const edges = { added: [], removed: [], modified: [] };
+
+    for (const current of currentEdges) {
+        const saved = savedEdgeById.get(current.id);
+        if (!saved) {
+            edges.added.push(current);
+        } else if (saved.source !== current.source || saved.target !== current.target) {
+            edges.removed.push(saved);
+            edges.added.push(current);
+        } else {
+            const addedMappings = mappingsNotIn(saved.data.mappings, current.data.mappings);
+            const removedMappings = mappingsNotIn(current.data.mappings, saved.data.mappings);
+            if (addedMappings.length > 0 || removedMappings.length > 0) {
+                edges.modified.push({ saved, current, addedMappings, removedMappings });
+            }
+        }
+    }
+    for (const saved of savedEdges) {
+        if (!currentEdgeIds.has(saved.id)) edges.removed.push(saved);
+    }
+
+    return { nodes, edges, savedNodes, currentNodes, savedEdges, currentEdges };
+}
+
+const hasEntries = ({ added, removed, modified }) => added.length + removed.length + modified.length > 0;
+
+/**
+ * True when the workspace differs from the saved entry it is bound to.
+ * Node positions are not compared, nor are names: a bound workspace takes its
+ * name from the saved entry (see the name-ownership note in useWorkspaces.js),
+ * so a name is never an unsaved change.
  */
 export function hasUnsavedChanges(workspace, savedWorkflow) {
     if (!workspace || !savedWorkflow) return false;
-
-    const wsNodes = serializeNodes(workspace.nodes || []).map(({ position: _position, ...rest }) => rest);
-    const savedNodes = serializeNodes(savedWorkflow.nodes || []).map(({ position: _position, ...rest }) => rest);
-
-    const wsEdges = serializeEdges(workspace.edges || []);
-    const savedEdges = serializeEdges(savedWorkflow.edges || []);
-
-    return (
-        JSON.stringify(wsNodes) !== JSON.stringify(savedNodes) || JSON.stringify(wsEdges) !== JSON.stringify(savedEdges)
-    );
+    const { nodes, edges } = compareContent(savedWorkflow, workspace);
+    return hasEntries(nodes) || hasEntries(edges);
 }
 
-/* ── Diff helpers ─────────────────────────────────────────────── */
+/* ── Diff rows ────────────────────────────────────────────────── */
 
-const DISPLAY_NAMES = {
+const SETTING_NAMES = {
+    parameters: 'Parameters',
     dockerVersion: 'Docker Version',
+    whenExpression: 'Conditional',
+    expressions: 'Expressions',
     scatterInputs: 'Scatter',
     scatterMethod: 'Scatter Method',
     linkMergeOverrides: 'Multiple Input',
-    whenExpression: 'Conditional',
-    expressions: 'Expressions',
-    parameters: 'Parameters',
-    notes: 'Notes',
-    label: 'Label',
-    isDummy: 'I/O Node',
-    isBIDS: 'BIDS Node',
-    bidsStructure: 'BIDS Structure',
-    bidsSelections: 'BIDS Selections',
     operationOrder: 'Operation Order',
+    bidsStructure: 'Dataset',
+    bidsSubjects: 'Subjects',
+    bidsSelections: 'Outputs',
+    notes: 'Notes',
 };
 
-/** Properties compared per-node, by node type. */
-const IO_NODE_PROPS = ['label', 'notes'];
-const BIDS_NODE_PROPS = ['label', 'notes', 'bidsSelections'];
-const OPERATIONAL_NODE_PROPS = [
-    'label',
+/**
+ * Settings itemised for a modified node as "old → new", by node type. I/O,
+ * template and BIDS nodes have notes only (a BIDS node's data is listed by
+ * `bidsDataRows`). A rename is reported through the entry's `label` /
+ * `savedLabel` instead of a row.
+ */
+const IO_NODE_SETTINGS = ['notes'];
+const OPERATIONAL_NODE_SETTINGS = [
     'parameters',
     'dockerVersion',
     'whenExpression',
@@ -167,88 +298,140 @@ const OPERATIONAL_NODE_PROPS = [
     'notes',
 ];
 
-function getCompareProps(node) {
-    if (node.isBIDS) return BIDS_NODE_PROPS;
-    if (node.isDummy) return IO_NODE_PROPS;
-    return OPERATIONAL_NODE_PROPS;
+function itemisedSettings(node) {
+    return node.isDummy || node.isBIDS ? IO_NODE_SETTINGS : OPERATIONAL_NODE_SETTINGS;
 }
 
-/** Properties that are key-value objects and should get sub-property drilling. */
-const OBJECT_PROPS = new Set(['parameters', 'expressions', 'linkMergeOverrides', 'bidsSelections']);
+/** Key-value settings, itemised one key per row. */
+const KEYED_SETTINGS = new Set(['parameters', 'expressions', 'linkMergeOverrides']);
 
-function valuesEqual(a, b) {
-    if (a === b) return true;
-    if (a == null && b == null) return true;
-    return JSON.stringify(a) === JSON.stringify(b);
+/** Order of a modified node's rows, including the rows derived from the graph. */
+const ROW_ORDER = [
+    'parameters',
+    'dockerVersion',
+    'whenExpression',
+    'expressions',
+    'scatterInputs',
+    'scatterMethod',
+    'scatterPropagation',
+    'gatherStatus',
+    'linkMergeOverrides',
+    'operationOrder',
+    'bidsStructure',
+    'bidsSubjects',
+    'bidsSelections',
+    'notes',
+];
+
+/** Per-key differences of a key-value setting: [{ key, saved, current }], null meaning "not set". */
+function diffEntries(saved, current) {
+    const before = isPlainObject(saved) ? saved : {};
+    const after = isPlainObject(current) ? current : {};
+    const rows = [];
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (!sameValue(before[key], after[key])) {
+            rows.push({ key, saved: before[key] ?? null, current: after[key] ?? null });
+        }
+    }
+    return rows;
 }
 
-function formatValue(v) {
-    if (v === undefined || v === null) return null;
-    if (typeof v === 'object') return JSON.stringify(v);
-    return String(v);
+/** Name and size of a loaded BIDS dataset, or null when none is loaded. */
+function datasetSummary(bidsStructure) {
+    if (!bidsStructure) return null;
+    return {
+        name: bidsStructure.datasetName || '',
+        subjectCount: Object.keys(bidsStructure.subjects || {}).length,
+    };
 }
 
 /**
- * Compute sub-property diffs for key-value objects (parameters, expressions, etc.).
- * @param {string} [parentProp] - parent property name, used to format values (e.g. linkMergeOverrides)
+ * What a BIDS node currently selects: its output groups (one per output
+ * port) and how many of the dataset's subjects feed them.
  */
-function diffObject(saved, current, parentProp) {
-    const savedObj = saved && typeof saved === 'object' ? saved : {};
-    const currentObj = current && typeof current === 'object' ? current : {};
-    const allKeys = new Set([...Object.keys(savedObj), ...Object.keys(currentObj)]);
-    const subChanges = [];
-    const isLinkMerge = parentProp === 'linkMergeOverrides';
+function selectionSummary(node) {
+    const groups = node.bidsSelections?.selections || {};
+    const names = Object.keys(groups);
+    const total = node.bidsStructure?.subjects ? Object.keys(node.bidsStructure.subjects).length : null;
+    // Every output group stores the same subject choice: 'all' or a list of ids.
+    const chosen = names.length > 0 ? groups[names[0]].subjects : null;
+    return {
+        subjects: {
+            all: chosen === 'all',
+            count: Array.isArray(chosen) ? chosen.length : null,
+            total,
+        },
+        outputs: names.map((name) => ({
+            name,
+            datatype: groups[name].datatype || '',
+            suffix: groups[name].suffix || '',
+            task: groups[name].task || null,
+            run: groups[name].run || null,
+            events: !!groups[name].include_events,
+            sidecarParams: groups[name].extract_sidecar_params || [],
+        })),
+    };
+}
 
-    for (const key of allKeys) {
-        const sVal = savedObj[key];
-        const cVal = currentObj[key];
-        if (!valuesEqual(sVal, cVal)) {
-            subChanges.push({
-                key,
-                saved: isLinkMerge ? (sVal ? formatMergeMethod(sVal) : null) : formatValue(sVal),
-                current: isLinkMerge ? (cVal ? formatMergeMethod(cVal) : null) : formatValue(cVal),
-                type: sVal === undefined ? 'added' : cVal === undefined ? 'removed' : 'modified',
+/**
+ * Rows for a BIDS node's data. It is listed as it is now rather than as
+ * before / after, so `saved` is always null: the dataset when a new one was
+ * loaded, then the subjects and the output groups the node selects.
+ */
+function bidsDataRows(current, changed) {
+    const rows = [];
+    const row = (property, values) => rows.push({ property, displayName: SETTING_NAMES[property], ...values });
+
+    if (changed.has('bidsStructure')) {
+        row('bidsStructure', { saved: null, current: datasetSummary(current.bidsStructure) });
+    }
+    // The subject count is read against the dataset, so a new dataset
+    // re-lists the selection as well.
+    if (changed.has('bidsStructure') || changed.has('bidsSelections')) {
+        const { subjects, outputs } = selectionSummary(current);
+        if (outputs.length === 0) {
+            row('bidsSelections', { saved: null, current: null });
+        } else {
+            row('bidsSubjects', { saved: null, current: subjects });
+            row('bidsSelections', {
+                subChanges: outputs.map((output) => ({ key: output.name, saved: null, current: output })),
             });
         }
     }
-    return subChanges;
+    return rows;
 }
 
 /**
- * Compute per-property diffs between two serialized nodes.
+ * Rows for the itemised settings of one modified node, keyed by property.
+ * Values are raw; null means "not set".
+ *  - simple setting:    { property, displayName, saved, current }
+ *  - key-value setting: { property, displayName, subChanges: [{ key, saved, current }] }
  */
-function diffNode(savedNode, currentNode) {
-    const compareProps = getCompareProps(currentNode);
-    const changes = [];
-    for (const prop of compareProps) {
-        const sVal = savedNode[prop];
-        const cVal = currentNode[prop];
-        if (!valuesEqual(sVal, cVal)) {
-            const change = {
-                property: prop,
-                displayName: DISPLAY_NAMES[prop] || prop,
-                saved: formatValue(sVal),
-                current: formatValue(cVal),
-            };
-            if (OBJECT_PROPS.has(prop)) {
-                change.subChanges = diffObject(sVal, cVal, prop);
-            }
-            changes.push(change);
+function settingRows({ saved, current, settings }) {
+    const changed = new Set(settings);
+    const rows = new Map();
+    if (current.isBIDS) {
+        for (const row of bidsDataRows(current, changed)) rows.set(row.property, row);
+    }
+    for (const property of itemisedSettings(current)) {
+        if (!changed.has(property)) continue;
+        const displayName = SETTING_NAMES[property];
+        if (KEYED_SETTINGS.has(property)) {
+            const subChanges = diffEntries(saved[property], current[property]);
+            if (subChanges.length > 0) rows.set(property, { property, displayName, subChanges });
+        } else {
+            rows.set(property, {
+                property,
+                displayName,
+                saved: saved[property] ?? null,
+                current: current[property] ?? null,
+            });
         }
     }
-    return changes;
+    return rows;
 }
 
 /* ── Multi-input helpers ─────────────────────────────────────── */
-
-const MERGE_METHOD_LABELS = {
-    merge_flattened: 'Merge Flattened',
-    merge_nested: 'Merge Nested',
-};
-
-function formatMergeMethod(method) {
-    return MERGE_METHOD_LABELS[method] || method || 'Merge Flattened';
-}
 
 /**
  * Build a map of which target node inputs have multiple sources wired to them.
@@ -315,243 +498,167 @@ function computePropagation(flatNodes, flatEdges) {
     return computeScatteredNodes(realNodes, realEdges, arrayTypedInputs);
 }
 
+/* ── Structured diff ──────────────────────────────────────────── */
+
 /**
- * Compute structured diff between a saved workflow and the current workspace.
+ * Structured diff between a saved workflow and the current workspace.
  *
- * @param {Object} savedWorkflow - The saved custom workflow { name, nodes, edges, ... }
+ * @param {Object} savedWorkflow - The saved entry { name, nodes, edges, ... }
  * @param {Object} currentWorkspace - The current workspace { name, nodes, edges, ... }
- * @returns {Object} Structured diff object
+ * @returns {{
+ *   nodes: {
+ *     added: Array<{ id, name }>,
+ *     removed: Array<{ id, name }>,
+ *     modified: Array<{ id, name, label, savedLabel, changes: Array<Object> }>,
+ *   },
+ *   edges: {
+ *     added: Array<{ id, sourceName, targetName, mappings }>,
+ *     removed: Array<{ id, sourceName, targetName, mappings }>,
+ *     modified: Array<{ id, sourceName, targetName, addedMappings, removedMappings }>,
+ *   },
+ *   hasDifferences: boolean,
+ * }} `changes` holds the rows described at `settingRows`. A modified node
+ * whose only difference is its label has no rows.
  */
 export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
-    const result = {
-        nodes: { added: [], removed: [], modified: [] },
-        edges: { added: [], removed: [], modified: [] },
-        hasDifferences: false,
+    const compared = compareContent(savedWorkflow, currentWorkspace);
+    const { savedNodes, currentNodes, savedEdges, currentEdges } = compared;
+
+    // The canvas numbers nodes that share a label ("bet (2)"); list them under
+    // the same names. A removed node only has its saved label.
+    const canvasNames = new Map();
+    for (const node of currentWorkspace.nodes || []) {
+        const name = node.data?.displayLabel || node.data?.label || node.label;
+        if (name) canvasNames.set(node.id, name);
+    }
+    const nameOf = (id) => canvasNames.get(id) || savedNodes.get(id)?.label || id;
+
+    // ── Rows per modified node ────────────────────────────────
+    const rowsByNode = new Map(compared.nodes.modified.map((entry) => [entry.current.id, settingRows(entry)]));
+    const rowsFor = (id) => {
+        if (!rowsByNode.has(id)) rowsByNode.set(id, new Map());
+        return rowsByNode.get(id);
     };
+    // Rows derived from the graph only apply to nodes present on both sides.
+    const onBothSides = (id) => savedNodes.has(id) && currentNodes.has(id);
 
-    // ── Nodes ───────────────────────────────────────────────────
-    const wsNodes = serializeNodes(currentWorkspace.nodes || []);
-    const savedNodes = savedWorkflow.nodes || [];
+    // ── Scatter propagation and gathering (derived from the graph) ──
+    const savedSpread = computePropagation([...savedNodes.values()], savedEdges);
+    const currentSpread = computePropagation([...currentNodes.values()], currentEdges);
 
-    // Strip position for comparison
-    const wsNodesClean = wsNodes.map(({ position: _position, ...rest }) => rest);
-    const savedNodesClean = savedNodes.map(({ position: _position, ...rest }) => rest);
-
-    const savedNodeMap = new Map(savedNodesClean.map((n) => [n.id, n]));
-    const currentNodeMap = new Map(wsNodesClean.map((n) => [n.id, n]));
-
-    // Build label lookup for edge display (combine both sets)
-    const nodeLabelMap = new Map();
-    for (const n of savedNodesClean) nodeLabelMap.set(n.id, n.label);
-    for (const n of wsNodesClean) nodeLabelMap.set(n.id, n.label);
-
-    for (const [id, node] of currentNodeMap) {
-        if (!savedNodeMap.has(id)) {
-            result.nodes.added.push(node);
-        } else {
-            const changes = diffNode(savedNodeMap.get(id), node);
-            if (changes.length > 0) {
-                result.nodes.modified.push({
-                    id,
-                    label: node.label,
-                    savedLabel: savedNodeMap.get(id).label,
-                    isDummy: node.isDummy,
-                    isBIDS: node.isBIDS,
-                    changes,
-                });
-            }
-        }
+    for (const id of currentSpread.scatteredNodeIds) {
+        if (!onBothSides(id) || savedSpread.scatteredNodeIds.has(id)) continue;
+        if (isScatterSource(currentNodes.get(id))) continue;
+        rowsFor(id).set('scatterPropagation', {
+            property: 'scatterPropagation',
+            displayName: 'Scatter',
+            saved: null,
+            current: 'from upstream',
+        });
+    }
+    for (const id of savedSpread.scatteredNodeIds) {
+        if (!onBothSides(id) || currentSpread.scatteredNodeIds.has(id)) continue;
+        if (isScatterSource(savedNodes.get(id))) continue;
+        rowsFor(id).set('scatterPropagation', {
+            property: 'scatterPropagation',
+            displayName: 'Scatter',
+            saved: 'from upstream',
+            current: null,
+        });
+    }
+    for (const id of currentSpread.gatherNodeIds) {
+        if (!onBothSides(id) || savedSpread.gatherNodeIds.has(id)) continue;
+        rowsFor(id).set('gatherStatus', {
+            property: 'gatherStatus',
+            displayName: 'Gather',
+            saved: null,
+            current: 'scattered inputs',
+        });
+    }
+    for (const id of savedSpread.gatherNodeIds) {
+        if (!onBothSides(id) || currentSpread.gatherNodeIds.has(id)) continue;
+        rowsFor(id).set('gatherStatus', {
+            property: 'gatherStatus',
+            displayName: 'Gather',
+            saved: 'scattered inputs',
+            current: null,
+        });
     }
 
-    for (const [id, node] of savedNodeMap) {
-        if (!currentNodeMap.has(id)) {
-            result.nodes.removed.push(node);
-        }
-    }
+    // ── Multiple-input merging ────────────────────────────────
+    // An input merges once several sources are wired to it, so the edges
+    // decide whether a merge method is in effect and the node's stored method
+    // decides which. Both feed one "Multiple Input" row per node.
+    const savedMulti = buildMultiSourceMap(savedEdges);
+    const currentMulti = buildMultiSourceMap(currentEdges);
 
-    // ── Edges ───────────────────────────────────────────────────
-    const wsEdges = serializeEdges(currentWorkspace.edges || []);
-    const savedEdges = serializeEdges(savedWorkflow.edges || []);
+    for (const id of new Set([...savedMulti.keys(), ...currentMulti.keys()])) {
+        if (!onBothSides(id)) continue;
+        const saved = savedNodes.get(id);
+        const current = currentNodes.get(id);
+        if (current.isDummy) continue;
 
-    const savedEdgeMap = new Map(savedEdges.map((e) => [e.id, e]));
-    const currentEdgeMap = new Map(wsEdges.map((e) => [e.id, e]));
-
-    for (const [id, edge] of currentEdgeMap) {
-        const enriched = {
-            ...edge,
-            sourceLabel: nodeLabelMap.get(edge.source) || edge.source,
-            targetLabel: nodeLabelMap.get(edge.target) || edge.target,
-        };
-        if (!savedEdgeMap.has(id)) {
-            result.edges.added.push(enriched);
-        } else {
-            const savedEdge = savedEdgeMap.get(id);
-            const changes = [];
-            if (edge.source !== savedEdge.source) {
-                changes.push({ property: 'source', saved: savedEdge.source, current: edge.source });
-            }
-            if (edge.target !== savedEdge.target) {
-                changes.push({ property: 'target', saved: savedEdge.target, current: edge.target });
-            }
-            if (!valuesEqual(edge.data?.mappings, savedEdge.data?.mappings)) {
-                changes.push({
-                    property: 'mappings',
-                    saved: savedEdge.data?.mappings || [],
-                    current: edge.data?.mappings || [],
-                });
-            }
-            if (changes.length > 0) {
-                result.edges.modified.push({ ...enriched, changes });
-            }
-        }
-    }
-
-    for (const [id, edge] of savedEdgeMap) {
-        if (!currentEdgeMap.has(id)) {
-            result.edges.removed.push({
-                ...edge,
-                sourceLabel: nodeLabelMap.get(edge.source) || edge.source,
-                targetLabel: nodeLabelMap.get(edge.target) || edge.target,
-            });
-        }
-    }
-
-    // ── Helper to find or create a modified node entry ─────────
-    const addedIds = new Set(result.nodes.added.map((n) => n.id));
-    const removedIds = new Set(result.nodes.removed.map((n) => n.id));
-    const modifiedById = new Map(result.nodes.modified.map((n) => [n.id, n]));
-
-    function getOrCreateModified(nodeId) {
-        if (modifiedById.has(nodeId)) return modifiedById.get(nodeId);
-        const currentNode = currentNodeMap.get(nodeId);
-        const savedNode = savedNodeMap.get(nodeId);
-        const entry = {
-            id: nodeId,
-            label: currentNode?.label || savedNode?.label || nodeLabelMap.get(nodeId) || nodeId,
-            savedLabel: savedNode?.label || currentNode?.label || nodeId,
-            isDummy: currentNode?.isDummy || savedNode?.isDummy || false,
-            isBIDS: currentNode?.isBIDS || savedNode?.isBIDS || false,
-            changes: [],
-        };
-        modifiedById.set(nodeId, entry);
-        result.nodes.modified.push(entry);
-        return entry;
-    }
-
-    // ── Scatter Propagation (folded into node diffs) ──────────
-    const savedProp = computePropagation(savedNodesClean, savedEdges);
-    const currentProp = computePropagation(wsNodesClean, wsEdges);
-
-    for (const id of currentProp.scatteredNodeIds) {
-        if (!savedProp.scatteredNodeIds.has(id) && !addedIds.has(id) && !removedIds.has(id)) {
-            if (isScatterSource(currentNodeMap.get(id))) continue;
-            getOrCreateModified(id).changes.push({
-                property: 'scatterPropagation',
-                displayName: 'Scatter',
-                saved: null,
-                current: 'Propagated from upstream',
-            });
-        }
-    }
-    for (const id of savedProp.scatteredNodeIds) {
-        if (!currentProp.scatteredNodeIds.has(id) && !addedIds.has(id) && !removedIds.has(id)) {
-            if (isScatterSource(savedNodeMap.get(id))) continue;
-            getOrCreateModified(id).changes.push({
-                property: 'scatterPropagation',
-                displayName: 'Scatter',
-                saved: 'Propagated from upstream',
-                current: null,
-            });
-        }
-    }
-    for (const id of currentProp.gatherNodeIds) {
-        if (!savedProp.gatherNodeIds.has(id) && !addedIds.has(id) && !removedIds.has(id)) {
-            getOrCreateModified(id).changes.push({
-                property: 'gatherStatus',
-                displayName: 'Gather',
-                saved: null,
-                current: 'Gathers scattered inputs',
-            });
-        }
-    }
-    for (const id of savedProp.gatherNodeIds) {
-        if (!currentProp.gatherNodeIds.has(id) && !addedIds.has(id) && !removedIds.has(id)) {
-            getOrCreateModified(id).changes.push({
-                property: 'gatherStatus',
-                displayName: 'Gather',
-                saved: 'Gathers scattered inputs',
-                current: null,
-            });
-        }
-    }
-
-    // ── Multi-Input Changes (folded into node diffs) ──────────
-    const savedMultiSource = buildMultiSourceMap(savedEdges);
-    const currentMultiSource = buildMultiSourceMap(wsEdges);
-    const allMultiSourceNodeIds = new Set([...savedMultiSource.keys(), ...currentMultiSource.keys()]);
-
-    for (const nodeId of allMultiSourceNodeIds) {
-        if (addedIds.has(nodeId) || removedIds.has(nodeId)) continue;
-
-        const savedInputs = savedMultiSource.get(nodeId) || new Set();
-        const currentInputs = currentMultiSource.get(nodeId) || new Set();
-        const allInputNames = new Set([...savedInputs, ...currentInputs]);
-
-        const savedNode = savedNodeMap.get(nodeId);
-        const currentNode = currentNodeMap.get(nodeId);
-        const nodeOverrides = currentNode?.linkMergeOverrides || {};
-        const savedOverrides = savedNode?.linkMergeOverrides || {};
-
+        const wasMerged = savedMulti.get(id) || new Set();
+        const isMerged = currentMulti.get(id) || new Set();
         const subChanges = [];
-        for (const inputName of allInputNames) {
-            const wasMerged = savedInputs.has(inputName);
-            const isMerged = currentInputs.has(inputName);
+        for (const input of new Set([...wasMerged, ...isMerged])) {
+            const before = wasMerged.has(input) ? saved.linkMergeOverrides[input] || DEFAULT_MERGE_METHOD : null;
+            const after = isMerged.has(input) ? current.linkMergeOverrides[input] || DEFAULT_MERGE_METHOD : null;
+            if (before !== after) subChanges.push({ key: input, saved: before, current: after });
+        }
 
-            if (isMerged && !wasMerged) {
-                subChanges.push({
-                    key: inputName,
-                    saved: null,
-                    current: formatMergeMethod(nodeOverrides[inputName]),
-                    type: 'added',
-                });
-            } else if (!isMerged && wasMerged) {
-                subChanges.push({
-                    key: inputName,
-                    saved: formatMergeMethod(savedOverrides[inputName]),
-                    current: null,
-                    type: 'removed',
-                });
-            } else if (isMerged && wasMerged) {
-                const savedMethod = savedOverrides[inputName] || 'merge_flattened';
-                const currentMethod = nodeOverrides[inputName] || 'merge_flattened';
-                if (savedMethod !== currentMethod) {
-                    subChanges.push({
-                        key: inputName,
-                        saved: formatMergeMethod(savedMethod),
-                        current: formatMergeMethod(currentMethod),
-                        type: 'modified',
-                    });
-                }
-            }
+        // Keep a stored method that changed on an input merged on neither side.
+        for (const stored of rowsByNode.get(id)?.get('linkMergeOverrides')?.subChanges || []) {
+            if (!wasMerged.has(stored.key) && !isMerged.has(stored.key)) subChanges.push(stored);
         }
 
         if (subChanges.length > 0) {
-            getOrCreateModified(nodeId).changes.push({
-                property: 'multiInput',
-                displayName: 'Multiple Input',
+            rowsFor(id).set('linkMergeOverrides', {
+                property: 'linkMergeOverrides',
+                displayName: SETTING_NAMES.linkMergeOverrides,
                 subChanges,
             });
         }
     }
 
-    // ── Summary ─────────────────────────────────────────────────
-    result.hasDifferences =
-        result.nodes.added.length > 0 ||
-        result.nodes.removed.length > 0 ||
-        result.nodes.modified.length > 0 ||
-        result.edges.added.length > 0 ||
-        result.edges.removed.length > 0 ||
-        result.edges.modified.length > 0;
+    // ── Result ────────────────────────────────────────────────
+    const modifiedNodes = [];
+    for (const [id, current] of currentNodes) {
+        const rows = rowsByNode.get(id);
+        if (!rows) continue;
+        modifiedNodes.push({
+            id,
+            name: nameOf(id),
+            label: current.label,
+            savedLabel: savedNodes.get(id).label,
+            changes: ROW_ORDER.filter((property) => rows.has(property)).map((property) => rows.get(property)),
+        });
+    }
 
+    const describeEdge = (edge) => ({
+        id: edge.id,
+        sourceName: nameOf(edge.source),
+        targetName: nameOf(edge.target),
+    });
+    const withMappings = (edge) => ({ ...describeEdge(edge), mappings: edge.data.mappings });
+
+    const result = {
+        nodes: {
+            added: compared.nodes.added.map((node) => ({ id: node.id, name: nameOf(node.id) })),
+            removed: compared.nodes.removed.map((node) => ({ id: node.id, name: nameOf(node.id) })),
+            modified: modifiedNodes,
+        },
+        edges: {
+            added: compared.edges.added.map(withMappings),
+            removed: compared.edges.removed.map(withMappings),
+            modified: compared.edges.modified.map(({ current, addedMappings, removedMappings }) => ({
+                ...describeEdge(current),
+                addedMappings,
+                removedMappings,
+            })),
+        },
+        hasDifferences: false,
+    };
+    result.hasDifferences = hasEntries(result.nodes) || hasEntries(result.edges);
     return result;
 }

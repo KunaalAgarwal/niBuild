@@ -118,7 +118,7 @@
     pointer-events: none;
 }
 
-/* Unsaved-changes indicator on the sidebar Parameters / BIDS tabs. Smaller
+/* Unsaved-changes indicator on the sidebar Parameters tab. Smaller
    than the aux tab dot because the sidebar tab strip is more compact (the
    sidebar tab itself is uppercase mono at --size-2xs). */
 .ide-sidebar-tab-dot {
@@ -173,7 +173,6 @@
    unaffected since this selector requires the `.ide-sidebar-content` ancestor. */
 .ide-sidebar-content .tool-param-panel--tab .tool-param-panel-header,
 .ide-sidebar-content .tool-param-panel--tab .tool-param-panel-body,
-.ide-sidebar-content .tool-param-panel--tab .tool-param-panel-footer,
 .ide-sidebar-content .custom-workflow-param-panel--tab .custom-workflow-param-panel-header,
 .ide-sidebar-content .custom-workflow-param-panel--tab .custom-workflow-param-panel-body,
 .ide-sidebar-content .custom-workflow-param-panel--tab .custom-workflow-param-panel-footer {
@@ -501,58 +500,6 @@
     color: var(--text-muted);
     font-size: var(--size-sm);
     text-align: center;
-}
-
-/* ============================================
-   "Open as Tab" button on modals
-   ============================================ */
-
-/* "Open as Tab" button on modals — opens the same content as a full editor tab. */
-.ide-modal-expand {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    margin-left: auto;
-    background-color: var(--bg-elevated);
-    border: 1px solid var(--border-medium);
-    border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-    font-family: var(--font-ui);
-    font-size: var(--size-2xs);
-    font-weight: 500;
-    line-height: 1.2;
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-        background-color var(--transition-fast),
-        border-color var(--transition-fast),
-        color var(--transition-fast);
-}
-
-.ide-modal-expand:hover {
-    background-color: var(--bg-hover, rgba(255, 255, 255, 0.08));
-    border-color: var(--border-strong);
-    color: var(--text-primary);
-    transform: none;
-    box-shadow: none;
-}
-
-.ide-modal-expand:focus-visible {
-    outline: 1px solid var(--border-input-focus);
-    outline-offset: 1px;
-}
-
-.ide-modal-expand-icon {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    line-height: 1;
-    color: var(--text-muted);
-    flex-shrink: 0;
-}
-
-.ide-modal-expand:hover .ide-modal-expand-icon {
-    color: var(--text-primary);
 }
 
 /* ============================================

@@ -23,10 +23,9 @@ const NodeComponent = ({ data, id }) => {
     }, [id, updateNodeInternals]);
 
     // Check scatter propagation and source-node status
-    const { propagatedIds, scatteredUpstreamInputs, gatherNodeIds } = useContext(ScatterPropagationContext);
+    const { propagatedIds, gatherNodeIds } = useContext(ScatterPropagationContext);
     const isScatterInherited = propagatedIds.has(id);
     const isGatherNode = gatherNodeIds?.has(id) || false;
-    const upstreamScatterInputs = scatteredUpstreamInputs.get(id) || new Set();
 
     // Get wired input state from context
     const wiredContext = useContext(WiredInputsContext);
@@ -87,14 +86,7 @@ const NodeComponent = ({ data, id }) => {
 
     // Regular tool nodes
     return (
-        <ToolNodeComponent
-            data={data}
-            id={id}
-            isScatterInherited={isScatterInherited}
-            isGatherNode={isGatherNode}
-            upstreamScatterInputs={upstreamScatterInputs}
-            wiredInputs={wiredInputs}
-        />
+        <ToolNodeComponent data={data} id={id} isScatterInherited={isScatterInherited} isGatherNode={isGatherNode} />
     );
 };
 
