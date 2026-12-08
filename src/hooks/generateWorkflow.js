@@ -10,6 +10,7 @@ import {
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { FIXED_POSITION_PARAMS } from '../utils/toolAnnotations.js';
 import { buildROCrateMetadata } from '../utils/buildROCrateMetadata.js';
+import { serializeNodes } from '../utils/workflowDiff.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { getTemplateById } from '../data/standardTemplates.js';
 import {
@@ -401,6 +402,26 @@ export function useGenerateWorkflow() {
         );
 
         zip.folder('additional_inputs');
+
+        /* ---------- nibuild workspace snapshot (for round-trip import) ---------- */
+        zip.file(
+            'nibuild_workspace.json',
+            JSON.stringify(
+                {
+                    formatVersion: 1,
+                    name: safeWorkflowName,
+                    nodes: serializeNodes(graph.nodes),
+                    edges: graph.edges.map((e) => ({
+                        id: e.id,
+                        source: e.source,
+                        target: e.target,
+                        data: e.data || { mappings: [] },
+                    })),
+                },
+                null,
+                2,
+            ),
+        );
 
         /* ---------- download ---------- */
         const blob = await zip.generateAsync({ type: 'blob' });

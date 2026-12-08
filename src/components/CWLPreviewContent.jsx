@@ -1,7 +1,6 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import YAML from 'js-yaml';
 import { buildCWLWorkflowObject, buildJobTemplate } from '../hooks/buildWorkflow.js';
-import { useToast } from '../context/ToastContext.jsx';
 
 const SHEBANG = '#!/usr/bin/env cwl-runner\n\n';
 
@@ -41,16 +40,13 @@ export const highlightYaml = (yaml) => {
  * @param {'panel'|'tab'} mode - Layout mode (affects CSS class)
  */
 function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel', focusTarget }) {
-    const { showWarning } = useToast();
     const [cwlOutput, setCwlOutput] = useState('');
     const [jobOutput, setJobOutput] = useState('');
     const [error, setError] = useState(null);
     const [showPlaceholder, setShowPlaceholder] = useState(true);
-    const [copied, setCopied] = useState(false);
     const debounceRef = useRef(null);
     const scroller = useRef(null);
     const [focusKey, setFocusKey] = useState(null);
-    const copiedTimerRef = useRef(null);
 
     useEffect(() => {
         if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -92,13 +88,6 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel',
         };
     }, [getWorkflowData, focusTarget, pane]);
 
-    useEffect(
-        () => () => {
-            if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-        },
-        [],
-    );
-
     const activeContent = pane === 'workflow' ? cwlOutput : jobOutput;
     useEffect(() => {
         if (!focusKey || !scroller.current || !activeContent) return;
@@ -120,18 +109,6 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel',
         return Array.from({ length: count }, (_, i) => i + 1).join('\n');
     }, [activeContent]);
 
-    const handleCopy = useCallback(() => {
-        if (!activeContent) return;
-        navigator.clipboard
-            .writeText(activeContent)
-            .then(() => {
-                setCopied(true);
-                if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-                copiedTimerRef.current = setTimeout(() => setCopied(false), 1500);
-            })
-            .catch(() => showWarning('Copy to clipboard failed'));
-    }, [activeContent, showWarning]);
-
     const containerClass = `cwl-preview-content${mode === 'tab' ? ' cwl-preview-content--tab' : ''}`;
 
     return (
@@ -147,14 +124,6 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel',
             )}
             {activeContent && (
                 <>
-                    <button
-                        className="cwl-content-copy-btn"
-                        onClick={handleCopy}
-                        disabled={!activeContent}
-                        title="Copy to clipboard"
-                    >
-                        {copied ? 'Copied!' : 'Copy'}
-                    </button>
                     <div className="cwl-code-block">
                         <pre className="cwl-line-gutter" aria-hidden="true">
                             {lineNumbers}

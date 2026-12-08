@@ -8,71 +8,78 @@
 }
 
 .cwl-preview-header {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: clamp(6px, 0.8vw, 10px) clamp(8px, 1vw, 14px);
+    justify-content: center;
+    padding: 0 6px;
+    height: 32px;
+    min-height: 32px;
     background-color: var(--bg-elevated);
-    border-bottom: 1px solid var(--border-panel);
-    flex-wrap: wrap;
-    gap: 4px;
+    border-bottom: 1px solid var(--border-default);
+    flex-shrink: 0;
 }
 
 .cwl-tab-bar {
     display: flex;
-    gap: 2px;
-    flex-shrink: 0;
+    gap: 0;
+    flex: 1;
+    justify-content: center;
+    min-width: 0;
 }
 
 .cwl-tab {
     font-family: var(--font-mono);
-    font-size: clamp(0.55rem, 0.8vw, 0.7rem);
-    font-weight: 500;
-    padding: clamp(2px, 0.4vw, 4px) clamp(6px, 0.8vw, 10px);
+    font-size: var(--size-xs);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-wide);
+    padding: 6px 12px;
     background-color: transparent;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-sm);
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
     color: var(--text-muted);
     cursor: pointer;
-    transition: all var(--transition-normal);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    transition:
+        color var(--transition-normal),
+        border-color var(--transition-normal);
 }
 
 .cwl-tab:hover {
-    color: var(--text-secondary);
-    background-color: var(--border-subtle);
+    color: var(--text-primary);
+    background-color: transparent;
     transform: none;
     box-shadow: none;
 }
 
 .cwl-tab.active {
-    color: var(--text-primary);
-    background-color: var(--color-accent-muted);
-    border-color: var(--color-accent-border);
-}
-
-.cwl-preview-actions {
-    display: flex;
-    gap: clamp(3px, 0.5vw, 6px);
-    align-items: center;
-    flex-shrink: 1;
-    min-width: 0;
-}
-
-.cwl-action-btn {
-    font-family: var(--font-mono);
-    font-size: clamp(0.5rem, 0.7vw, 0.65rem);
-    font-weight: 500;
-    padding: clamp(2px, 0.4vw, 4px) clamp(4px, 0.6vw, 8px);
+    color: var(--text-on-accent);
+    border-bottom-color: var(--color-accent);
     background-color: transparent;
+}
+
+.cwl-expand-btn {
+    position: absolute;
+    top: 8px;
+    right: 20px;
+    font-family: var(--font-mono);
+    font-size: clamp(0.55rem, 0.7vw, 0.7rem);
+    font-weight: 500;
+    padding: 3px 8px;
+    background-color: var(--bg-elevated);
     border: 1px solid var(--border-medium);
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     cursor: pointer;
     transition: all var(--transition-normal);
-    white-space: nowrap;
+    z-index: 2;
 }
 
-.cwl-action-btn:hover {
+.cwl-expand-btn:hover {
     background-color: var(--border-subtle);
     border-color: var(--border-strong);
     color: var(--text-primary);
@@ -80,12 +87,31 @@
     box-shadow: none;
 }
 
-.cwl-action-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
+.cwl-collapse-btn {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    line-height: 1;
+    padding: 2px 6px;
+    cursor: pointer;
+    border-radius: 0;
+    transition: filter var(--transition-normal);
+}
+
+.cwl-collapse-btn:hover {
+    filter: brightness(1.25);
+    background-color: transparent;
+    transform: translateY(-50%);
+    box-shadow: none;
 }
 
 .cwl-preview-body {
+    position: relative;
     flex: 1;
     overflow: hidden;
     padding: 0;
@@ -231,31 +257,3 @@
     font-size: 0.95rem;
 }
 
-/* Copy button overlay (top-right of the code area). */
-.cwl-content-copy-btn {
-    position: absolute;
-    top: 8px;
-    right: 12px;
-    font-family: var(--font-mono);
-    font-size: clamp(0.55rem, 0.7vw, 0.7rem);
-    font-weight: 500;
-    padding: 3px 8px;
-    background-color: var(--bg-elevated);
-    border: 1px solid var(--border-medium);
-    border-radius: var(--radius-sm);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all var(--transition-normal);
-    z-index: 2;
-}
-
-.cwl-content-copy-btn:hover {
-    background-color: var(--border-subtle);
-    border-color: var(--border-strong);
-    color: var(--text-primary);
-}
-
-.cwl-content-copy-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-}

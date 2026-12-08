@@ -867,6 +867,7 @@ function IDELayout({
                                         collapsible={true}
                                         panelRef={cwlRef}
                                         collapsedSize="40px"
+                                        defaultSize="25vh"
                                         minSize={CWL_PREVIEW_MIN_SIZE}
                                         maxSize="50%"
                                         onResize={handleCwlResize}

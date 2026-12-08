@@ -25,6 +25,7 @@ import {
     computeBoundaryNodes,
 } from './utils/workflowDiff.js';
 import { computeProblems, computeWorkflowIO } from './utils/workflowValidation.js';
+import { importROCrate } from './utils/importROCrate.js';
 
 import './styles/tokens.css';
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -291,6 +292,27 @@ function App() {
         const newId = addNewWorkspace();
         setActiveTabKey(`ws-${newId}`);
     }, [addNewWorkspace, setActiveTabKey]);
+
+    const uploadRef = useRef(null);
+    const handleUploadWorkflow = useCallback(() => {
+        uploadRef.current?.click();
+    }, []);
+    const handleUploadFileSelected = useCallback(
+        async (e) => {
+            const file = e.target.files?.[0];
+            if (uploadRef.current) uploadRef.current.value = '';
+            if (!file) return;
+            try {
+                const { name, nodes, edges } = await importROCrate(file);
+                const newId = addNewWorkspaceWithData({ nodes, edges, name });
+                setActiveTabKey(`ws-${newId}`);
+                showSuccess(`Imported workflow "${name}"`);
+            } catch (err) {
+                showError(err.message || 'Failed to import RO-Crate');
+            }
+        },
+        [addNewWorkspaceWithData, setActiveTabKey, showSuccess, showError],
+    );
 
     // Switch to a workspace: update both the workspace index and the active
     // tab key together so the canvas and tab strip stay in sync. Also surfaces
@@ -862,13 +884,18 @@ function App() {
                     )
                 }
                 cwlPreviewContent={
-                    <CWLPreviewPanel getWorkflowData={getWorkflowData} workspaceId={workspaces[currentWorkspace]?.id} />
+                    <CWLPreviewPanel
+                        getWorkflowData={getWorkflowData}
+                        workspaceId={workspaces[currentWorkspace]?.id}
+                        workflowName={workspaces[currentWorkspace]?.name}
+                    />
                 }
                 workflowManagerContent={
                     <WorkflowManagerPage
                         onEditWorkflow={handleEditWorkflow}
                         onDeleteWorkflow={handleDeleteWorkflow}
                         onNewWorkflow={handleNewWorkspace}
+                        onUploadWorkflow={handleUploadWorkflow}
                         onDuplicateWorkflow={duplicateWorkflow}
                         onAccessArtifact={handleOpenWorkflowWithAction}
                         onUpdateNotes={updateWorkflowNotes}
@@ -877,6 +904,13 @@ function App() {
                         cwlReady={cwlReady}
                     />
                 }
+            />
+            <input
+                type="file"
+                accept=".zip"
+                ref={uploadRef}
+                onChange={handleUploadFileSelected}
+                style={{ display: 'none' }}
             />
             <CommandPalette
                 isOpen={showCommandPalette}

@@ -8,7 +8,7 @@ import '../styles/cwlPreviewPanel.css';
  * Has an internal .cwl/.yml switcher and Expand/Collapse buttons.
  * Expand opens both files as full editor tabs.
  */
-function CWLPreviewPanel({ getWorkflowData, workspaceId, onCollapse }) {
+function CWLPreviewPanel({ getWorkflowData, workspaceId, workflowName, onCollapse }) {
     const [activeTab, setActiveTab] = useState('workflow');
     const { openAuxTab, setActiveTabKey } = useAuxTabsContext();
 
@@ -19,6 +19,8 @@ function CWLPreviewPanel({ getWorkflowData, workspaceId, onCollapse }) {
         setActiveTabKey(`aux-${cwlId}`);
     }, [workspaceId, openAuxTab, setActiveTabKey]);
 
+    const baseName = workflowName || 'workflow';
+
     return (
         <div className="cwl-preview-panel">
             <div className="cwl-preview-header">
@@ -27,33 +29,33 @@ function CWLPreviewPanel({ getWorkflowData, workspaceId, onCollapse }) {
                         className={`cwl-tab${activeTab === 'workflow' ? ' active' : ''}`}
                         onClick={() => setActiveTab('workflow')}
                     >
-                        .cwl
+                        {baseName}.cwl
                     </button>
                     <button
                         className={`cwl-tab${activeTab === 'job' ? ' active' : ''}`}
                         onClick={() => setActiveTab('job')}
                     >
-                        .yml
+                        {baseName}_job.yml
                     </button>
                 </div>
-                <div className="cwl-preview-actions">
+                {onCollapse && (
                     <button
-                        className="cwl-action-btn"
-                        onClick={handleExpand}
-                        disabled={!workspaceId}
-                        title="Open .cwl and .yml as tabs"
+                        className="cwl-collapse-btn"
+                        onClick={onCollapse}
+                        title="Collapse panel"
+                        aria-label="Collapse panel"
                     >
-                        Expand
+                        &raquo;
                     </button>
-                    {onCollapse && (
-                        <button className="cwl-action-btn" onClick={onCollapse} title="Collapse panel">
-                            &raquo;
-                        </button>
-                    )}
-                </div>
+                )}
             </div>
 
             <div className="cwl-preview-body">
+                {workspaceId && (
+                    <button className="cwl-expand-btn" onClick={handleExpand} title="Open .cwl and .yml as tabs">
+                        Expand
+                    </button>
+                )}
                 <CWLPreviewContent getWorkflowData={getWorkflowData} pane={activeTab} mode="panel" />
             </div>
         </div>
