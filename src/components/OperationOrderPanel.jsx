@@ -66,6 +66,7 @@ const OperationOrderPanel = ({ allParams, paramValues, wiredInputs, operationOrd
                                 className="operation-order-arrow"
                                 onClick={() => moveUp(idx)}
                                 disabled={idx === 0}
+                                aria-label={'Move ' + param.name + ' up'}
                                 title="Move up"
                             >
                                 {'\u25B2'}
@@ -74,6 +75,7 @@ const OperationOrderPanel = ({ allParams, paramValues, wiredInputs, operationOrd
                                 className="operation-order-arrow"
                                 onClick={() => moveDown(idx)}
                                 disabled={idx === activeOps.length - 1}
+                                aria-label={'Move ' + param.name + ' down'}
                                 title="Move down"
                             >
                                 {'\u25BC'}

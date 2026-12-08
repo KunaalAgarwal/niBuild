@@ -40,7 +40,7 @@ export const highlightYaml = (yaml) => {
  * @param {'workflow'|'job'} pane - Which pane to render
  * @param {'panel'|'tab'} mode - Layout mode (affects CSS class)
  */
-function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel' }) {
+function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel', focusTarget }) {
     const { showWarning } = useToast();
     const [cwlOutput, setCwlOutput] = useState('');
     const [jobOutput, setJobOutput] = useState('');
@@ -48,6 +48,8 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel' 
     const [showPlaceholder, setShowPlaceholder] = useState(true);
     const [copied, setCopied] = useState(false);
     const debounceRef = useRef(null);
+    const scroller = useRef(null);
+    const [focusKey, setFocusKey] = useState(null);
     const copiedTimerRef = useRef(null);
 
     useEffect(() => {
@@ -70,7 +72,12 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel' 
                     return;
                 }
                 setShowPlaceholder(false);
-                const { wf, jobDefaults, cwlDefaultKeys } = buildCWLWorkflowObject(graph);
+                const { wf, jobDefaults, cwlDefaultKeys, stepIds } = buildCWLWorkflowObject(graph);
+                const step = stepIds[focusTarget?.nodeId];
+                const setting = focusTarget?.setting;
+                const binding = wf.steps[step]?.in?.[setting];
+                const jobKey = typeof binding === 'string' ? binding : binding?.source;
+                setFocusKey(pane === 'workflow' ? step : typeof jobKey === 'string' ? jobKey : null);
                 setCwlOutput(SHEBANG + YAML.dump(wf, { noRefs: true }));
                 setJobOutput(buildJobTemplate(wf, jobDefaults, cwlDefaultKeys));
                 setError(null);
@@ -83,7 +90,7 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel' 
         return () => {
             if (debounceRef.current) clearTimeout(debounceRef.current);
         };
-    }, [getWorkflowData]);
+    }, [getWorkflowData, focusTarget, pane]);
 
     useEffect(
         () => () => {
@@ -93,6 +100,16 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel' 
     );
 
     const activeContent = pane === 'workflow' ? cwlOutput : jobOutput;
+    useEffect(() => {
+        if (!focusKey || !scroller.current || !activeContent) return;
+        const lines = activeContent.split('\n'),
+            start = pane === 'workflow' ? lines.indexOf('steps:') : 0;
+        const at = lines.findIndex(
+            (line, i) => i >= start && line.startsWith((pane === 'workflow' ? '  ' : '') + focusKey + ':'),
+        );
+        const pre = scroller.current.querySelector('.cwl-code');
+        if (at >= 0 && pre) scroller.current.scrollTop = at * parseFloat(getComputedStyle(pre).lineHeight);
+    }, [focusKey, activeContent, pane]);
     const highlightedHtml = useMemo(() => (activeContent ? highlightYaml(activeContent) : ''), [activeContent]);
     // Line numbers for the gutter (shown in both panel and tab modes). One number per
     // '\n'-separated line; rendered as a single string inside a <pre> so each newline
@@ -118,7 +135,7 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel' 
     const containerClass = `cwl-preview-content${mode === 'tab' ? ' cwl-preview-content--tab' : ''}`;
 
     return (
-        <div className={containerClass}>
+        <div ref={scroller} className={containerClass}>
             {error && (
                 <div className="cwl-error-banner">
                     <span className="cwl-error-icon">!</span>

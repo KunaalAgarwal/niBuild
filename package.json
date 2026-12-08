@@ -30,7 +30,8 @@
     "react-dom": "^18.3.1",
     "react-draggable": "^4.4.6",
     "react-resizable-panels": "^4.11.1",
-    "reactflow": "^11.11.4"
+    "reactflow": "^11.11.4",
+    "acorn": "8.16.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

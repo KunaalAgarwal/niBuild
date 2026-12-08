@@ -291,10 +291,14 @@ try {
     );
     await p.getByRole('button', { name: 'Close tool information' }).click();
     await body('a').dblclick();
-    const tag = p.locator('.tag-dropdown-input');
+    await p
+        .locator('.pe-editor')
+        .getByRole('button', { name: /Runtime/ })
+        .click();
+    const tag = p.getByRole('textbox', { name: 'Docker image tag' });
     const version = 'test-release-2026-with-a-long-tag';
     await tag.fill(version);
-    await tag.press('Tab'); // The Params editor on this branch saves edits immediately.
+    await p.getByRole('button', { name: 'Save to workflow', exact: true }).click();
     await body('a').hover();
     const v = body('a').locator('.radial-version');
     assert.equal(await v.textContent(), ':' + version);

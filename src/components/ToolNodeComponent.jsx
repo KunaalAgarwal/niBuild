@@ -11,10 +11,7 @@ import RadialNode from './radial/RadialNode.jsx';
  * Renders regular tool nodes. The parameter editor (docker version, scatter,
  * conditional, expressions, etc.) renders in the left sidebar's "Params" tab
  * — see SidebarParamContent / ToolParamPanel. Click "Params" or double-click
- * the node to select it and switch the sidebar to Params. Edits made there are
- * written to this node as they happen, through the handler workflowCanvas.jsx
- * registers (registerSaveHandler('tool-param-modal', id, ...)) — the same
- * plumbing the aux tab path uses.
+ * the node to edit its shared workspace draft.
  */
 const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
     const { workspaceId } = useWorkflowMeta();

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 665" width="1220" height="665" role="img" aria-labelledby="title desc">
+<title id="title">Editing BET in the sidebar and the expanded tab</title>
+<desc id="desc">The compact editor starts with BET's required T1 image and output filename. The expanded editor displays two unsaved settings, mask set to true and a fractional intensity threshold of 0.45. Both editors have a fixed save footer.</desc>
+<rect x="0" y="0" width="1220" height="665" rx="0" fill="#151617" stroke="none" stroke-width="1"/>
+<text x="24" y="29" fill="#94c9f3" font-family="Menlo, monospace" font-size="12" font-weight="500" text-anchor="start" letter-spacing="0">01</text>
+<path d="M48 25L67 25" fill="none" stroke="#585c61" stroke-width="1" stroke-linecap="round"/>
+<text x="79" y="30" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="500" text-anchor="start" letter-spacing="0">Sidebar</text>
+<text x="364" y="29" fill="#94c9f3" font-family="Menlo, monospace" font-size="12" font-weight="500" text-anchor="start" letter-spacing="0">02</text>
+<path d="M388 25L407 25" fill="none" stroke="#585c61" stroke-width="1" stroke-linecap="round"/>
+<text x="419" y="30" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="500" text-anchor="start" letter-spacing="0">Expanded tab</text>
+<rect x="23" y="50" width="319" height="591" rx="7" fill="#202122" stroke="#414447" stroke-width="1"/>
+<rect x="363" y="50" width="833" height="591" rx="7" fill="#202122" stroke="#414447" stroke-width="1"/>
+<text x="40" y="77" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">Anatomical preprocessing</text>
+<circle cx="46" cy="103" r="5" fill="#e0e3e7" stroke="none" stroke-width="1"/>
+<text x="59" y="111" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="25" font-weight="650" text-anchor="start" letter-spacing="0">BET</text>
+<text x="40" y="133" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">Brain Extraction Tool · FSL</text>
+<rect x="252" y="82" width="73" height="29" rx="5" fill="#2c2e30" stroke="#414447" stroke-width="1"/>
+<text x="288.5" y="101.0" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="middle" letter-spacing="0">Expand</text>
+<path d="M24 147L341 147" fill="none" stroke="#37393b" stroke-width="1" stroke-linecap="round"/>
+<rect x="40" y="160" width="285" height="32" rx="5" fill="#262829" stroke="#414447" stroke-width="1"/>
+<circle cx="55" cy="174" r="4.4" fill="none" stroke="#a3a6aa" stroke-width="1.5"/>
+<path d="M58 177L61 180" fill="none" stroke="#a3a6aa" stroke-width="1.5" stroke-linecap="round"/>
+<text x="71" y="181" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">Find a setting</text>
+<rect x="40" y="202" width="36" height="24" rx="4" fill="#344556" stroke="none" stroke-width="1"/>
+<text x="58" y="219" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle" letter-spacing="0">All</text>
+<text x="87" y="219" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">Changed</text>
+<path d="M40 240L325 240" fill="none" stroke="#37393b" stroke-width="1" stroke-linecap="round"/>
+<path d="M41 259l4 4 4 -4" fill="none" stroke="#ced0d3" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58" y="266" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" text-anchor="start" letter-spacing="0">Required</text>
+<text x="325" y="266" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="500" text-anchor="end" letter-spacing="0">2</text>
+<text x="40" y="300" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="550" text-anchor="start" letter-spacing="0">Input T1-weighted image</text>
+<circle cx="308" cy="296" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="312" cy="296" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="316" cy="296" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<text x="40" y="320" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">input</text>
+<rect x="40" y="330" width="285" height="32" rx="5" fill="#252829" stroke="#414447" stroke-width="1"/>
+<circle cx="55" cy="346" r="3.5" fill="none" stroke="#94c9f3" stroke-width="1.3"/>
+<path d="M59 346L65 346" fill="none" stroke="#94c9f3" stroke-width="1.3" stroke-linecap="round"/>
+<text x="74" y="351" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start" letter-spacing="0">Workflow input</text>
+<text x="173" y="351" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">·  supplied at run time</text>
+<path d="M40 378L325 378" fill="none" stroke="#343637" stroke-width="1" stroke-linecap="round"/>
+<text x="40" y="402" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="550" text-anchor="start" letter-spacing="0">Output filename</text>
+<circle cx="308" cy="398" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="312" cy="398" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="316" cy="398" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<text x="40" y="421" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">output</text>
+<rect x="40" y="430" width="285" height="32" rx="5" fill="#2c2e30" stroke="#414447" stroke-width="1"/>
+<text x="52" y="451" fill="#f0f0f0" font-family="Menlo, monospace" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">brain</text>
+<path d="M40 474L325 474" fill="none" stroke="#37393b" stroke-width="1" stroke-linecap="round"/>
+<path d="M43 488l4 4 -4 4" fill="none" stroke="#ced0d3" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58" y="497" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="550" text-anchor="start" letter-spacing="0">Optional</text>
+<text x="325" y="497" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="end" letter-spacing="0">11</text>
+<path d="M40 512L325 512" fill="none" stroke="#37393b" stroke-width="1" stroke-linecap="round"/>
+<path d="M43 526l4 4 -4 4" fill="none" stroke="#ced0d3" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58" y="535" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="550" text-anchor="start" letter-spacing="0">Execution</text>
+<text x="325" y="535" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="end" letter-spacing="0">Always run</text>
+<path d="M40 550L325 550" fill="none" stroke="#37393b" stroke-width="1" stroke-linecap="round"/>
+<path d="M43 564l4 4 -4 4" fill="none" stroke="#ced0d3" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58" y="573" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="550" text-anchor="start" letter-spacing="0">Runtime</text>
+<text x="325" y="573" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="end" letter-spacing="0">brainlife/fsl:latest</text>
+<path d="M24 591L341 591" fill="none" stroke="#414447" stroke-width="1" stroke-linecap="round"/>
+<path d="M40 616l3.5 3.5 6.5 -8" fill="none" stroke="#a9d4aa" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="57" y="621" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">Up to date</text>
+<rect x="193" y="601" width="132" height="31" rx="5" fill="#282a2c" stroke="#393b3d" stroke-width="1"/>
+<text x="259.0" y="621.0" fill="#95999c" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="middle" letter-spacing="0">Save to workflow</text>
+<text x="385" y="77" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">Anatomical preprocessing</text>
+<circle cx="391" cy="103" r="5" fill="#e0e3e7" stroke="none" stroke-width="1"/>
+<text x="404" y="111" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="25" font-weight="650" text-anchor="start" letter-spacing="0">BET</text>
+<text x="385" y="133" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">Brain Extraction Tool · FSL</text>
+<rect x="1028" y="82" width="145" height="30" rx="5" fill="#2c2e30" stroke="#414447" stroke-width="1"/>
+<text x="1100.5" y="101.5" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="middle" letter-spacing="0">Return to sidebar</text>
+<path d="M364 147L1195 147" fill="none" stroke="#37393b" stroke-width="1" stroke-linecap="round"/>
+<rect x="364" y="148" width="172" height="442" rx="0" fill="#1b1c1d" stroke="none" stroke-width="1"/>
+<path d="M536 148L536 590" fill="none" stroke="#363839" stroke-width="1" stroke-linecap="round"/>
+<text x="383" y="181" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" letter-spacing="0">Sections</text>
+<text x="386" y="216" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">Required</text>
+<text x="513" y="216" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="end" letter-spacing="0">0</text>
+<rect x="372" y="234" width="156" height="32" rx="4" fill="#283947" stroke="none" stroke-width="1"/>
+<rect x="372" y="238" width="2.5" height="24" rx="1" fill="#83bde8" stroke="none" stroke-width="1"/>
+<text x="386" y="255" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="550" text-anchor="start" letter-spacing="0">Optional</text>
+<text x="513" y="255" fill="#94c9f3" font-family="Menlo, monospace" font-size="12" font-weight="500" text-anchor="end" letter-spacing="0">2</text>
+<text x="386" y="290" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">Execution</text>
+<text x="513" y="290" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="end" letter-spacing="0">0</text>
+<text x="386" y="325" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">Runtime</text>
+<text x="513" y="325" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="end" letter-spacing="0">0</text>
+<rect x="557" y="165" width="374" height="32" rx="5" fill="#262829" stroke="#414447" stroke-width="1"/>
+<circle cx="572" cy="179" r="4.4" fill="none" stroke="#a3a6aa" stroke-width="1.5"/>
+<path d="M575 182L578 185" fill="none" stroke="#a3a6aa" stroke-width="1.5" stroke-linecap="round"/>
+<text x="588" y="186" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">Find a setting</text>
+<rect x="947" y="165" width="226" height="32" rx="6" fill="#1c1e20" stroke="#414447" stroke-width="1"/>
+<text x="983" y="186" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="middle" letter-spacing="0">All</text>
+<rect x="1020" y="168" width="150" height="26" rx="4" fill="#324859" stroke="none" stroke-width="1"/>
+<text x="1095" y="186" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" text-anchor="middle" letter-spacing="0">Changed (2)</text>
+<text x="557" y="238" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start" letter-spacing="0">Optional</text>
+<text x="638" y="238" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">2 changed settings</text>
+<path d="M557 254L1173 254" fill="none" stroke="#424547" stroke-width="1" stroke-linecap="round"/>
+<text x="557" y="285" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" font-weight="550" text-anchor="start" letter-spacing="0">Generate binary brain mask image</text>
+<circle cx="1161" cy="281" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="1165" cy="281" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="1169" cy="281" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<text x="557" y="307" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">mask</text>
+<rect x="557" y="326" width="38" height="22" rx="11" fill="#0078c9" stroke="none" stroke-width="1"/>
+<circle cx="584" cy="337" r="7.7" fill="#f2f7fc" stroke="none" stroke-width="1"/>
+<text x="606" y="342" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="0">On</text>
+<text x="630" y="342" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">·</text>
+<text x="641" y="342" fill="#ced0d3" font-family="Menlo, monospace" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">true</text>
+<path d="M557 371L1173 371" fill="none" stroke="#3b3d3f" stroke-width="1" stroke-linecap="round"/>
+<text x="557" y="402" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" font-weight="550" text-anchor="start" letter-spacing="0">Fractional intensity threshold</text>
+<circle cx="1161" cy="398" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="1165" cy="398" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<circle cx="1169" cy="398" r="1.15" fill="#a3a6aa" stroke="none" stroke-width="1"/>
+<text x="557" y="424" fill="#a3a6aa" font-family="Menlo, monospace" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">frac</text>
+<rect x="557" y="439" width="94" height="34" rx="5" fill="#2c2e30" stroke="#699fd1" stroke-width="1.6"/>
+<text x="569" y="461" fill="#f0f0f0" font-family="Menlo, monospace" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">0.45</text>
+<path d="M673 456L1162 456" fill="none" stroke="#565a5e" stroke-width="3" stroke-linecap="round"/>
+<path d="M673 456L893.05 456" fill="none" stroke="#7ba9ca" stroke-width="3" stroke-linecap="round"/>
+<circle cx="893.05" cy="456" r="6" fill="#c2def2" stroke="#8ebcde" stroke-width="1"/>
+<text x="557" y="498" fill="#ced0d3" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" letter-spacing="0">Range 0–1</text>
+<path d="M364 591L1195 591" fill="none" stroke="#414447" stroke-width="1" stroke-linecap="round"/>
+<circle cx="387" cy="614" r="3.5" fill="#e7b779" stroke="none" stroke-width="1"/>
+<text x="401" y="616" fill="#f0f0f0" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="550" text-anchor="start" letter-spacing="0">2 unsaved changes</text>
+<text x="401" y="632" fill="#a3a6aa" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" letter-spacing="0">Preview shows saved values</text>
+<rect x="1010" y="602" width="163" height="31" rx="5" fill="#0078c9" stroke="#2189ce" stroke-width="1"/>
+<text x="1091.5" y="622.0" fill="#ffffff" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="middle" letter-spacing="0">Save to workflow</text>
+</svg>

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/tagDropdown.css';
 
@@ -151,6 +151,7 @@ const TagDropdown = ({ value, onChange, onBlur, tags = [], placeholder = 'latest
         >
             {prefix && <span className="tag-dropdown-prefix">{prefix}</span>}
             <input
+                aria-label="Docker image tag"
                 ref={inputRef}
                 type="text"
                 value={inputValue}

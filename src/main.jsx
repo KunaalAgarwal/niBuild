@@ -1,3 +1,4 @@
+import { ParameterProvider } from './context/ParameterEditorContext.jsx';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import IDELayout from './components/IDELayout';
@@ -77,6 +78,7 @@ function App() {
         addNewWorkspaceWithData,
         clearCurrentWorkspace,
         updateCurrentWorkspaceItems,
+        commitParameters,
         removeCurrentWorkspace,
         removeWorkspace,
         renameWorkspace,
@@ -105,10 +107,15 @@ function App() {
     const cwlRef = useRef(null);
     const utilityRef = useRef(null);
 
-    // This state will eventually hold a function returned by WorkflowCanvas
-    const [getWorkflowData, setGetWorkflowData] = useState(null);
+    // Preview and export both read the committed workspace, including while its canvas is hidden.
+    const graphWorkspace = workspaces[currentWorkspace];
     const [addNode, setAddNode] = useState(null);
     const [cwlReady, setCwlReady] = useState(false);
+    const getWorkflowData = useMemo(
+        () =>
+            cwlReady && graphWorkspace ? () => ({ nodes: graphWorkspace.nodes, edges: graphWorkspace.edges }) : null,
+        [cwlReady, graphWorkspace],
+    );
     const [showCommandPalette, setShowCommandPalette] = useState(false);
     const [searchAnchorEl, setSearchAnchorEl] = useState(null);
     // Query is held here so the TopBar search input (now the visible textbox
@@ -786,7 +793,7 @@ function App() {
     );
 
     return (
-        <>
+        <ParameterProvider commit={commitParameters} ready={cwlReady} workspaces={workspaces}>
             <IDELayout
                 onNewWorkspace={handleNewWorkspace}
                 onGenerateWorkflow={() => generateWorkflow(getWorkflowData, currentName)}
@@ -830,7 +837,6 @@ function App() {
                         <AuxTabRenderer
                             tab={activeAuxTab}
                             workspace={workspaces.find((w) => w.id === activeAuxTab.workspaceId)}
-                            getWorkflowData={getWorkflowData}
                         />
                     ) : null
                 }
@@ -842,7 +848,6 @@ function App() {
                         <WorkflowCanvas
                             workflowItems={workspaces[currentWorkspace]}
                             updateCurrentWorkspaceItems={updateCurrentWorkspaceItems}
-                            onSetWorkflowData={setGetWorkflowData}
                             onSetAddNode={setAddNode}
                             currentWorkspaceIndex={currentWorkspace}
                             workspaceId={workspaces[currentWorkspace]?.id}
@@ -882,7 +887,7 @@ function App() {
                 anchorEl={searchAnchorEl}
                 query={paletteQuery}
             />
-        </>
+        </ParameterProvider>
     );
 }
 

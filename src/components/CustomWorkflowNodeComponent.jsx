@@ -22,9 +22,7 @@ const CustomWorkflowNodeComponent = ({ id, data, isScatterInherited, isGatherNod
     const hasBIDSData = hasBIDSNode && internalBIDSNode.bidsStructure != null;
 
     // Select this custom-workflow node in the sidebar and switch the strip to
-    // Params. Saves are still routed back through the registered handler in
-    // workflowCanvas.jsx (registerSaveHandler('param-modal', id, ...)) — same
-    // plumbing the aux tab path uses.
+    // Params. The editor owns one draft for all internal steps.
     const handleOpenCustomTab = () => {
         if (workspaceId) setSelectedNode(workspaceId, id);
         setActiveTab('params');

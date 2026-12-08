@@ -75,6 +75,9 @@ function mergeToolData(toolName, parsed, annotation) {
 
         const enriched = {
             type,
+            schema: inputDef.schema,
+            workflowSchema: inputDef.workflowSchema,
+            secondaryFiles: inputDef.secondaryFiles,
             label: inputDef.label,
             description: inputDef.description,
             flag: inputDef.flag || null,
@@ -131,6 +134,8 @@ function mergeToolData(toolName, parsed, annotation) {
     }
 
     return {
+        schemaLoaded: true,
+        namedSchemas: parsed.namedSchemas,
         id: toolName,
         cwlPath: annotation.cwlPath,
         dockerImage: parsed.dockerImage || null,
@@ -191,7 +196,8 @@ function mapBaseType(inputDef) {
  * Outputs use 'File?', 'File[]', etc.
  */
 function mapOutputType(outputDef) {
-    let type = outputDef.baseType;
+    // Captured command output is a File at the workflow boundary.
+    let type = ['stdout', 'stderr'].includes(outputDef.baseType) ? 'File' : outputDef.baseType;
     if (outputDef.isArray) type = `${outputDef.arrayItemType || type}[]`;
     if (outputDef.nullable) type = `${type}?`;
     return type;

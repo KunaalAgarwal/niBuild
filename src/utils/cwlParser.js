@@ -1,4 +1,5 @@
 import YAML from 'js-yaml';
+import { resolveInputSchema } from './parameterSchema.js';
 
 /**
  * CWL Parser: Fetches, parses, and caches CWL tool definitions.
@@ -108,6 +109,15 @@ function parseCWLDocument(doc, cwlPath) {
     const inputs = {};
     const outputs = {};
 
+    const requirements = doc.requirements || {};
+    const schemas =
+        (Array.isArray(requirements)
+            ? requirements.find((r) => r.class === 'SchemaDefRequirement')
+            : requirements.SchemaDefRequirement
+        )?.types || [];
+    const definitions = Object.fromEntries(schemas.map((s) => [s.name, s]));
+
+    const references = Object.fromEntries(schemas.map((s) => [s.name, `../${cwlPath}#${s.name}`]));
     // ── Parse inputs ──
     if (doc.inputs) {
         const inputEntries = Array.isArray(doc.inputs)
@@ -115,7 +125,12 @@ function parseCWLDocument(doc, cwlPath) {
             : Object.entries(doc.inputs);
 
         for (const [name, def] of inputEntries) {
-            inputs[name] = parseInput(name, def);
+            inputs[name] = {
+                ...parseInput(name, def),
+                schema: resolveInputSchema(def.type, definitions),
+                workflowSchema: schemas.length ? resolveInputSchema(def.type, references) : undefined,
+                secondaryFiles: def.secondaryFiles,
+            };
         }
     }
 
@@ -138,6 +153,7 @@ function parseCWLDocument(doc, cwlPath) {
         outputs,
         dockerImage,
         baseCommand: doc.baseCommand || null,
+        namedSchemas: schemas.map((s) => ({ ...resolveInputSchema(s, references), name: references[s.name] })),
     };
 }
 

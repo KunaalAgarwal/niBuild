@@ -1,6 +1,7 @@
 import YAML from 'js-yaml';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPropagation.js';
+import { takesArray } from '../utils/parameterSchema.js';
 import { topoSort } from '../utils/topoSort.js';
 import { deserializeNode } from '../utils/workflowDiff.js';
 import { getPipelineDefinition, filterPipelineByOptions } from '../data/pipelineDefinitions.js';
@@ -221,12 +222,6 @@ function toCWLType(typeStr, makeNullable = false, enumSymbols = null) {
     return makeNullable ? ['null', typeStr] : typeStr;
 }
 
-/** Wrap a type string in a CWL array type. */
-function toArrayType(typeStr) {
-    const base = (typeStr || 'File').replace(/\?$/, '').replace(/\[\]$/, '');
-    return { type: 'array', items: base };
-}
-
 /**
  * Check if a wired source will produce a double-nested array due to scatter.
  * When a scattered step's output is already an array type (e.g. File[]),
@@ -279,7 +274,14 @@ function isSerializable(val) {
 
 /** Safely extract user parameters object from node data. */
 function getUserParams(nodeData) {
-    const p = nodeData.parameters;
+    let p = nodeData.parameters;
+    if (typeof p === 'string') {
+        try {
+            p = JSON.parse(p);
+        } catch {
+            return null;
+        }
+    }
     if (p && typeof p === 'object' && !Array.isArray(p)) return p;
     return null;
 }
@@ -290,14 +292,6 @@ function getValidUserParam(nodeData, inputName) {
     const val = params?.[inputName];
     if (val !== undefined && val !== null && val !== '' && isSerializable(val)) return val;
     return undefined;
-}
-
-/** Return a sensible default value for a CWL type. Prefers CWL-defined defaults.
- *  Only called for optional (nullable) params. Returns null when no CWL default
- *  exists — null means "not provided" and prevents CWL from emitting the flag. */
-function defaultForType(type, inputDef) {
-    if (inputDef?.hasDefault) return inputDef.defaultValue;
-    return null;
 }
 
 /** Generate a workflow-level input name, skipping the step prefix for single-node workflows. */
@@ -385,178 +379,58 @@ function getEffectiveScatterInputs(ctx, nodeId, effectiveTool, incomingEdges) {
  * Mutates: step.in, ctx.wf.inputs, ctx.jobDefaults, ctx.needs* flags.
  */
 function buildStepInputBindings(ctx, step, node, effectiveTool, stepId, isSingleNode) {
-    const nodeId = node.id;
-    const expressions = node.data.expressions || {};
-
-    /* --- required inputs --- */
-    Object.entries(effectiveTool.requiredInputs).forEach(([inputName, inputDef]) => {
-        const { type } = inputDef;
-        const expr = expressions[inputName];
-        const wiredSources = ctx.wiredInputsMap.get(nodeId)?.get(inputName) || [];
-
+    const defs = { ...effectiveTool.requiredInputs, ...effectiveTool.optionalInputs };
+    for (const [name, def] of Object.entries(defs)) {
+        const optional = Object.hasOwn(effectiveTool.optionalInputs || {}, name);
+        const wires = ctx.wiredInputsMap.get(node.id)?.get(name) || [];
+        const expr = node.data.expressions?.[name];
+        const scattered = ctx.effectiveScatterMap.get(node.id)?.has(name);
+        let binding;
+        if (wires.length) {
+            if (wires.length === 1) {
+                binding = resolveWithFlatten(ctx, wires[0]);
+            } else {
+                binding = {
+                    source: wires.map((w) => ctx.resolveWiredSource(w)),
+                    linkMerge: node.data.linkMergeOverrides?.[name] || 'merge_flattened',
+                };
+                ctx.needsMultipleInputFeature = true;
+                if (wires.some((w) => sourceNeedsFlatten(ctx, w))) binding.valueFrom = '$(self.flat())';
+            }
+        } else {
+            const key = makeWfInputName(stepId, name, isSingleNode);
+            const schema = def.workflowSchema ?? def.schema ?? toCWLType(def.type, optional, def.enumSymbols);
+            // Scatter takes a collection even when each tool invocation accepts a nullable value.
+            const input = { type: scattered ? { type: 'array', items: schema } : schema };
+            if (def.secondaryFiles) input.secondaryFiles = def.secondaryFiles;
+            let value = getValidUserParam(node.data, name);
+            if (typeof value === 'string' && def.recordVariants) {
+                const variant = def.recordVariants.find((v) => v.name === value);
+                // Legacy variants carried only their name. Only a boolean flag has
+                // a complete literal value without further user-supplied data.
+                value = variant?.fields?.[value]?.type === 'boolean' ? { [value]: true } : undefined;
+            }
+            if (def.hasDefault && !scattered) {
+                input.default = def.defaultValue;
+                if (value === undefined) ctx.cwlDefaultKeys.add(key);
+            }
+            if (value !== undefined) {
+                const oneInvocation = !Array.isArray(value) || takesArray(def.schema || def.type);
+                ctx.jobDefaults[key] = scattered && oneInvocation ? [value] : value;
+            }
+            ctx.wf.inputs[key] = input;
+            binding = key;
+        }
         if (expr) {
-            // Expression mode: valueFrom transforms the input
-            ctx.needsStepInputExpression = true;
+            binding =
+                typeof binding === 'string' ? { source: binding, valueFrom: expr } : { ...binding, valueFrom: expr };
+        }
+        if (binding.valueFrom) {
             ctx.needsInlineJavascript = true;
-            if (wiredSources.length === 0) {
-                const wfInputName = makeWfInputName(stepId, inputName, isSingleNode);
-                ctx.wf.inputs[wfInputName] = { type: toCWLType(type, false, inputDef.enumSymbols) };
-                step.in[inputName] = { source: wfInputName, valueFrom: expr };
-            } else if (wiredSources.length === 1) {
-                step.in[inputName] = {
-                    source: ctx.resolveWiredSource(wiredSources[0]),
-                    valueFrom: expr,
-                };
-            } else {
-                const linkMerge = node.data.linkMergeOverrides?.[inputName] || 'merge_flattened';
-                step.in[inputName] = {
-                    source: wiredSources.map((ws) => ctx.resolveWiredSource(ws)),
-                    linkMerge,
-                    valueFrom: expr,
-                };
-                ctx.needsMultipleInputFeature = true;
-            }
-        } else if (wiredSources.length === 1) {
-            step.in[inputName] = resolveWithFlatten(ctx, wiredSources[0]);
-        } else if (wiredSources.length > 1) {
-            const linkMerge = node.data.linkMergeOverrides?.[inputName] || 'merge_flattened';
-            const entry = {
-                source: wiredSources.map((ws) => ctx.resolveWiredSource(ws)),
-                linkMerge,
-            };
-            if (wiredSources.some((ws) => sourceNeedsFlatten(ctx, ws))) {
-                entry.valueFrom = '$(self.flat())';
-                ctx.needsInlineJavascript = true;
-                ctx.needsStepInputExpression = true;
-            }
-            step.in[inputName] = entry;
-            ctx.needsMultipleInputFeature = true;
-        } else {
-            // Not wired - expose as workflow input
-            const wfInputName = makeWfInputName(stepId, inputName, isSingleNode);
-            const effectiveScatter = ctx.effectiveScatterMap.get(nodeId) || new Set();
-            // record types have no direct CWL representation; default to string for workflow inputs
-            const inputType = effectiveScatter.has(inputName)
-                ? toArrayType(type)
-                : toCWLType(type, false, inputDef.enumSymbols) || 'string';
-            ctx.wf.inputs[wfInputName] = { type: inputType };
-            step.in[inputName] = wfInputName;
-
-            // Pre-fill jobDefaults for scalar required params if user set a value
-            if (type !== 'File' && type !== 'Directory') {
-                const userValue = getValidUserParam(node.data, inputName);
-                if (userValue !== undefined) {
-                    ctx.jobDefaults[wfInputName] = userValue;
-                }
-            }
-        }
-    });
-
-    /* --- optional inputs --- */
-    if (!effectiveTool.optionalInputs) return;
-
-    Object.entries(effectiveTool.optionalInputs).forEach(([inputName, inputDef]) => {
-        const { type } = inputDef;
-        const optExpr = expressions[inputName];
-
-        // Expression on optional input: emit valueFrom, respecting wired sources
-        if (optExpr) {
             ctx.needsStepInputExpression = true;
-            ctx.needsInlineJavascript = true;
-            const wiredSources = ctx.wiredInputsMap.get(nodeId)?.get(inputName) || [];
-            if (wiredSources.length === 1) {
-                step.in[inputName] = {
-                    source: ctx.resolveWiredSource(wiredSources[0]),
-                    valueFrom: optExpr,
-                };
-            } else if (wiredSources.length > 1) {
-                const linkMerge = node.data.linkMergeOverrides?.[inputName] || 'merge_flattened';
-                step.in[inputName] = {
-                    source: wiredSources.map((ws) => ctx.resolveWiredSource(ws)),
-                    linkMerge,
-                    valueFrom: optExpr,
-                };
-                ctx.needsMultipleInputFeature = true;
-            } else {
-                const wfInputName = makeWfInputName(stepId, inputName, isSingleNode);
-                const effectiveScatter = ctx.effectiveScatterMap.get(nodeId) || new Set();
-                const inputType = effectiveScatter.has(inputName)
-                    ? ['null', toArrayType(type)]
-                    : toCWLType(type, true, inputDef.enumSymbols);
-                ctx.wf.inputs[wfInputName] = { type: inputType };
-                step.in[inputName] = { source: wfInputName, valueFrom: optExpr };
-            }
-            return;
         }
-
-        // Record types: mutually exclusive parameter groups
-        if (type === 'record') {
-            const wfInputName = makeWfInputName(stepId, inputName, isSingleNode);
-            const recordEntry = { type: ['null', 'Any'] };
-            const selectedVariant = getValidUserParam(node.data, inputName);
-
-            if (selectedVariant && inputDef.recordVariants) {
-                const variant = inputDef.recordVariants.find((v) => v.name === selectedVariant);
-                if (variant?.fields) {
-                    const fieldKey = Object.keys(variant.fields)[0];
-                    const fieldType = variant.fields[fieldKey]?.type;
-                    if (fieldType === 'boolean') {
-                        recordEntry.default = { [selectedVariant]: true };
-                    } else if (fieldType === 'File') {
-                        recordEntry.default = { [selectedVariant]: { class: 'File', path: 'PLACEHOLDER' } };
-                    } else {
-                        recordEntry.default = { [selectedVariant]: null };
-                    }
-                    ctx.jobDefaults[wfInputName] = recordEntry.default;
-                }
-            }
-
-            ctx.wf.inputs[wfInputName] = recordEntry;
-            step.in[inputName] = wfInputName;
-            return;
-        }
-
-        // Check wired sources for non-expression optional inputs
-        const wiredSources = ctx.wiredInputsMap.get(nodeId)?.get(inputName) || [];
-
-        if (wiredSources.length === 1) {
-            step.in[inputName] = resolveWithFlatten(ctx, wiredSources[0]);
-        } else if (wiredSources.length > 1) {
-            const linkMerge = node.data.linkMergeOverrides?.[inputName] || 'merge_flattened';
-            const entry = {
-                source: wiredSources.map((ws) => ctx.resolveWiredSource(ws)),
-                linkMerge,
-            };
-            if (wiredSources.some((ws) => sourceNeedsFlatten(ctx, ws))) {
-                entry.valueFrom = '$(self.flat())';
-                ctx.needsInlineJavascript = true;
-                ctx.needsStepInputExpression = true;
-            }
-            step.in[inputName] = entry;
-            ctx.needsMultipleInputFeature = true;
-        } else {
-            // Not wired — expose as nullable workflow input with job default
-            const wfInputName = makeWfInputName(stepId, inputName, isSingleNode);
-            const effectiveScatter = ctx.effectiveScatterMap.get(nodeId) || new Set();
-            const inputType = effectiveScatter.has(inputName)
-                ? ['null', toArrayType(type)]
-                : toCWLType(type, true, inputDef.enumSymbols);
-            const inputEntry = { type: inputType };
-            const userValue = getValidUserParam(node.data, inputName);
-            let value;
-            if (userValue !== undefined) {
-                value = userValue;
-            } else {
-                value = defaultForType(type, inputDef);
-                if (inputDef?.hasDefault) ctx.cwlDefaultKeys.add(wfInputName);
-            }
-            if (value !== null && value !== undefined) {
-                ctx.jobDefaults[wfInputName] = value;
-            }
-            ctx.wf.inputs[wfInputName] = inputEntry;
-            step.in[inputName] = wfInputName;
-        }
-    });
+        step.in[name] = binding;
+    }
 }
 
 /**
@@ -579,24 +453,13 @@ function computeStepScatter(ctx, nodeId) {
     return result;
 }
 
-/** Compute the CWL output type, accounting for scatter-induced array wrapping. */
-function computeOutputCWLType(outputDef, isScattered) {
-    const baseOutputType = (outputDef.type || 'File').replace(/\?$/, '');
-    if (isScattered && baseOutputType.endsWith('[]')) {
-        const itemType = baseOutputType.slice(0, -2);
-        return { type: 'array', items: { type: 'array', items: itemType } };
-    }
-    if (isScattered) return toArrayType(outputDef.type);
-    return toCWLType(outputDef.type);
-}
-
-/** Wrap an output entry for conditional steps (pickValue + nullable type). */
-function wrapConditional(outputEntry, isConditional, ctx) {
-    if (!isConditional) return;
-    const alreadyNullable = Array.isArray(outputEntry.type) && outputEntry.type[0] === 'null';
-    if (!alreadyNullable) outputEntry.type = ['null', outputEntry.type];
-    outputEntry.pickValue = 'first_non_null';
-    ctx.needsMultipleInputFeature = true;
+/** Scatter collects one output per invocation. A skipped invocation contributes null at that position. */
+function computeOutputCWLType(outputDef, scatter, conditional) {
+    let type = toCWLType(outputDef.type);
+    if (conditional && !(Array.isArray(type) && type.includes('null'))) type = ['null', type];
+    const depth = !scatter ? 0 : scatter.scatterMethod === 'nested_crossproduct' ? scatter.scatter.length : 1;
+    for (let i = 0; i < depth; i++) type = { type: 'array', items: type };
+    return type;
 }
 
 /**
@@ -611,17 +474,15 @@ function declareTerminalOutputs(ctx, terminalNodes, conditionalStepIds) {
         const stepId = ctx.getStepId(node.id);
         const isSingleTerminal = terminalNodes.length === 1;
         const scatterConfig = computeStepScatter(ctx, node.id);
-        const isScattered = scatterConfig !== null;
 
         Object.entries(outputs).forEach(([outputName, outputDef]) => {
             const wfOutputName = isSingleTerminal ? outputName : `${stepId}_${outputName}`;
 
             const outputEntry = {
-                type: computeOutputCWLType(outputDef, isScattered),
+                type: computeOutputCWLType(outputDef, scatterConfig, conditionalStepIds.has(node.id)),
                 outputSource: `${stepId}/${outputName}`,
             };
 
-            wrapConditional(outputEntry, conditionalStepIds.has(node.id), ctx);
             ctx.wf.outputs[wfOutputName] = outputEntry;
         });
     });
@@ -671,7 +532,6 @@ function declareSelectedOutputs(ctx, selectedOutputs, conditionalStepIds) {
         const tool = getToolConfigSync(node.data.label);
         const outputs = tool?.outputs || {};
         const scatterConfig = computeStepScatter(ctx, canvasNodeId);
-        const isScattered = scatterConfig !== null;
 
         for (const outputName of outputNames) {
             const outputDef = outputs[outputName];
@@ -680,11 +540,10 @@ function declareSelectedOutputs(ctx, selectedOutputs, conditionalStepIds) {
             const wfOutputName = totalSelectedOutputs === 1 ? outputName : `${stepId}_${outputName}`;
 
             const outputEntry = {
-                type: computeOutputCWLType(outputDef, isScattered),
+                type: computeOutputCWLType(outputDef, scatterConfig, conditionalStepIds.has(canvasNodeId)),
                 outputSource: `${stepId}/${outputName}`,
             };
 
-            wrapConditional(outputEntry, conditionalStepIds.has(canvasNodeId), ctx);
             ctx.wf.outputs[wfOutputName] = outputEntry;
         }
     }
@@ -911,6 +770,7 @@ export function buildCWLWorkflowObject(graph) {
         arrayTypedInputs,
         effectiveScatterMap: new Map(), // populated below
         needsMultipleInputFeature: false,
+        namedSchemas: new Map(),
         needsInlineJavascript: false,
         needsStepInputExpression: false,
     };
@@ -963,6 +823,8 @@ export function buildCWLWorkflowObject(graph) {
             });
         }
 
+        for (const schema of effectiveTool.namedSchemas || []) ctx.namedSchemas.set(schema.name, schema);
+
         // Populate step.in and workflow inputs
         buildStepInputBindings(ctx, step, node, effectiveTool, stepId, isSingleNode);
 
@@ -1013,6 +875,7 @@ export function buildCWLWorkflowObject(graph) {
 
     /* ---------- assemble requirements (after outputs, which may set pickValue/needsMultipleInputFeature) ---------- */
     const requirements = {};
+    if (ctx.namedSchemas.size) requirements.SchemaDefRequirement = { types: [...ctx.namedSchemas.values()] };
     if (ctx.needsInlineJavascript) requirements.InlineJavascriptRequirement = {};
     const hasAnyScatter = [...ctx.effectiveScatterMap.values()].some((s) => s.size > 0);
     if (hasAnyScatter) requirements.ScatterFeatureRequirement = {};
@@ -1020,7 +883,13 @@ export function buildCWLWorkflowObject(graph) {
     if (ctx.needsStepInputExpression) requirements.StepInputExpressionRequirement = {};
     if (Object.keys(requirements).length > 0) wf.requirements = requirements;
 
-    return { wf, jobDefaults, cwlDefaultKeys, positionOverrides };
+    return {
+        wf,
+        jobDefaults,
+        cwlDefaultKeys,
+        positionOverrides,
+        stepIds: Object.fromEntries(nodes.map((n) => [n.id, getStepId(n.id)])),
+    };
 }
 
 /**
@@ -1085,6 +954,13 @@ export function buildJobTemplate(wf, jobDefaults = {}, cwlDefaultKeys = new Set(
     // serialises it correctly (e.g. 1 instead of '1' for int params).
     const coerceToType = (value, cwlType) => {
         if (value === null || value === undefined) return value;
+        if (Array.isArray(value))
+            return value.map((item) =>
+                coerceToType(
+                    item,
+                    (Array.isArray(cwlType) ? cwlType.find((t) => t?.type === 'array') : cwlType)?.items,
+                ),
+            );
         const { base } = extractBaseType(cwlType);
         switch (base) {
             case 'int':

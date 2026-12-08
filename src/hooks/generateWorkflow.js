@@ -1,7 +1,12 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import YAML from 'js-yaml';
-import { buildCWLWorkflowObject, buildJobTemplate, expandCustomWorkflowNodes } from './buildWorkflow.js';
+import {
+    buildCWLWorkflowObject,
+    buildJobTemplate,
+    expandPipelineWrapperNodes,
+    expandCustomWorkflowNodes,
+} from './buildWorkflow.js';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { FIXED_POSITION_PARAMS } from '../utils/toolAnnotations.js';
 import { buildROCrateMetadata } from '../utils/buildROCrateMetadata.js';
@@ -192,7 +197,7 @@ export function useGenerateWorkflow() {
 
         /* ---------- build Docker version map for each tool path ---------- */
         // Expand custom workflow nodes so their internal tools are visible
-        const expandedGraph = expandCustomWorkflowNodes(graph);
+        const expandedGraph = expandCustomWorkflowNodes(expandPipelineWrapperNodes(graph));
         // Filter dummy nodes — they have no tool definitions
         const realNodes = expandedGraph.nodes.filter((n) => !n.data?.isDummy);
         // Maps cwlPath -> { dockerImage, dockerVersion }

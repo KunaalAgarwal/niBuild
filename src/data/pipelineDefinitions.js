@@ -59,9 +59,10 @@ export function nodeMatchesConditional(node, options) {
  * Returns { nodes, edges } with conditional nodes and orphaned edges removed.
  */
 export function filterPipelineByOptions(definition, options) {
+    const effectiveOptions = { ...getDefaultPipelineOptions(definition), ...options };
     const keptNodeIds = new Set();
     const nodes = definition.nodes.filter((n) => {
-        if (nodeMatchesConditional(n, options)) {
+        if (nodeMatchesConditional(n, effectiveOptions)) {
             keptNodeIds.add(n.id);
             return true;
         }

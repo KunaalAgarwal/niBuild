@@ -1,3 +1,4 @@
+import { takesArray } from './parameterSchema.js';
 import { getToolConfigSync } from './toolRegistry.js';
 
 /**
@@ -16,7 +17,7 @@ export function buildArrayTypedInputs(nodes) {
         const arrayInputs = new Set();
         const allInputs = { ...tool.requiredInputs, ...tool.optionalInputs };
         for (const [name, def] of Object.entries(allInputs)) {
-            if (def.type && def.type.endsWith('[]')) {
+            if (takesArray(def.schema) || def.type?.endsWith('[]')) {
                 arrayInputs.add(name);
             }
         }

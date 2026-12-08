@@ -1,894 +1,665 @@
-import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
-import { Form } from 'react-bootstrap';
-import { getToolConfigSync } from '../utils/toolRegistry.js';
+import { flushSync } from 'react-dom';
+import { useEffect, useRef, useLayoutEffect, useMemo, useState, useCallback } from 'react';
+import { useParameterDraft, useParameterService, sessionKey } from '../context/ParameterEditorContext.jsx';
+import { useSidebar } from '../context/SidebarContext.jsx';
+import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
+import { useToolParamContext } from '../hooks/useNodeParamContext.js';
+import { buildCWLWorkflowObject, buildJobTemplate, expandCustomWorkflowNodes } from '../hooks/buildWorkflow.js';
+import { applyParameterEdits, editKey, normalizeEdit, readSetting, setEdit, toolFor } from '../utils/parameterDraft.js';
+import { getToolDefinition } from '../utils/cwlParser.js';
+import { invalidateMergeCache } from '../utils/toolRegistry.js';
+import { topoSort } from '../utils/topoSort.js';
 import { DOCKER_TAGS } from '../utils/toolAnnotations.js';
+import { getLibraryFromDockerImage } from '../utils/cwlConstants.js';
 import { getActiveOperations } from '../utils/getActiveOperations.js';
-import ExpressionEditor from './ExpressionEditor.jsx';
-import { VALID_OPERATORS, getLibraryFromDockerImage } from '../utils/cwlConstants.js';
-import TagDropdown from './TagDropdown.jsx';
-import ParamControl from './ParamControl.jsx';
+import { ConditionField } from './parameters/ExecutionFields.jsx';
+import ParameterRow from './parameters/ParameterRow.jsx';
 import OperationOrderPanel from './OperationOrderPanel.jsx';
-import ToolParamPanelTOC from './ToolParamPanelTOC.jsx';
-import { useScrollSpy } from '../hooks/useScrollSpy.js';
-import '../styles/workflowItem.css';
-import '../styles/toolParamPanel.css';
+import TagDropdown from './TagDropdown.jsx';
+import '../styles/parameterEditor.css';
 
-/**
- * Compute the form state from a tool node's saved `data` object.
- */
-function computeFormStateFromNode(nodeData, upstreamScatterInputs) {
-    // Scatter toggles: saved scatterInputs + auto-suggest from upstream
-    const scatterToggles = {};
-    const savedScatter = nodeData?.scatterInputs || [];
-    savedScatter.forEach((name) => {
-        scatterToggles[name] = true;
-    });
-    (upstreamScatterInputs || new Set()).forEach((name) => {
-        scatterToggles[name] = true;
-    });
-
-    // Conditional expression: strip $(inputs.<name> <cond>) → (name, cond)
-    const whenExpr = nodeData?.whenExpression || '';
-    const whenMatch = whenExpr.match(/^\$\(inputs\.(\w+)\s+(.*)\)$/);
-    const whenParam = whenMatch ? whenMatch[1] : '';
-    const whenCondition = whenMatch ? whenMatch[2] : '';
-
-    // Expressions: strip $() wrapper for display
-    const savedExpressions = nodeData?.expressions || {};
-    const expressionValues = {};
-    const expressionToggles = {};
-    Object.entries(savedExpressions).forEach(([k, v]) => {
-        if (v) {
-            const match = v.match(/^\$\((.*)\)$/s);
-            expressionValues[k] = match ? match[1] : v;
-            expressionToggles[k] = true;
-        }
-    });
-
-    // Parameter values (object or legacy JSON string)
-    const existing = nodeData?.parameters;
-    let paramValues = {};
-    if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-        paramValues = { ...existing };
-    } else if (typeof existing === 'string' && existing.trim()) {
+const groupNames = ['Required', 'Optional', 'Execution', 'Runtime'];
+const uniqueCount = (edits) => new Set(edits.map(({ id, kind, key }) => JSON.stringify([id, key || kind]))).size;
+export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }) {
+    const { commit, ready } = useParameterService();
+    const { openAuxTab, closeAuxTab, setActiveTabKey } = useAuxTabsContext();
+    const { setSelectedNode, setActiveTab } = useSidebar();
+    const [draft, update, position] = useParameterDraft(sessionKey(workspace.id, nodeId));
+    const { edits, ui, error } = draft,
+        allEdits = Object.values(edits),
+        count = uniqueCount(allEdits);
+    const host = useRef(null),
+        body = useRef(null);
+    const node = workspace.nodes.find((n) => n.id === nodeId);
+    const root = node?.data,
+        custom = root?.isCustomWorkflow,
+        pipeline = root?.isPipeline;
+    const steps = custom ? (root.internalNodes || []).filter((n) => !n.isDummy) : [];
+    const step = custom ? steps.find((n) => n.id === ui.step) || steps[0] : root;
+    const id = custom ? step?.id : nodeId,
+        tool = step && toolFor(step),
+        defs = { ...tool?.requiredInputs, ...tool?.optionalInputs };
+    const stepEdits = allEdits.filter((e) => e.id === id);
+    const graph = useMemo(() => {
+        const g = custom ? expandCustomWorkflowNodes(workspace) : workspace;
+        const scatterEdits = Object.values(edits).filter((e) => e.kind === 'scatter');
+        if (!scatterEdits.length) return g;
+        return {
+            ...g,
+            nodes: g.nodes.map((n) => {
+                const changes = scatterEdits.filter((e) => (custom ? nodeId + '__' + e.id : e.id) === n.id);
+                if (!changes.length) return n;
+                const names = new Set(n.data.scatterInputs);
+                for (const e of changes) {
+                    if (e.value) names.add(e.key);
+                    else names.delete(e.key);
+                }
+                return { ...n, data: { ...n.data, scatterInputs: [...names] } };
+            }),
+        };
+    }, [custom, workspace, edits, nodeId]);
+    const ctx = useToolParamContext(graph, custom ? nodeId + '__' + id : id);
+    const [activeGroup, setActiveGroup] = useState('Required');
+    const rootStep = useMemo(() => {
+        if (!custom) return null;
+        const ns = (root.internalNodes || []).filter((n) => !n.isDummy),
+            ids = new Set(ns.map((n) => n.id));
         try {
-            paramValues = JSON.parse(existing);
+            return topoSort(
+                ns,
+                (root.internalEdges || []).filter((e) => ids.has(e.source) && ids.has(e.target)),
+            )[0];
         } catch {
-            paramValues = {};
+            return ns[0]?.id;
+        }
+    }, [custom, root]);
+    const changeUi = useCallback((p) => update((d) => ({ ...d, ui: { ...d.ui, ...p } })), [update]);
+    function read(k, n = '') {
+        const e = edits[editKey(id, k, n)];
+        return e ? e.value : readSetting(step, k, n);
+    }
+    function edit(k, n, v) {
+        if (draft.saving) return;
+        update((d) => ({ ...d, edits: setEdit(d.edits, step, id, k, n, v), error: null, saved: false }));
+    }
+    const focusField = (name) =>
+        requestAnimationFrame(() => {
+            const row = Array.from(host.current?.querySelectorAll('[data-field]') || []).find(
+                (el) => el.dataset.field === name,
+            );
+            row?.scrollIntoView({ block: 'nearest' });
+            (row?.querySelector('textarea,input:not([type=range]),select') || row?.querySelector('button'))?.focus({
+                preventScroll: true,
+            });
+        });
+    const navigate = (idx) => {
+        if (steps[idx]) changeUi({ step: steps[idx].id, options: null });
+    };
+    useEffect(() => {
+        onDirtyChange?.(count > 0);
+    }, [count, onDirtyChange]);
+    useLayoutEffect(() => {
+        if (body.current) {
+            body.current.scrollTop = position.scroll || 0;
+            const anchor = [...body.current.querySelectorAll('[data-field]')].find(
+                (el) => el.dataset.field === position.anchor,
+            );
+            if (anchor)
+                body.current.scrollTop +=
+                    anchor.getBoundingClientRect().top -
+                    body.current.getBoundingClientRect().top -
+                    (position.offset || 0);
+        }
+        if (position.focus) {
+            const match = Array.from(host.current?.querySelectorAll('input,textarea,select,button') || []).find(
+                (el) => el.getAttribute('aria-label') === position.focus,
+            );
+            match?.focus({ preventScroll: true });
+        }
+    }, [position]);
+    function openCanvas(source) {
+        if (custom && source.startsWith(nodeId + '__')) {
+            const target = source.slice(nodeId.length + 2);
+            if (steps.some((n) => n.id === target)) {
+                changeUi({ step: target });
+                return;
+            }
+        }
+        setActiveTab('menu');
+        setActiveTabKey('ws-' + workspace.id);
+        requestAnimationFrame(() =>
+            window.dispatchEvent(
+                new CustomEvent('parameter-locate', { detail: { workspaceId: workspace.id, id: source } }),
+            ),
+        );
+    }
+    function move() {
+        if (tab) {
+            closeAuxTab(tab.id);
+            setSelectedNode(workspace.id, nodeId);
+            setActiveTabKey('ws-' + workspace.id);
+            setActiveTab('params');
+            window.dispatchEvent(new Event('parameter-return'));
+        } else {
+            setActiveTab('menu');
+            openAuxTab({ workspaceId: workspace.id, nodeId, type: custom ? 'param-modal' : 'tool-param-modal' });
         }
     }
-
-    return {
-        paramValues,
-        dockerVersion: nodeData?.dockerVersion || 'latest',
-        scatterToggles,
-        scatterMethod: nodeData?.scatterMethod || 'dotproduct',
-        linkMergeValues: nodeData?.linkMergeOverrides || {},
-        whenParam,
-        whenCondition,
-        whenTouched: false,
-        expressionValues,
-        expressionToggles,
-        operationOrder: nodeData?.operationOrder || [],
-    };
-}
-
-/**
- * Message for the conditional (when) builder, or null when there is nothing to
- * flag. A condition is only saved while this returns null.
- */
-function getWhenWarning(whenParam, whenCondition, whenTouched) {
-    if (!whenParam) return null;
-    const cond = whenCondition.trim();
-    if (!cond) return whenTouched ? 'Enter a condition (e.g., == true)' : null;
-    const hasOperator = VALID_OPERATORS.some((op) => cond.startsWith(op));
-    if (!hasOperator) return `Condition should start with an operator: ${VALID_OPERATORS.join(', ')}`;
-    const afterOp = cond.replace(/^(==|!=|>=|<=|>|<)\s*/, '');
-    if (!afterOp) return 'Missing value after operator';
-    return null;
-}
-
-/**
- * The node fields a form state is saved as: the payload for the canvas's
- * `tool-param-modal` save handler (handleNodeUpdate in workflowCanvas.jsx).
- */
-function buildSavePayload(form, tool) {
-    // Clean expressions: remove empty values and wrap in $()
-    const cleanedExpressions = {};
-    Object.entries(form.expressionValues).forEach(([k, v]) => {
-        if (v && v.trim()) {
-            const trimmed = v.trim();
-            cleanedExpressions[k] = trimmed.startsWith('$(') ? trimmed : `$(${trimmed})`;
-        }
-    });
-
-    const validInputNames = new Set([
-        ...Object.keys(tool?.requiredInputs || {}),
-        ...Object.keys(tool?.optionalInputs || {}),
-    ]);
-    const activeScatterInputs = Object.entries(form.scatterToggles)
-        .filter(([name, active]) => active && validInputNames.has(name))
-        .map(([name]) => name);
-
-    const whenCondition = form.whenCondition.trim();
-    const whenIsValid =
-        form.whenParam && whenCondition && !getWhenWarning(form.whenParam, form.whenCondition, form.whenTouched);
-
-    return {
-        params: form.paramValues,
-        dockerVersion: String(form.dockerVersion).trim() || 'latest',
-        scatterInputs: activeScatterInputs,
-        scatterMethod: activeScatterInputs.length > 1 ? form.scatterMethod : undefined,
-        linkMergeOverrides: form.linkMergeValues,
-        whenExpression: whenIsValid ? `$(inputs.${form.whenParam} ${whenCondition})` : '',
-        expressions: cleanedExpressions,
-        operationOrder: tool?.orderSensitive ? form.operationOrder : undefined,
-    };
-}
-
-// What a form state would save, as one comparable string.
-const formSignature = (form, tool) => JSON.stringify(buildSavePayload(form, tool));
-
-/**
- * ToolParamPanel — parameter editor for a tool node. Rendered in the sidebar's
- * Parameters tab and, expanded, in an editor tab.
- *
- * There is no Save step and no draft: the node is the single saved copy of
- * these values. Every edit is handed to `onChange` straight away, and anything
- * else that changes the node (the same node open in the other host, a Revert,
- * scatter propagation) shows up here as soon as `nodeData` carries it.
- *
- * `onChange(payload)` receives the node fields to store and returns false when
- * the write could not be delivered.
- */
-function ToolParamPanel({
-    nodeData,
-    nodeId,
-    workflowName = 'Workspace',
-    upstreamScatterInputs,
-    wiredInputs,
-    onChange,
-    onExpand = null,
-}) {
-    // Tool definition (from registry, keyed by label).
-    const tool = useMemo(() => getToolConfigSync(nodeData?.label), [nodeData?.label]);
-    const dockerImage = tool?.dockerImage || null;
-
-    // ---- Form state -----------------------------------------------------------
-    // What the node holds right now, in form shape.
-    const nodeForm = useMemo(
-        () => computeFormStateFromNode(nodeData, upstreamScatterInputs),
-        // Reason: hosts pass a fresh `nodeData` object on every render; the fields listed are the ones computeFormStateFromNode reads.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [
-            nodeData?.parameters,
-            nodeData?.dockerVersion,
-            nodeData?.scatterInputs,
-            nodeData?.scatterMethod,
-            nodeData?.linkMergeOverrides,
-            nodeData?.whenExpression,
-            nodeData?.expressions,
-            nodeData?.operationOrder,
-            upstreamScatterInputs,
-        ],
-    );
-    const nodeSignature = useMemo(() => formSignature(nodeForm, tool), [nodeForm, tool]);
-
-    // `form` is what the controls show. It is held here, rather than read
-    // straight off the node, so typing stays responsive and half-typed text
-    // ("0.", an unfinished condition) survives while each edit travels to the
-    // node and back.
-    const [form, setForm] = useState(nodeForm);
-    // Latest form, readable synchronously so two edits in one event build on each other.
-    const formRef = useRef(form);
-    // Signature of the last state this panel wrote to the node or took from it.
-    const savedSignatureRef = useRef(nodeSignature);
-    // Signatures of this panel's own writes that `nodeData` has not shown yet.
-    const pendingSignaturesRef = useRef([]);
-    // Last node signature the effect below has dealt with.
-    const seenNodeSignatureRef = useRef(nodeSignature);
-
-    const [versionValid, setVersionValid] = useState(true);
-    const [versionWarning, setVersionWarning] = useState('');
-
-    // Follow the node. A signature this panel wrote itself is its own edit
-    // coming back and changes nothing; any other new signature means the node
-    // was changed somewhere else, and the form takes the node's values.
-    useLayoutEffect(() => {
-        const pending = pendingSignaturesRef.current;
-        if (nodeSignature === savedSignatureRef.current) {
-            // The node holds this panel's latest write; nothing is on its way any more.
-            pending.length = 0;
-            seenNodeSignatureRef.current = nodeSignature;
-            return;
-        }
-        // The node has not changed since the last look (an own write has yet to land).
-        if (nodeSignature === seenNodeSignatureRef.current) return;
-        seenNodeSignatureRef.current = nodeSignature;
-        const echoIndex = pending.indexOf(nodeSignature);
-        if (echoIndex !== -1) {
-            // An earlier write of ours; the ones after it are still on their way.
-            pending.splice(0, echoIndex + 1);
-            return;
-        }
-        pending.length = 0;
-        savedSignatureRef.current = nodeSignature;
-        if (nodeForm.dockerVersion !== formRef.current.dockerVersion) {
-            // The tag warning belonged to the value that was typed here.
-            setVersionValid(true);
-            setVersionWarning('');
-        }
-        formRef.current = nodeForm;
-        setForm(nodeForm);
-    }, [nodeSignature, nodeForm]);
-
-    // Apply a user edit: show it, then write the resulting node fields.
-    const applyEdit = (update) => {
-        const next = update(formRef.current);
-        if (next === formRef.current) return;
-        formRef.current = next;
-        setForm(next);
-        const payload = buildSavePayload(next, tool);
-        const signature = JSON.stringify(payload);
-        // Nothing the node stores changed (an fx editor opened but still empty, "0" becoming "0.").
-        if (signature === savedSignatureRef.current) return;
-        const delivered = onChange(payload);
-        if (delivered === false) return;
-        savedSignatureRef.current = signature;
-        pendingSignaturesRef.current.push(signature);
-    };
-
-    const {
-        paramValues,
-        dockerVersion,
-        scatterToggles,
-        scatterMethod,
-        linkMergeValues,
-        whenParam,
-        whenCondition,
-        whenTouched,
-        expressionValues,
-        expressionToggles,
-        operationOrder,
-    } = form;
-
-    // All parameters split into required and optional
-    const allParams = useMemo(() => {
-        if (!tool) return { required: [], optional: [] };
-        const required = Object.entries(tool.requiredInputs || {}).map(([name, def]) => ({ name, ...def }));
-        const optional = Object.entries(tool.optionalInputs || {}).map(([name, def]) => ({ name, ...def }));
-        return { required, optional };
-    }, [tool]);
-
-    // Disable the "+" toggle buttons when the order panel wouldn't be visible (< 2 active ops).
-    const orderPanelVisible = useMemo(() => {
-        if (!tool?.orderSensitive) return false;
-        const all = [...allParams.required, ...allParams.optional];
-        return getActiveOperations(all, paramValues, wiredInputs, operationOrder).length >= 2;
-    }, [tool, allParams, paramValues, wiredInputs, operationOrder]);
-
-    // ---- TOC descriptor + scroll-spy ------------------------------------------------
-    // The TOC mirrors the conditional render of each section below. The Parameters
-    // parent's `id` aliases the first visible subgroup so click-to-jump and
-    // ancestor-active highlighting flow consistently. See plan file (sunny-catmull)
-    // and `useScrollSpy` for the observer mechanics.
-    //
-    // Every observable DOM id is prefixed with `instanceId` so a sidebar render and
-    // an aux-tab render of the same node — which would otherwise emit identical ids
-    // for both panels and confuse `document.getElementById` lookups — stay isolated.
-    // useId's colon delimiters aren't valid in some serialization contexts, so strip
-    // them out and prepend a stable token.
-    const rawInstanceId = useId();
-    const instanceId = useMemo(() => `tp-${rawInstanceId.replace(/[^a-zA-Z0-9]/g, '')}`, [rawInstanceId]);
-
-    const scatterMethodVisible = useMemo(
-        () => Object.values(scatterToggles).filter(Boolean).length > 1,
-        [scatterToggles],
-    );
-
-    const sections = useMemo(() => {
-        const result = [];
-        if (dockerImage) {
-            result.push({ id: `${instanceId}-section-docker`, label: 'Docker', type: 'top' });
-        }
-        result.push({ id: `${instanceId}-section-when`, label: 'Conditional', type: 'top' });
-        if (tool?.orderSensitive && orderPanelVisible) {
-            result.push({ id: `${instanceId}-section-op-order`, label: 'Operation Order', type: 'top' });
-        }
-        if (scatterMethodVisible) {
-            result.push({ id: `${instanceId}-section-scatter`, label: 'Scatter Method', type: 'top' });
-        }
-        if (!tool) {
-            result.push({ id: `${instanceId}-section-params`, label: 'Parameters', type: 'top' });
-        } else {
-            const paramsChildren = [];
-            if (allParams.required.length > 0) {
-                paramsChildren.push({
-                    id: `${instanceId}-section-params-required`,
-                    label: 'Required',
-                    type: 'subgroup',
-                    children: allParams.required.map((p) => ({
-                        id: `${instanceId}-param-required-${p.name}`,
-                        label: p.name,
-                    })),
-                });
-            }
-            if (allParams.optional.length > 0) {
-                paramsChildren.push({
-                    id: `${instanceId}-section-params-optional`,
-                    label: 'Optional',
-                    type: 'subgroup',
-                    children: allParams.optional.map((p) => ({
-                        id: `${instanceId}-param-optional-${p.name}`,
-                        label: p.name,
-                    })),
-                });
-            }
-            if (paramsChildren.length > 0) {
-                result.push({
-                    // Parent id aliases the first subgroup so clicking "Parameters"
-                    // lands at the top of the first visible block.
-                    id: paramsChildren[0].id,
-                    label: 'Parameters',
-                    type: 'paramsGroup',
-                    children: paramsChildren,
-                });
-            }
-        }
-        return result;
-    }, [instanceId, dockerImage, tool, orderPanelVisible, scatterMethodVisible, allParams]);
-
-    // Flatten the descriptor into the list of dom ids that scroll-spy should observe.
-    // The Parameters parent's id is omitted because it aliases its first child's id.
-    const scrollSpyIds = useMemo(() => {
-        const ids = [];
-        for (const s of sections) {
-            if (s.type === 'paramsGroup') {
-                for (const sub of s.children || []) {
-                    ids.push(sub.id);
-                    for (const leaf of sub.children || []) ids.push(leaf.id);
-                }
-            } else {
-                ids.push(s.id);
-            }
-        }
-        return ids;
-    }, [sections]);
-
-    // State-backed ref callback so the scroll-spy hook re-runs once the main pane
-    // DOM node mounts — useRef wouldn't trigger a re-render on attachment.
-    const [mainPaneEl, setMainPaneEl] = useState(null);
-
-    // suppressRef is read by the scroll-spy hook to skip state updates while a
-    // programmatic smooth-scroll is in flight. forcedActiveId optimistically
-    // reflects the clicked TOC entry so the highlight doesn't flicker through
-    // intermediate sections as the smooth scroll passes over them.
-    const suppressScrollSpyRef = useRef(false);
-    const suppressTimerRef = useRef(null);
-    const [forcedActiveId, setForcedActiveId] = useState(null);
-
-    const { activeId } = useScrollSpy({
-        ids: scrollSpyIds,
-        container: mainPaneEl,
-        suppressRef: suppressScrollSpyRef,
-    });
-
-    const displayActiveId = forcedActiveId ?? activeId;
-
-    const handleTocJump = useCallback((id) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        suppressScrollSpyRef.current = true;
-        setForcedActiveId(id);
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
-        suppressTimerRef.current = setTimeout(() => {
-            suppressScrollSpyRef.current = false;
-            setForcedActiveId(null);
-        }, 650);
-    }, []);
-
-    // Clear any pending suppress timer on unmount so it can't fire against a
-    // stale component (re-keying on nodeId remounts this).
-    useEffect(
-        () => () => {
-            if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
-        },
-        [],
-    );
-
-    // Validate conditional (when) expression
-    const whenWarning = useMemo(
-        () => getWhenWarning(whenParam, whenCondition, whenTouched),
-        [whenParam, whenCondition, whenTouched],
-    );
-
-    // Validate fx expressions (bare expressions without $() wrapper)
-    const expressionWarnings = useMemo(() => {
-        const warnings = {};
-        Object.entries(expressionValues).forEach(([name, expr]) => {
-            if (!expr?.trim()) return;
-            const trimmed = expr.trim();
-            const opens = (trimmed.match(/\(/g) || []).length;
-            const closes = (trimmed.match(/\)/g) || []).length;
-            if (opens !== closes) warnings[name] = 'Unmatched parentheses';
-        });
-        return warnings;
-    }, [expressionValues]);
-
-    // Known docker tags for this tool's image
-    const library = dockerImage ? getLibraryFromDockerImage(dockerImage) : null;
-    const knownTags = library ? DOCKER_TAGS[library] || ['latest'] : ['latest'];
-
-    // Whether this node gathers scattered outputs. The hosts add this hint to
-    // `nodeData` (from useToolParamContext); it is only used to lock scatter on
-    // array inputs that have wired sources.
-    const isGatherNode = nodeData?.isGatherNode === true; // hint optional; default false
-
-    const validateDockerVersion = (version) => {
-        const trimmed = version.trim();
-        if (!trimmed || trimmed === 'latest') {
-            setVersionValid(true);
-            setVersionWarning('');
-            return;
-        }
-        if (knownTags.includes(trimmed)) {
-            setVersionValid(true);
-            setVersionWarning('');
-        } else {
-            setVersionValid(false);
-            const displayTags = knownTags.length > 4 ? `${knownTags.slice(0, 4).join(', ')}...` : knownTags.join(', ');
-            setVersionWarning(`Unknown tag. Known: ${displayTags}`);
-        }
-    };
-
-    const updateDockerVersion = (version) => applyEdit((f) => ({ ...f, dockerVersion: version }));
-
-    // Leaving the tag field: check the tag, and show the value that is saved
-    // (trimmed, or "latest" when the field was left empty).
-    const handleDockerBlur = () => {
-        const typed = formRef.current.dockerVersion;
-        const saved = typed.trim() || 'latest';
-        if (saved !== typed) applyEdit((f) => ({ ...f, dockerVersion: saved }));
-        validateDockerVersion(saved);
-    };
-
-    const updateParam = (name, value) => applyEdit((f) => ({ ...f, paramValues: { ...f.paramValues, [name]: value } }));
-
-    const clampToBounds = (name, param) => {
-        const val = formRef.current.paramValues[name];
-        if (val === null || val === undefined || !param.bounds) return;
-        const [min, max] = param.bounds;
-        if (val < min) updateParam(name, min);
-        else if (val > max) updateParam(name, max);
-    };
-
-    const updateLinkMerge = (inputName, value) =>
-        applyEdit((f) => ({ ...f, linkMergeValues: { ...f.linkMergeValues, [inputName]: value } }));
-
-    const handleToggleScatter = (paramName) =>
-        applyEdit((f) => ({
-            ...f,
-            scatterToggles: { ...f.scatterToggles, [paramName]: !f.scatterToggles[paramName] },
-        }));
-
-    const handleToggleFx = (paramName) =>
-        applyEdit((f) => {
-            const wasActive = f.expressionToggles[paramName];
-            const nextValues = { ...f.expressionValues };
-            if (wasActive) delete nextValues[paramName];
-            return {
-                ...f,
-                expressionValues: nextValues,
-                expressionToggles: { ...f.expressionToggles, [paramName]: !wasActive },
-            };
-        });
-
-    const updateExpression = (paramName, value) =>
-        applyEdit((f) => ({ ...f, expressionValues: { ...f.expressionValues, [paramName]: value } }));
-
-    const buildScatterButton = (param) => {
-        const isScatterLocked = (upstreamScatterInputs || new Set()).has(param.name);
-        const isGatherLocked =
-            isGatherNode && param.type?.endsWith('[]') && (wiredInputs?.get?.(param.name) || []).length > 0;
-        const isLocked = isScatterLocked || isGatherLocked;
-        return (
-            <span
-                className={`scatter-toggle${scatterToggles[param.name] ? ' active' : ''}${isLocked ? ' locked' : ''}`}
-                onClick={isLocked ? undefined : () => handleToggleScatter(param.name)}
-                title={
-                    isGatherLocked
-                        ? 'This input gathers scattered outputs into an array'
-                        : isScatterLocked
-                          ? 'Inherited from upstream scatter'
-                          : scatterToggles[param.name]
-                            ? 'Remove from scatter'
-                            : 'Add to scatter'
-                }
-            >
-                {'↻'}
-            </span>
+    function close() {
+        if (tab) closeAuxTab(tab.id);
+        requestAnimationFrame(() =>
+            window.dispatchEvent(
+                new CustomEvent('parameter-locate', { detail: { workspaceId: workspace.id, id: nodeId } }),
+            ),
         );
+    }
+    const savePending = useRef(false);
+    function save(afterClose = false) {
+        if (!count || draft.saving || savePending.current) return;
+        savePending.current = true;
+        flushSync(() => update((d) => ({ ...d, saving: true })));
+        try {
+            const invalid = [];
+            for (const edit of allEdits) {
+                const target = custom ? steps.find((s) => s.id === edit.id) : root;
+                if (!target) continue;
+                try {
+                    normalizeEdit(edit, target);
+                } catch (e) {
+                    e.edit = edit;
+                    invalid.push(e);
+                }
+            }
+            if (invalid.length) {
+                invalid[0].fields = uniqueCount(invalid.map((e) => e.edit));
+                throw invalid[0];
+            }
+            for (const e of allEdits) {
+                if (
+                    e.kind !== 'expr' ||
+                    !e.value ||
+                    !String(e.value).includes('self') ||
+                    String(e.value).includes('self.flat(')
+                )
+                    continue;
+                const target = custom ? nodeId + '__' + e.id : nodeId;
+                const arrays = graph.edges.some(
+                    (edge) =>
+                        edge.target === target &&
+                        ctx.scatteredNodeIds.has(edge.source) &&
+                        edge.data?.mappings?.some(
+                            (m) =>
+                                m.targetInput === e.key &&
+                                toolFor(graph.nodes.find((n) => n.id === edge.source)?.data || {})
+                                    ?.outputs?.[m.sourceOutput]?.type?.replace(/\?$/, '')
+                                    .endsWith('[]'),
+                        ),
+                );
+                if (arrays) {
+                    const err = Error(
+                        'This source produces nested arrays. Apply self.flat() before transforming the incoming list.',
+                    );
+                    err.edit = e;
+                    throw err;
+                }
+            }
+            const data = applyParameterEdits(node, edits);
+            const candidate = {
+                nodes: workspace.nodes.map((n) => (n.id === nodeId ? { ...n, data } : n)),
+                edges: workspace.edges,
+            };
+            const { wf, jobDefaults, cwlDefaultKeys } = buildCWLWorkflowObject(candidate);
+            buildJobTemplate(wf, jobDefaults, cwlDefaultKeys);
+            commit(workspace, node, data);
+            const savedFields = stepEdits.map((e) => e.key || e.kind);
+            update((d) => ({ ...d, edits: {}, error: null, saved: true, saving: false, savedFields, closing: false }));
+            if (afterClose) close();
+        } catch (e) {
+            const bad = e.edit;
+            update((d) => ({
+                ...d,
+                error: { message: e.message, edit: bad, fields: e.fields },
+                saving: false,
+                closing: false,
+                ui: {
+                    ...d.ui,
+                    ...(bad
+                        ? {
+                              step: bad.id,
+                              query: '',
+                              changed: false,
+                              open: { Required: true, Optional: true, Execution: true, Runtime: true },
+                          }
+                        : {}),
+                },
+            }));
+            if (bad) focusField(bad.key || bad.kind);
+        } finally {
+            savePending.current = false;
+        }
+    }
+    function discard() {
+        update((d) => ({ ...d, edits: {}, closing: false, saved: false, error: null }));
+        close();
+    }
+    function showOutput(type) {
+        openAuxTab({
+            workspaceId: workspace.id,
+            type,
+            initialState: { nodeId: custom ? nodeId + '__' + id : nodeId, setting: draft.savedFields?.[0] },
+        });
+    }
+    function blurCheck(name, e) {
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        const changed = stepEdits.filter((x) => x.key === name);
+        for (const x of changed) {
+            try {
+                normalizeEdit(x, step);
+            } catch (err) {
+                update((d) => ({ ...d, error: { message: err.message, edit: x } }));
+                break;
+            }
+        }
+    }
+    const vals = Object.fromEntries(Object.keys(defs).map((n) => [n, read('value', n)]));
+    const allParams = Object.entries(defs).map(([name, d]) => ({ name, ...d }));
+    const order = step ? read('order') : [];
+    const scatters = Object.keys(defs).filter((n) => read('scatter', n) || ctx.upstreamScatterInputs.has(n));
+    const hasOrder = tool?.orderSensitive && getActiveOperations(allParams, vals, ctx.wiredInputs, order).length >= 2;
+    const sections = {
+        Required: Object.keys(tool?.requiredInputs || {}),
+        Optional: Object.keys(tool?.optionalInputs || {}),
+        Execution: pipeline ? [] : ['when', ...(scatters.length ? ['scatter'] : []), ...(hasOrder ? ['order'] : [])],
+        Runtime: tool?.dockerImage ? ['docker'] : [],
     };
-
-    const toggleFileInOrder = (name) =>
-        applyEdit((f) => ({
-            ...f,
-            operationOrder: f.operationOrder.includes(name)
-                ? f.operationOrder.filter((n) => n !== name)
-                : [...f.operationOrder, name],
-        }));
-
+    const pretty = {
+        when: 'Run this step when',
+        scatter: 'Scatter inputs and method',
+        order: 'Operation order',
+        docker: 'Docker image tag',
+    };
+    const changedField = (n) =>
+        stepEdits.some(
+            (e) =>
+                e.key === n || (!e.key && e.kind === n) || (n === 'scatter' && ['method', 'scatter'].includes(e.kind)),
+        );
+    const query = ui.query.trim().toLowerCase(),
+        filtered = ui.changed || !!query;
+    const matches = (n) =>
+        (!ui.changed || changedField(n)) &&
+        (!query ||
+            [n, defs[n]?.label, defs[n]?.description, pretty[n], n === 'when' ? 'conditional execution' : '']
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase()
+                .includes(query));
+    const visible = Object.fromEntries(groupNames.map((g) => [g, sections[g].filter(matches)]));
+    const noResults = groupNames.every((g) => !visible[g].length);
+    function jump(g, n) {
+        changeUi({ open: { ...ui.open, [g]: true } });
+        setActiveGroup(g);
+        if (n) focusField(n);
+        else
+            requestAnimationFrame(() =>
+                host.current?.querySelector('[data-group="' + g + '"]')?.scrollIntoView({ block: 'start' }),
+            );
+    }
+    function renderSetting(n) {
+        const errorMsg = error?.edit?.id === id && (error.edit.key || error.edit.kind) === n ? error.message : null;
+        if (defs[n])
+            return (
+                <ParameterRow
+                    key={n}
+                    name={n}
+                    def={defs[n]}
+                    defs={defs}
+                    tool={tool}
+                    read={read}
+                    edit={edit}
+                    context={ctx}
+                    changed={changedField(n)}
+                    disclosed={ui.options === n}
+                    onDisclose={() => changeUi({ options: ui.options === n ? null : n })}
+                    error={errorMsg}
+                    onBlur={(e) => blurCheck(n, e)}
+                    locate={openCanvas}
+                    manualScatter={!custom || id === rootStep}
+                    pipeline={pipeline}
+                />
+            );
+        return (
+            <div className="pe-row" data-field={n} key={n}>
+                <div className="pe-row-head">
+                    <strong>{pretty[n]}</strong>
+                </div>
+                {n === 'when' && (
+                    <ConditionField
+                        codeMode={ui.conditionCode?.[id]}
+                        setCodeMode={(v) => changeUi({ conditionCode: { ...ui.conditionCode, [id]: v } })}
+                        defs={defs}
+                        value={read('when')}
+                        onChange={(v) => edit('when', '', v)}
+                    />
+                )}
+                {n === 'scatter' && (
+                    <div className="pe-value">
+                        <small>Run for each item · {scatters.join(', ')}</small>
+                        {scatters.length > 1 && (
+                            <select
+                                aria-label="Scatter method"
+                                value={read('method')}
+                                onChange={(e) => edit('method', '', e.target.value)}
+                            >
+                                <option value="dotproduct">Pair by position · equal lengths</option>
+                                <option value="flat_crossproduct">All combinations · flat list</option>
+                                <option value="nested_crossproduct">All combinations · nested lists</option>
+                            </select>
+                        )}
+                    </div>
+                )}
+                {n === 'order' && (
+                    <OperationOrderPanel
+                        allParams={allParams}
+                        paramValues={vals}
+                        wiredInputs={ctx.wiredInputs}
+                        operationOrder={order}
+                        onOrderChange={(v) => edit('order', '', v)}
+                    />
+                )}
+                {n === 'docker' && (
+                    <TagDropdown
+                        value={read('docker')}
+                        onChange={(v) => edit('docker', '', v)}
+                        tags={DOCKER_TAGS[getLibraryFromDockerImage(tool.dockerImage)] || ['latest']}
+                        prefix={tool.dockerImage + ':'}
+                        placeholder="latest"
+                    />
+                )}
+                {n === 'docker' &&
+                    !(DOCKER_TAGS[getLibraryFromDockerImage(tool.dockerImage)] || ['latest']).includes(
+                        read('docker'),
+                    ) && <small>{read('docker') ? 'Custom tag' : 'Will use latest'}</small>}
+                {errorMsg && <small className="pe-error">{errorMsg}</small>}
+            </div>
+        );
+    }
+    const unavailable = !ready || !step || step._gap || !tool?.schemaLoaded;
+    const nodeLabel = root?.displayLabel || root?.label || nodeId;
     return (
-        <div className="tool-param-panel tool-param-panel--tab">
-            <div className="tool-param-panel-header">
-                <div className="tool-param-breadcrumb">
-                    <span className="tool-param-breadcrumb-workflow" title={workflowName}>
-                        {workflowName}
-                    </span>
-                    <span className="tool-param-breadcrumb-sep" aria-hidden="true">
-                        ›
-                    </span>
-                    <span className="tool-param-breadcrumb-tool">
-                        {nodeData?.displayLabel || nodeData?.label || 'node'}
+        <section
+            ref={host}
+            className={'pe-editor ' + (tab ? 'pe-expanded' : 'pe-sidebar')}
+            aria-label={'Parameters for ' + nodeLabel}
+            onFocusCapture={(e) => {
+                const name = e.target.getAttribute('aria-label');
+                if (name && !e.target.closest('.pe-header,.pe-footer')) position.focus = name;
+            }}
+            onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    save();
+                }
+            }}
+        >
+            <header className="pe-header">
+                <div>
+                    <small>{workspace.name || 'Workspace'}</small>
+                    <h2>
+                        <i
+                            style={{
+                                background: custom ? 'var(--color-custom)' : pipeline ? 'var(--color-info)' : undefined,
+                            }}
+                        />
+                        {nodeLabel}
+                    </h2>
+                    <span>
+                        {tool?.fullName || step?.label || 'Parameters'}
+                        {tool?.cwlPath ? ' · ' + tool.cwlPath.split('/')[1].toUpperCase() : ''}
                     </span>
                 </div>
-                {onExpand && (
+                <button disabled={draft.saving} onClick={move}>
+                    {tab ? 'Return to sidebar' : pipeline ? 'Open in tab' : 'Expand'}
+                </button>
+            </header>
+            {custom && (
+                <div className="pe-step">
                     <button
-                        type="button"
-                        className="tool-param-panel-expand-btn"
-                        onClick={onExpand}
-                        title="Open in tab"
-                        aria-label="Open in tab"
+                        aria-label="Previous step"
+                        disabled={steps.indexOf(step) <= 0}
+                        onClick={() => navigate(steps.indexOf(step) - 1)}
                     >
-                        expand
+                        ←
                     </button>
-                )}
-            </div>
-
-            <div className="tool-param-panel-body" onClick={(e) => e.stopPropagation()}>
-                <div className="tool-param-panel-layout">
-                    <ToolParamPanelTOC sections={sections} activeId={displayActiveId} onJump={handleTocJump} />
-                    <div className="tool-param-panel-main" ref={setMainPaneEl}>
-                        <Form>
-                            {/* Docker Image */}
-                            {dockerImage && (
-                                <div className="param-section" id={`${instanceId}-section-docker`}>
-                                    <div className="param-section-header">Docker</div>
-                                    <div className="param-row">
-                                        <div className="param-row-main">
-                                            <span className="param-name">image</span>
-                                            <div className="param-control">
-                                                <TagDropdown
-                                                    value={dockerVersion}
-                                                    onChange={updateDockerVersion}
-                                                    onBlur={handleDockerBlur}
-                                                    tags={knownTags}
-                                                    placeholder="latest"
-                                                    isValid={versionValid}
-                                                    prefix={`${dockerImage}:`}
-                                                />
-                                            </div>
-                                        </div>
-                                        {versionWarning && <div className="docker-warning-text">{versionWarning}</div>}
-                                        <div className="docker-help-text">Select a tag or enter a custom version</div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Conditional expression builder */}
-                            <div className="param-section" id={`${instanceId}-section-when`}>
-                                <div className="param-section-header">Conditional (when)</div>
-                                <div className="param-row">
-                                    <div className="param-row-main">
-                                        <span className="param-name">trigger</span>
-                                        <div className="param-control">
-                                            <div className="when-builder-row">
-                                                <Form.Select
-                                                    size="sm"
-                                                    className="when-param-select"
-                                                    value={whenParam}
-                                                    onChange={(e) => {
-                                                        const name = e.target.value;
-                                                        applyEdit((f) => ({
-                                                            ...f,
-                                                            whenParam: name,
-                                                            whenCondition: name ? f.whenCondition : '',
-                                                        }));
-                                                    }}
-                                                >
-                                                    <option value="">None</option>
-                                                    {[...allParams.required, ...allParams.optional].map((p) => (
-                                                        <option key={p.name} value={p.name}>
-                                                            {p.name}
-                                                        </option>
-                                                    ))}
-                                                </Form.Select>
-                                                {whenParam && (
-                                                    <Form.Control
-                                                        type="text"
-                                                        size="sm"
-                                                        className={`when-condition-input${whenCondition.trim() ? ' filled' : ''}${whenWarning ? ' invalid' : ''}`}
-                                                        placeholder="== true"
-                                                        value={whenCondition}
-                                                        onChange={(e) => {
-                                                            const condition = e.target.value;
-                                                            applyEdit((f) => ({
-                                                                ...f,
-                                                                whenCondition: condition,
-                                                                whenTouched: true,
-                                                            }));
-                                                        }}
-                                                        onBlur={() =>
-                                                            applyEdit((f) =>
-                                                                f.whenTouched ? f : { ...f, whenTouched: true },
-                                                            )
-                                                        }
-                                                    />
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    {whenParam && whenCondition.trim() && !whenWarning && (
-                                        <div className="when-preview">
-                                            $(inputs.{whenParam} {whenCondition.trim()})
-                                        </div>
+                    <span>
+                        {step?.label} · {Math.max(0, steps.indexOf(step) + 1)} of {steps.length}
+                    </span>
+                    <button
+                        aria-label="Next step"
+                        disabled={steps.indexOf(step) >= steps.length - 1}
+                        onClick={() => navigate(steps.indexOf(step) + 1)}
+                    >
+                        →
+                    </button>
+                </div>
+            )}
+            {unavailable ? (
+                <div className="pe-empty">
+                    {!ready
+                        ? 'Loading tool definitions…'
+                        : !step
+                          ? 'No editable steps.'
+                          : step?._gap
+                            ? 'This pipeline step has no tool definition.'
+                            : 'Tool definition unavailable.'}
+                    {ready && tool?.cwlPath && (
+                        <button
+                            onClick={async () => {
+                                try {
+                                    await getToolDefinition(tool.cwlPath);
+                                    invalidateMergeCache();
+                                    update((d) => ({ ...d, error: null }));
+                                } catch (e) {
+                                    update((d) => ({ ...d, error: { message: e.message } }));
+                                }
+                            }}
+                        >
+                            Retry
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <div className="pe-layout">
+                    <nav aria-label="Parameter sections">
+                        <small>Sections</small>
+                        {groupNames
+                            .filter((g) => sections[g].length)
+                            .map((g) => (
+                                <div key={g}>
+                                    <button
+                                        aria-current={activeGroup === g ? 'location' : undefined}
+                                        disabled={!visible[g].length}
+                                        onClick={() => jump(g)}
+                                    >
+                                        {g}
+                                        <span>{visible[g].length}</span>
+                                    </button>
+                                    {activeGroup === g && ui.open[g] && (
+                                        <details>
+                                            <summary>Fields</summary>
+                                            {visible[g].map((n) => (
+                                                <button key={n} onClick={() => jump(g, n)}>
+                                                    {n}
+                                                </button>
+                                            ))}
+                                        </details>
                                     )}
-                                    {whenWarning && <div className="when-warning-text">{whenWarning}</div>}
-                                    <div className="when-help-text">
-                                        Select an input parameter, then write a condition (e.g., == true, &gt; 0.5, !=
-                                        null). Step only runs when the condition is true. Skipped steps produce null
-                                        outputs.
-                                    </div>
+                                </div>
+                            ))}
+                    </nav>
+                    <div
+                        ref={body}
+                        className="pe-scroll"
+                        onScroll={(e) => {
+                            position.scroll = e.currentTarget.scrollTop;
+                            const viewTop = e.currentTarget.getBoundingClientRect().top;
+                            const anchor = [...e.currentTarget.querySelectorAll('[data-field]')].find(
+                                (el) => el.getBoundingClientRect().bottom > viewTop,
+                            );
+                            position.anchor = anchor?.dataset.field;
+                            position.offset = anchor ? anchor.getBoundingClientRect().top - viewTop : 0;
+                            const top = e.currentTarget.getBoundingClientRect().top;
+                            const groups = [...e.currentTarget.querySelectorAll('[data-group]')];
+                            setActiveGroup(
+                                (groups.find((g) => g.getBoundingClientRect().bottom > top + 70) || groups.at(-1))
+                                    ?.dataset.group,
+                            );
+                        }}
+                    >
+                        <div className="pe-form">
+                            <div className="pe-search">
+                                <input
+                                    type="search"
+                                    aria-label="Find a setting"
+                                    placeholder="Find a setting"
+                                    value={ui.query}
+                                    onChange={(e) => changeUi({ query: e.target.value })}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            const g = groupNames.find((g) => visible[g].length);
+                                            if (g) jump(g, visible[g][0]);
+                                        }
+                                    }}
+                                />
+                                <div className="pe-filter">
+                                    {[false, true].map((c) => (
+                                        <button
+                                            key={String(c)}
+                                            aria-pressed={ui.changed === c}
+                                            onClick={() => changeUi({ changed: c })}
+                                        >
+                                            {c ? 'Changed' + (count ? ' (' + count + ')' : '') : 'All'}
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
-
-                            {/* Operation ordering for tools like fslmaths.
-                        OperationOrderPanel renders its own .operation-order-group with an internal
-                        label; toolParamPanel.css promotes that label to section-header treatment so
-                        the rhythm stays consistent without modifying the leaf widget.
-                        Wrapped in a `<section>` carrying the TOC scroll target id; gated on
-                        `orderPanelVisible` (≥2 active ops) so we don't render an empty anchor
-                        when the child would self-hide. */}
-                            {tool?.orderSensitive && orderPanelVisible && (
-                                <section id={`${instanceId}-section-op-order`}>
-                                    <OperationOrderPanel
-                                        allParams={[...allParams.required, ...allParams.optional]}
-                                        paramValues={paramValues}
-                                        wiredInputs={wiredInputs}
-                                        operationOrder={operationOrder}
-                                        onOrderChange={(names) => applyEdit((f) => ({ ...f, operationOrder: names }))}
-                                    />
-                                </section>
-                            )}
-
-                            {/* Scatter Method (visible only when 2+ scatter inputs active) */}
-                            {scatterMethodVisible && (
-                                <div className="param-section" id={`${instanceId}-section-scatter`}>
-                                    <div className="param-section-header">Scatter Method</div>
-                                    <div className="param-row">
-                                        <div className="param-row-main">
-                                            <span className="param-name">method</span>
-                                            <div className="param-control">
-                                                <Form.Select
-                                                    size="sm"
-                                                    className="scatter-method-select"
-                                                    value={scatterMethod}
-                                                    onChange={(e) => {
-                                                        const method = e.target.value;
-                                                        applyEdit((f) => ({ ...f, scatterMethod: method }));
-                                                    }}
-                                                >
-                                                    <option value="dotproduct">dotproduct</option>
-                                                    <option value="flat_crossproduct">flat_crossproduct</option>
-                                                    <option value="nested_crossproduct">nested_crossproduct</option>
-                                                </Form.Select>
-                                            </div>
-                                        </div>
-                                        <div className="scatter-method-help-text">
-                                            {scatterMethod === 'dotproduct' &&
-                                                'Pairs elements 1:1 across inputs (arrays must be the same length). [A,B] × [1,2] → (A,1), (B,2)'}
-                                            {scatterMethod === 'flat_crossproduct' &&
-                                                'Cartesian product of all inputs — results in a flat list. [A,B] × [1,2] → (A,1), (A,2), (B,1), (B,2)'}
-                                            {scatterMethod === 'nested_crossproduct' &&
-                                                'Cartesian product — results nested by the first input. [A,B] × [1,2] → [(A,1),(A,2)], [(B,1),(B,2)]'}
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Unified Parameter Pane.
-                        Each `.param-section` carries a stable id matching its TOC entry; each
-                        `.param-card` carries a `param-<group>-<name>` id so the TOC's indented
-                        leaf links and scroll-spy share a 1:1 map with the DOM. */}
-                            <div className="params-scroll scrollbar-thin">
-                                {[
-                                    { params: allParams.required, label: 'Required', group: 'required' },
-                                    { params: allParams.optional, label: 'Optional', group: 'optional' },
-                                ].map(
-                                    ({ params: sectionParams, label: sectionLabel, group: sectionGroup }) =>
-                                        sectionParams.length > 0 && (
-                                            <div
-                                                key={sectionLabel}
-                                                className="param-section"
-                                                id={`${instanceId}-section-params-${sectionGroup}`}
+                            {groupNames
+                                .filter((g) => visible[g].length)
+                                .map((g) => {
+                                    const open = ui.open[g] || filtered;
+                                    const n = visible[g].filter(changedField).length;
+                                    const hint = n
+                                        ? n + ' edited'
+                                        : g === 'Runtime'
+                                          ? tool.dockerImage + ':' + (read('docker') || 'latest')
+                                          : g === 'Execution'
+                                            ? [
+                                                  read('when') ? 'Conditional' : 'Always run',
+                                                  scatters.length
+                                                      ? 'Scatter · ' + scatters.join(', ')
+                                                      : ctx.isGatherNode
+                                                        ? 'Gather'
+                                                        : '',
+                                              ]
+                                                  .filter(Boolean)
+                                                  .join(' · ')
+                                            : String(visible[g].length);
+                                    return (
+                                        <section key={g} data-group={g}>
+                                            <button
+                                                className="pe-heading"
+                                                aria-expanded={!!open}
+                                                onClick={() => changeUi({ open: { ...ui.open, [g]: !open } })}
                                             >
-                                                <div className="param-section-header">{sectionLabel}</div>
-                                                {sectionParams.map((param) => {
-                                                    const wiredSources = wiredInputs?.get?.(param.name) || [];
-                                                    const isFileType = /^(File|Directory)(\[\])?$/.test(param.type);
-                                                    return (
-                                                        <div
-                                                            key={param.name}
-                                                            id={`${instanceId}-param-${sectionGroup}-${param.name}`}
-                                                            className={`param-card ${isFileType && wiredSources.length > 0 ? 'input-wired' : ''} ${expressionValues[param.name] ? 'has-expression' : ''} ${scatterToggles[param.name] ? 'has-scatter' : ''}`}
-                                                        >
-                                                            <div className="param-card-header">
-                                                                <div className="param-card-label">
-                                                                    <span className="param-name">{param.name}</span>
-                                                                    <span
-                                                                        className="param-type-badge"
-                                                                        title={
-                                                                            param.enumSymbols?.length
-                                                                                ? param.enumSymbols.join(', ')
-                                                                                : param.options?.length
-                                                                                  ? param.options.join(', ')
-                                                                                  : param.type
-                                                                        }
-                                                                    >
-                                                                        {param.type}
-                                                                    </span>
-                                                                </div>
-                                                                <ParamControl
-                                                                    param={param}
-                                                                    paramValues={paramValues}
-                                                                    updateParam={updateParam}
-                                                                    clampToBounds={clampToBounds}
-                                                                    expressionToggles={expressionToggles}
-                                                                    handleToggleFx={handleToggleFx}
-                                                                    scatterButton={buildScatterButton(param)}
-                                                                    nodeId={nodeId}
-                                                                />
-                                                                {tool?.orderSensitive &&
-                                                                    isFileType &&
-                                                                    wiredSources.length === 0 && (
-                                                                        <span
-                                                                            className={`operation-order-toggle ${operationOrder.includes(param.name) ? 'active' : ''}${!orderPanelVisible && !operationOrder.includes(param.name) ? ' disabled' : ''}`}
-                                                                            onClick={
-                                                                                !orderPanelVisible &&
-                                                                                !operationOrder.includes(param.name)
-                                                                                    ? undefined
-                                                                                    : () =>
-                                                                                          toggleFileInOrder(param.name)
-                                                                            }
-                                                                            title={
-                                                                                !orderPanelVisible &&
-                                                                                !operationOrder.includes(param.name)
-                                                                                    ? 'Set at least 2 operations before adding file inputs to the order'
-                                                                                    : operationOrder.includes(
-                                                                                            param.name,
-                                                                                        )
-                                                                                      ? 'Remove from operation order'
-                                                                                      : 'Add to operation order'
-                                                                            }
-                                                                        >
-                                                                            {operationOrder.includes(param.name)
-                                                                                ? '−'
-                                                                                : '+'}
-                                                                        </span>
-                                                                    )}
-                                                            </div>
-                                                            {isFileType && wiredSources.length === 1 && (
-                                                                <div className="input-source-single">
-                                                                    <span className="input-source">
-                                                                        from {wiredSources[0].sourceNodeLabel} /{' '}
-                                                                        {wiredSources[0].sourceOutput}
-                                                                        {(upstreamScatterInputs || new Set()).has(
-                                                                            param.name,
-                                                                        )
-                                                                            ? ' (scattered)'
-                                                                            : ''}
-                                                                    </span>
-                                                                </div>
-                                                            )}
-                                                            {isFileType && wiredSources.length > 1 && (
-                                                                <div className="input-source-multi-details">
-                                                                    <div className="input-source-multi-row">
-                                                                        <div className="input-source-multi-sources">
-                                                                            {wiredSources.map((src, i) => (
-                                                                                <span
-                                                                                    key={i}
-                                                                                    className="input-source input-source-detail"
-                                                                                >
-                                                                                    {src.sourceNodeLabel} /{' '}
-                                                                                    {src.sourceOutput}
-                                                                                    {(
-                                                                                        upstreamScatterInputs ||
-                                                                                        new Set()
-                                                                                    ).has(param.name)
-                                                                                        ? ' (scattered)'
-                                                                                        : ''}
-                                                                                </span>
-                                                                            ))}
-                                                                        </div>
-                                                                        <Form.Select
-                                                                            size="sm"
-                                                                            className="link-merge-select"
-                                                                            value={
-                                                                                linkMergeValues[param.name] ||
-                                                                                'merge_flattened'
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                updateLinkMerge(
-                                                                                    param.name,
-                                                                                    e.target.value,
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            <option value="merge_flattened">
-                                                                                merge_flattened
-                                                                            </option>
-                                                                            <option value="merge_nested">
-                                                                                merge_nested
-                                                                            </option>
-                                                                        </Form.Select>
-                                                                    </div>
-                                                                    <div className="merge-help-text">
-                                                                        flattened combines all into one list [x1, x2] —
-                                                                        nested preserves grouping per source [[x1],
-                                                                        [x2]]
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                            {expressionToggles[param.name] && (
-                                                                <ExpressionEditor
-                                                                    paramName={param.name}
-                                                                    paramType={param.type}
-                                                                    isFileType={isFileType}
-                                                                    value={expressionValues[param.name]}
-                                                                    onChange={(val) =>
-                                                                        updateExpression(param.name, val)
-                                                                    }
-                                                                    warning={expressionWarnings[param.name]}
-                                                                    isScattered={nodeData?.isScatterInherited === true}
-                                                                    showHelpText
-                                                                />
-                                                            )}
-                                                            {param.label && (
-                                                                <div className="param-description">{param.label}</div>
-                                                            )}
-                                                            {param.bounds && (
-                                                                <div className="param-bounds">
-                                                                    bounds: {param.bounds[0]} – {param.bounds[1]}
-                                                                </div>
-                                                            )}
-                                                            {param.hasDefault && (
-                                                                <div className="param-default-hint">
-                                                                    default: {String(param.defaultValue)}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        ),
-                                )}
-
-                                {!tool && (
-                                    <div className="param-section" id={`${instanceId}-section-params`}>
-                                        <div className="param-section-header">Parameters</div>
-                                        <div className="param-description" style={{ padding: '8px 0' }}>
-                                            Tool not fully defined — parameters unavailable.
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </Form>
+                                                <span aria-hidden="true">{open ? '⌄' : '›'}</span>
+                                                {g}
+                                                <small>{hint}</small>
+                                            </button>
+                                            {open && visible[g].map(renderSetting)}
+                                        </section>
+                                    );
+                                })}
+                            {noResults && (
+                                <div className="pe-empty">
+                                    {ui.changed && !query
+                                        ? count
+                                            ? 'No edits on this step'
+                                            : 'All changes saved'
+                                        : 'No matching settings'}
+                                    <button onClick={() => changeUi({ query: '', changed: false })}>
+                                        {query ? 'Clear search' : 'Show all settings'}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
-            </div>
-        </div>
+            )}
+            <footer className="pe-footer">
+                {error && (
+                    <div className="pe-error" role="alert">
+                        {error.fields
+                            ? error.fields === 1
+                                ? '1 setting needs attention. '
+                                : error.fields + ' settings need attention. '
+                            : ''}
+                        {error.message}
+                        {error.edit && (
+                            <button
+                                onClick={() =>
+                                    update((d) => {
+                                        const next = { ...d.edits };
+                                        delete next[editKey(error.edit.id, error.edit.kind, error.edit.key)];
+                                        return { ...d, edits: next, error: null };
+                                    })
+                                }
+                            >
+                                Discard this field edit
+                            </button>
+                        )}
+                    </div>
+                )}
+                {draft.closing ? (
+                    <div className="pe-close">
+                        <strong>Save your changes before closing?</strong>
+                        <div className="pe-actions">
+                            <button disabled={draft.saving} onClick={() => save(true)}>
+                                Save and close
+                            </button>
+                            <button onClick={discard}>Discard changes</button>
+                            <button onClick={() => update((d) => ({ ...d, closing: false }))}>Keep editing</button>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        <div role="status">
+                            <strong>
+                                {draft.saving
+                                    ? 'Saving…'
+                                    : count
+                                      ? count + ' unsaved change' + (count === 1 ? '' : 's')
+                                      : draft.saved
+                                        ? 'Saved to workflow'
+                                        : 'Up to date'}
+                            </strong>
+                            {count > 0 && <small>Preview shows saved values</small>}
+                            {draft.saved && !count && (
+                                <div className="pe-actions">
+                                    <button onClick={() => showOutput('cwl')}>View in CWL</button>
+                                    <button onClick={() => showOutput('yml')}>View job values</button>
+                                </div>
+                            )}
+                        </div>
+                        <button
+                            className="pe-save"
+                            disabled={!count || unavailable || draft.saving}
+                            onClick={() => save()}
+                        >
+                            Save to workflow
+                        </button>
+                    </>
+                )}
+            </footer>
+        </section>
     );
 }
-
-export default ToolParamPanel;

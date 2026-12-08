@@ -28,6 +28,7 @@ export function useToolParamContext(workspace, nodeId) {
         const empty = {
             wiredInputs: new Map(),
             upstreamScatterInputs: new Set(),
+            scatteredNodeIds: new Set(),
             isGatherNode: false,
             isScatterInherited: false,
         };
@@ -41,19 +42,20 @@ export function useToolParamContext(workspace, nodeId) {
         for (const edge of wsEdges) {
             if (edge.target !== nodeId) continue;
             const srcNode = nodeById.get(edge.source);
-            if (!srcNode) continue;
+            if (!srcNode || (srcNode.data?.isDummy && !srcNode.data?.isBIDS && !srcNode.data?.isStandardTemplate))
+                continue;
             for (const m of edge.data?.mappings || []) {
                 if (!wired.has(m.targetInput)) wired.set(m.targetInput, []);
                 wired.get(m.targetInput).push({
                     sourceNodeId: edge.source,
-                    sourceNodeLabel: srcNode.data?.label || srcNode.data?.displayLabel || 'unknown',
+                    sourceNodeLabel: srcNode.data?.displayLabel || srcNode.data?.label || 'unknown',
                     sourceOutput: m.sourceOutput,
                 });
             }
         }
 
         // Scatter propagation — same algorithm as workflowCanvas. Filter to real (non-dummy) nodes.
-        const realNodes = wsNodes.filter((n) => !n.data?.isDummy);
+        const realNodes = wsNodes.filter((n) => !n.data?.isDummy || n.data?.isBIDS);
         const realIds = new Set(realNodes.map((n) => n.id));
         const realEdges = wsEdges.filter((e) => realIds.has(e.source) && realIds.has(e.target));
         const arrayTypedInputs = buildArrayTypedInputs(realNodes);
@@ -64,6 +66,7 @@ export function useToolParamContext(workspace, nodeId) {
         );
         return {
             wiredInputs: wired,
+            scatteredNodeIds,
             upstreamScatterInputs: scatteredUpstreamInputs.get(nodeId) || new Set(),
             isGatherNode: gatherNodeIds.has(nodeId),
             isScatterInherited: scatteredNodeIds.has(nodeId),

@@ -1,3 +1,4 @@
+import { useParameterService, sessionKey } from '../context/ParameterEditorContext.jsx';
 import { useState, useRef, useCallback, useEffect, useMemo, isValidElement, cloneElement } from 'react';
 import { Group as PanelGroup, Panel, Separator as PanelResizeHandle } from 'react-resizable-panels';
 import TopBar from './TopBar';
@@ -155,6 +156,11 @@ function IDELayout({
                 // bids-modal | param-modal | tool-param-modal — node-scoped
                 const node = (ws.nodes || []).find((n) => n.id === t.nodeId);
                 base = node?.data?.displayLabel || node?.data?.label || 'node';
+                if (t.type !== 'bids-modal') {
+                    if ((ws.nodes || []).filter((n) => (n.data?.displayLabel || n.data?.label) === base).length > 1)
+                        base += ' · ' + node.id;
+                    base += ' · Params';
+                }
                 collides = true;
             }
             info.set(t.id, { base, wsLabel, collides });
@@ -227,6 +233,24 @@ function IDELayout({
         return qualifies(heldId) ? heldId : null;
     }, [activeWorkspace, getSelectedNode, activeSidebarTab, heldParamsNode]);
     const paramsDisabled = paramsNodeId === null;
+
+    const { store: parameterStore } = useParameterService();
+    const closeEditorTab = (tab) => {
+        if (['tool-param-modal', 'param-modal'].includes(tab.type)) {
+            const key = sessionKey(tab.workspaceId, tab.nodeId);
+            if (Object.keys(parameterStore.get(key).state.edits).length) {
+                parameterStore.update(key, (d) => ({ ...d, closing: true }));
+                onActivateTab('aux-' + tab.id);
+                return;
+            }
+        }
+        onCloseAuxTab?.(tab.id);
+    };
+    useEffect(() => {
+        const expand = () => sidebarRef.current?.expand();
+        window.addEventListener('parameter-return', expand);
+        return () => window.removeEventListener('parameter-return', expand);
+    }, [sidebarRef]);
 
     // Keep heldParamsNode on whatever the open Params tab is showing, and drop
     // it once the tab is left, so a closed tab is enabled by selection alone.
@@ -713,7 +737,21 @@ function IDELayout({
                                                                             draggable={false}
                                                                             onClick={(e) => {
                                                                                 e.stopPropagation();
-                                                                                onRemoveWorkspaceAt(i);
+                                                                                const pending = [
+                                                                                    ...parameterStore.entries,
+                                                                                ].some(
+                                                                                    ([k, entry]) =>
+                                                                                        JSON.parse(k)[0] === ws.id &&
+                                                                                        Object.keys(entry.state.edits)
+                                                                                            .length,
+                                                                                );
+                                                                                if (
+                                                                                    !pending ||
+                                                                                    window.confirm(
+                                                                                        'Discard unsaved parameter edits and close this workspace?',
+                                                                                    )
+                                                                                )
+                                                                                    onRemoveWorkspaceAt(i);
                                                                             }}
                                                                             title="Close workspace"
                                                                         >
@@ -781,7 +819,7 @@ function IDELayout({
                                                                         draggable={false}
                                                                         onClick={(e) => {
                                                                             e.stopPropagation();
-                                                                            if (onCloseAuxTab) onCloseAuxTab(t.id);
+                                                                            closeEditorTab(t);
                                                                         }}
                                                                         title="Close tab"
                                                                     >

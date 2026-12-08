@@ -49,7 +49,6 @@ const DEFAULT_VIEWPORT = { x: 0, y: 0, zoom: CANVAS_MAX_ZOOM };
 function WorkflowCanvas({
     workflowItems,
     updateCurrentWorkspaceItems,
-    onSetWorkflowData,
     onSetAddNode,
     currentWorkspaceIndex,
     workspaceId,
@@ -231,8 +230,10 @@ function WorkflowCanvas({
                     if (restoredData.isCustomWorkflow && restoredData.customWorkflowId && customWorkflows) {
                         const saved = customWorkflows.find((w) => w.id === restoredData.customWorkflowId);
                         if (saved) {
-                            const currentInternal = JSON.stringify(restoredData.internalNodes);
-                            const savedInternal = JSON.stringify(saved.nodes);
+                            const currentInternal = JSON.stringify(
+                                restoredData.internalNodes?.map((n) => [n.id, n.label]),
+                            );
+                            const savedInternal = JSON.stringify(saved.nodes?.map((n) => [n.id, n.label]));
                             if (
                                 currentInternal !== savedInternal ||
                                 JSON.stringify(restoredData.internalEdges || []) !==
@@ -243,7 +244,10 @@ function WorkflowCanvas({
                                 anyCustomSynced = true;
                                 Object.assign(restoredData, {
                                     label: saved.name,
-                                    internalNodes: structuredClone(saved.nodes),
+                                    internalNodes:
+                                        currentInternal === savedInternal
+                                            ? restoredData.internalNodes
+                                            : structuredClone(saved.nodes),
                                     internalEdges: structuredClone(saved.edges),
                                     boundaryNodes: { ...saved.boundaryNodes },
                                     hasValidationWarnings: saved.hasValidationWarnings,
@@ -310,59 +314,11 @@ function WorkflowCanvas({
         markForSync();
     };
 
-    // Tool-node parameters. ToolParamPanel calls this on every edit (there is
-    // no separate Save step).
-    const handleNodeUpdate = (nodeId, u) =>
-        updateNodeData(nodeId, (d) => ({
-            ...d,
-            parameters: u.params || u,
-            dockerVersion: u.dockerVersion || d.dockerVersion || 'latest',
-            scatterInputs: u.scatterInputs || d.scatterInputs || [],
-            scatterMethod: u.scatterMethod !== undefined ? u.scatterMethod : d.scatterMethod,
-            linkMergeOverrides: u.linkMergeOverrides || d.linkMergeOverrides || {},
-            whenExpression: u.whenExpression !== undefined ? u.whenExpression : d.whenExpression || '',
-            expressions: u.expressions || d.expressions || {},
-            operationOrder: u.operationOrder || d.operationOrder || [],
-            notes: u.notes ?? d.notes ?? '',
-        }));
-
-    const handleCustomNodeUpdate = (nodeId, u) =>
-        updateNodeData(nodeId, (d) => ({
-            ...d,
-            internalNodes: u.internalNodes || d.internalNodes,
-            notes: u.notes ?? d.notes ?? '',
-        }));
-
-    // Keep latest custom-workflow update handler in a ref for the aux-tab registration below.
-    const handleCustomNodeUpdateRef = useRef(handleCustomNodeUpdate);
-    handleCustomNodeUpdateRef.current = handleCustomNodeUpdate;
-    const handleNodeUpdateRef = useRef(handleNodeUpdate);
-    handleNodeUpdateRef.current = handleNodeUpdate;
-
-    // Register aux-tab save handlers for every BIDS / custom-workflow node currently on the canvas.
-    // We key by node id; the set of IDs (joined-sorted) is the only thing that needs to invalidate the effect.
+    // BIDS still saves through the canvas. Tool parameter saves go directly to the workspace.
     const bidsNodeIdsKey = useMemo(
         () =>
             nodes
                 .filter((n) => n.data?.isBIDS)
-                .map((n) => n.id)
-                .sort()
-                .join(','),
-        [nodes],
-    );
-    const customWfNodeIdsKey = useMemo(
-        () =>
-            nodes
-                .filter((n) => n.data?.isCustomWorkflow)
-                .map((n) => n.id)
-                .sort()
-                .join(','),
-        [nodes],
-    );
-    const toolNodeIdsKey = useMemo(
-        () =>
-            nodes
-                .filter((n) => !n.data?.isDummy && !n.data?.isBIDS && !n.data?.isCustomWorkflow)
                 .map((n) => n.id)
                 .sort()
                 .join(','),
@@ -379,27 +335,6 @@ function WorkflowCanvas({
         );
         return () => cleanups.forEach((c) => c && c());
     }, [bidsNodeIdsKey, registerSaveHandler]);
-    useEffect(() => {
-        const ids = customWfNodeIdsKey ? customWfNodeIdsKey.split(',') : [];
-        const cleanups = ids.map((nodeId) =>
-            registerSaveHandler('param-modal', nodeId, (updatedInternalNodes) => {
-                if (updatedInternalNodes) {
-                    handleCustomNodeUpdateRef.current(nodeId, { internalNodes: updatedInternalNodes });
-                }
-            }),
-        );
-        return () => cleanups.forEach((c) => c && c());
-    }, [customWfNodeIdsKey, registerSaveHandler]);
-    useEffect(() => {
-        const ids = toolNodeIdsKey ? toolNodeIdsKey.split(',') : [];
-        const cleanups = ids.map((nodeId) =>
-            registerSaveHandler('tool-param-modal', nodeId, (payload) => {
-                if (payload) handleNodeUpdateRef.current(nodeId, payload);
-            }),
-        );
-        return () => cleanups.forEach((c) => c && c());
-    }, [toolNodeIdsKey, registerSaveHandler]);
-
     const handleIONodeUpdate = (nodeId, u) =>
         updateNodeData(nodeId, (d) => ({
             ...d,
@@ -610,29 +545,17 @@ function WorkflowCanvas({
         });
     };
 
-    // Provide complete workflow data for exporting.
-    const getWorkflowData = () => ({
-        nodes: nodes.map((node) => ({
-            id: node.id,
-            data: node.data,
-            position: node.position,
-        })),
-        edges: edges.map((edge) => ({
-            id: edge.id, // Required for ReactFlow to manage edges
-            source: edge.source,
-            target: edge.target,
-            data: edge.data, // Include mapping data
-        })),
-    });
-
     useEffect(() => {
-        if (onSetWorkflowData) {
-            onSetWorkflowData(() => getWorkflowData);
-        }
-        // Reason: getWorkflowData is re-created each render and captures latest nodes/edges via closure; including it would cause infinite re-registration. We re-expose it on nodes/edges change so the parent sees a fresh closure.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [nodes, edges, onSetWorkflowData]);
-
+        const locate = (e) => {
+            if (e.detail.workspaceId !== workspaceId || !reactFlowInstance) return;
+            const n = reactFlowInstance.getNode(e.detail.id);
+            if (!n) return;
+            reactFlowInstance.fitView({ nodes: [n], maxZoom: 1.4, padding: 0.6 });
+            document.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"]`)?.focus({ preventScroll: true });
+        };
+        window.addEventListener('parameter-locate', locate);
+        return () => window.removeEventListener('parameter-locate', locate);
+    }, [workspaceId, reactFlowInstance]);
     useEffect(() => {
         if (onSetAddNode) {
             onSetAddNode(() => addNodeAtCenter);
