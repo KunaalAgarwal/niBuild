@@ -242,13 +242,6 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
         update((d) => ({ ...d, edits: {}, closing: false, saved: false, error: null }));
         close();
     }
-    function showOutput(type) {
-        openAuxTab({
-            workspaceId: workspace.id,
-            type,
-            initialState: { nodeId: custom ? nodeId + '__' + id : nodeId, setting: draft.savedFields?.[0] },
-        });
-    }
     function blurCheck(name, e) {
         if (e.currentTarget.contains(e.relatedTarget)) return;
         const changed = stepEdits.filter((x) => x.key === name);
@@ -638,17 +631,9 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                                     ? 'Saving…'
                                     : count
                                       ? count + ' unsaved change' + (count === 1 ? '' : 's')
-                                      : draft.saved
-                                        ? 'Saved to workflow'
-                                        : 'Up to date'}
+                                      : 'Up to date'}
                             </strong>
                             {count > 0 && <small>Preview shows saved values</small>}
-                            {draft.saved && !count && (
-                                <div className="pe-actions">
-                                    <button onClick={() => showOutput('cwl')}>View in CWL</button>
-                                    <button onClick={() => showOutput('yml')}>View job values</button>
-                                </div>
-                            )}
                         </div>
                         <button
                             className="pe-save"
