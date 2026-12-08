@@ -15,16 +15,17 @@ const fixture = {
     ],
 };
 async function assertControlAlignment(page, id) {
-    const n = page.locator(`.react-flow__node[data-id="${id}"]`);
-    const [body, top, bottom] = await Promise.all([
-        n.boundingBox(),
-        n.locator('.radial-tool-actions').boundingBox(),
-        page.locator(`.radial-add-row[data-rnode="${id}"]`).boundingBox(),
-    ]);
+    const bottomRow = page.locator(`.radial-add-row[data-rnode="${id}"]`);
+    await bottomRow.waitFor();
+    // Read all three bounds in one layout frame, including while zoom is animating.
+    const [body, top, bottom] = await bottomRow.evaluate((row) => {
+        const node = row.closest('.react-flow').querySelector(`.react-flow__node[data-id="${row.dataset.rnode}"]`);
+        return [node, node.querySelector('.radial-tool-actions'), row].map((el) => el.getBoundingClientRect().toJSON());
+    });
     const cx = (r) => r.x + r.width / 2;
     assert.ok(
         Math.abs(cx(top) - cx(body)) < 1 && Math.abs(cx(bottom) - cx(body)) < 1,
-        'Both action rows center on the node',
+        `Both action rows center on the node (${cx(top)}, ${cx(body)}, ${cx(bottom)})`,
     );
     assert.ok(
         Math.abs(top.width - bottom.width) < 1 && Math.abs(top.height - bottom.height) < 1,
@@ -107,8 +108,8 @@ try {
     await atPath(group.locator('.radial-strand path').first());
     await p.locator('.radial-strand').first().waitFor({ state: 'attached' });
     assert.equal(await p.locator('.radial-strand').count(), 3);
-    assert.equal(await p.locator('.radial-dot[data-rnode="a"]').count(), 2);
-    assert.equal(await p.locator('.radial-dot[data-rnode="b"]').count(), 3);
+    assert.equal(await p.locator('.radial-dot.connected[data-rnode="a"]').count(), 2);
+    assert.equal(await p.locator('.radial-dot.connected[data-rnode="b"]').count(), 3);
     const maskPaths = await p
         .locator('.radial-strand')
         .evaluateAll((es) =>
@@ -229,7 +230,8 @@ try {
     await p.locator('.react-flow__pane').click({ position: { x: 8, y: 8 } });
     await rest();
     await body('a').hover();
-    assert.equal(await dot('a', 'outputs', 'brain_skull').count(), 0);
+    assert.ok(await dot('a', 'outputs', 'brain_skull').evaluate((el) => el.classList.contains('available')));
+    assert.equal(await p.locator('.radial-preview').count(), 0);
     await pick('a', 'outputs', 'brain_mask');
     await pick('c', 'inputs', 'input');
     await p.locator('.radial-group').nth(1).waitFor();
@@ -346,6 +348,7 @@ try {
         if (i) await d.p.getByRole('button', { name: 'zoom in', exact: true }).click();
         await d.p.locator('.react-flow__node[data-id="b"]').hover();
         await assertControlAlignment(d.p, 'b');
+        assert.equal(await d.p.locator('.radial-layer').evaluate((el) => el.scrollLeft), 0);
         await d.p.locator('.radial-add[data-rnode="b"][data-side=inputs]').click();
         assert.ok((await d.p.getByRole('option').count()) >= 80);
         const paneBox = await d.p.locator('.react-flow').boundingBox(),

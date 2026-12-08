@@ -7,12 +7,12 @@
     --radial-focus: color-mix(in srgb, var(--border-focus) 52%, #d5f1ff);
 }
 
-/* All node types share the silver face. Only the fine rim carries the role color. */
+/* Pearl and blue-gray form the neutral face. Category accents tint both stops. */
 .workflow-canvas .react-flow__node-default:has(.radial-node) {
-    --radial-mid: var(--radial-surface);
-    --radial-top: color-mix(in srgb, var(--radial-mid) 94%, white);
-    --radial-base: color-mix(in srgb, var(--radial-mid) 97%, var(--radial-graphite));
-    --radial-rim: #777779;
+    --radial-top: #d9dde1;
+    --radial-base: #b4bcc5;
+    --radial-mid: color-mix(in srgb, var(--radial-top), var(--radial-base));
+    --radial-rim: #89929c;
     --radial-ink: #303033;
     --radial-secondary-ink: color-mix(in srgb, var(--radial-ink) 91%, var(--radial-mid));
     width: 104px;
@@ -20,21 +20,27 @@
     border-radius: 50%;
     padding: 0;
     background-color: var(--radial-base);
-    background-image: radial-gradient(ellipse at 30% 0%, var(--radial-top), var(--radial-mid) 52%, var(--radial-base));
+    background-image: linear-gradient(140deg, var(--radial-top), var(--radial-base));
     border: 1px solid var(--radial-rim);
     border-top-color: color-mix(in srgb, var(--radial-rim) 55%, var(--radial-top));
     box-shadow:
-        0 0 0 2px var(--radial-graphite),
+        inset 0 1px 0 #ffffff65,
+        0 0 0 1px #343a4155,
         0 2px 5px #0004;
 }
 .workflow-canvas .react-flow__node-default:has(.node-io) {
-    --radial-rim: color-mix(in srgb, var(--color-green-io) 36%, #777779);
+    --category: var(--color-green-io);
 }
 .workflow-canvas .react-flow__node-default:has(.node-custom-workflow) {
-    --radial-rim: color-mix(in srgb, var(--color-custom) 40%, #777779);
+    --category: var(--color-custom);
 }
 .workflow-canvas .react-flow__node-default:has(.node-pipeline) {
-    --radial-rim: color-mix(in srgb, var(--color-info) 40%, #777779);
+    --category: var(--color-info);
+}
+.workflow-canvas .react-flow__node-default:has(:is(.node-io, .node-custom-workflow, .node-pipeline)) {
+    --radial-top: color-mix(in srgb, var(--category) 25%, #d9dde1);
+    --radial-base: color-mix(in srgb, var(--category) 25%, #b4bcc5);
+    --radial-rim: color-mix(in srgb, var(--category) 72%, #686f77);
 }
 .workflow-canvas .react-flow__node-default:is(.selected, :focus-visible):has(.radial-node) {
     outline: 2px solid var(--radial-focus);
@@ -211,7 +217,8 @@
     inset: 0;
     z-index: 4;
     pointer-events: none;
-    overflow: hidden;
+    /* Offscreen port buttons must not scroll the overlay independently of the graph. */
+    overflow: clip;
     font-family: var(--font-ui);
     color: var(--text-primary);
 }
@@ -331,6 +338,12 @@
     border-radius: 50%;
     width: 9px;
     height: 9px;
+}
+.radial-dot.available::after {
+    width: 7px;
+    height: 7px;
+    border-color: #a1a6ac;
+    background: var(--bg-canvas);
 }
 .radial-dot.lit::after,
 .radial-dot:focus-visible::after {
@@ -480,4 +493,16 @@ button.radial-label:hover {
 .radial-confirm {
     overflow: auto;
     overscroll-behavior: contain;
+}
+
+.radial-step-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.radial-step-header strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { insideRing } from './geometry.js';
 
 function identify(el) {
     const port = el?.closest('[data-rnode]'),
@@ -77,7 +78,7 @@ export function useCanvasInspection(root, handlers) {
                 !el.closest('.react-flow__panel, .canvas-bottom-bar')
             ) {
                 for (const [node, b] of h.bounds) {
-                    if (((p.x - b.x) / (b.rx + 8)) ** 2 + ((p.y - b.y) / (b.ry + 8)) ** 2 <= 1) {
+                    if (insideRing(p, b, 8)) {
                         info.node = node;
                         break;
                     }

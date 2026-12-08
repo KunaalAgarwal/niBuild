@@ -1,3 +1,5 @@
+import { acceptsMultiple } from './radialMappings.js';
+import { buildArrayTypedInputs, computeScatteredNodes } from './scatterPropagation.js';
 import { getToolConfigSync } from './toolRegistry.js';
 import { checkExtensionCompatibility } from './extensionValidation.js';
 import { getTemplateById } from '../data/standardTemplates.js';
@@ -181,120 +183,68 @@ export const getToolIO = (nodeData) => {
 
     // Custom workflow nodes: aggregate IO from all internal non-dummy nodes
     if (isCustomWorkflow && internalNodes) {
-        const { internalEdges } = nodeData;
-        const nonDummyNodes = internalNodes.filter((n) => !n.isDummy);
-        const outputs = [];
-        const inputs = [];
-
-        // Build set of intermediate outputs consumed by downstream internal nodes
-        const consumedOutputs = new Set();
-        if (internalEdges) {
-            for (const edge of internalEdges) {
-                const srcNode = internalNodes.find((n) => n.id === edge.source);
-                const tgtNode = internalNodes.find((n) => n.id === edge.target);
-                if (srcNode && tgtNode && !srcNode.isDummy && !tgtNode.isDummy) {
-                    for (const m of edge.data?.mappings || []) {
-                        consumedOutputs.add(`${edge.source}/${m.sourceOutput}`);
-                    }
-                }
+        const steps = internalNodes.filter((n) => !n.isDummy);
+        const labels = new Map();
+        const counts = new Map();
+        const title = (n) => n.displayLabel || n.label;
+        for (const step of steps) counts.set(title(step), (counts.get(title(step)) || 0) + 1);
+        const seen = new Map();
+        for (const step of steps) {
+            const name = title(step),
+                ordinal = (seen.get(name) || 0) + 1;
+            seen.set(name, ordinal);
+            labels.set(step.id, counts.get(name) > 1 ? `${name} (${ordinal})` : name);
+        }
+        // Plain input placeholders expose an input to the parent. BIDS and template
+        // nodes already supply concrete values when the custom graph expands.
+        const sourceLabels = new Map(labels);
+        for (const n of internalNodes) if (n.isBIDS || n.isStandardTemplate) sourceLabels.set(n.id, title(n));
+        const sources = new Map();
+        const internalEdges = nodeData.internalEdges || [];
+        for (const edge of internalEdges) {
+            if (!sourceLabels.has(edge.source)) continue;
+            for (const mapping of edge.data?.mappings || []) {
+                const key = `${edge.target}/${mapping.targetInput}`;
+                if (!sources.has(key)) sources.set(key, []);
+                sources.get(key).push(`${sourceLabels.get(edge.source)} · ${mapping.sourceOutput}`);
             }
         }
-
-        nonDummyNodes.forEach((node, index) => {
-            const tool = getToolConfigSync(node.label);
-            if (!tool) return;
-
-            Object.entries(tool.outputs).forEach(([name, def]) => {
-                const namespacedName = `${node.id}/${name}`;
-                if (consumedOutputs.has(namespacedName)) return; // Skip intermediate outputs
-                outputs.push({
-                    name: namespacedName,
-                    type: def.type,
-                    label: def.label || name,
-                    description: def.description || def.label || name,
-                    extensions: def.extensions || [],
-                    enumSymbols: def.enumSymbols || null,
-                    group: node.label,
-                    groupIndex: index,
-                });
-            });
-
-            // Required inputs
-            Object.entries(tool.requiredInputs).forEach(([name, def]) => {
-                inputs.push({
-                    name: `${node.id}/${name}`,
-                    type: def.type,
-                    label: def.label || name,
-                    description: def.description || def.label || name,
-                    acceptedExtensions: def.acceptedExtensions || null,
-                    required: true,
-                    enumSymbols: def.enumSymbols || def.options || null,
-                    group: node.label,
-                    groupIndex: index,
-                });
-            });
-
-            // Optional inputs
-            Object.entries(tool.optionalInputs || {}).forEach(([name, def]) => {
-                inputs.push({
-                    name: `${node.id}/${name}`,
-                    type: def.type,
-                    label: def.label || name,
-                    description: def.description || def.label || name,
-                    acceptedExtensions: def.acceptedExtensions || null,
-                    required: false,
-                    enumSymbols: def.enumSymbols || def.options || null,
-                    group: node.label,
-                    groupIndex: index,
-                });
-            });
-        });
-
-        // Compute per-tool scatter/gather status for group header indicators
-        const groupInfo = {};
-        const scatteredIds = new Set();
-
-        // Phase 1: explicit scatter (nodes with scatterInputs)
-        nonDummyNodes.forEach((node) => {
-            if (node.scatterInputs?.length > 0) {
-                scatteredIds.add(node.id);
-                groupInfo[node.label] = { scattered: true };
-            }
-        });
-
-        // Phase 2: propagate scatter through internal edges
-        if (internalEdges && scatteredIds.size > 0) {
-            const queue = [...scatteredIds];
-            const visited = new Set(queue);
-            while (queue.length > 0) {
-                const srcId = queue.shift();
-                for (const edge of internalEdges) {
-                    if (edge.source !== srcId || visited.has(edge.target)) continue;
-                    const tgtNode = nonDummyNodes.find((n) => n.id === edge.target);
-                    if (!tgtNode) continue;
-                    const tgtTool = getToolConfigSync(tgtNode.label);
-                    if (!tgtTool) continue;
-                    const mappings = edge.data?.mappings || [];
-                    if (mappings.length === 0) continue;
-                    // Check if ALL mapped inputs are array types (gather) vs any scalar (scatter inherit)
-                    const allArray = mappings.every((m) => {
-                        const inputDef =
-                            tgtTool.requiredInputs?.[m.targetInput] || tgtTool.optionalInputs?.[m.targetInput];
-                        return inputDef?.type?.includes('[]');
+        const graph = internalNodes.map((n) => ({ id: n.id, data: n }));
+        const { scatteredNodeIds } = computeScatteredNodes(graph, internalEdges, buildArrayTypedInputs(graph));
+        const io = { inputs: [], outputs: [], isCustomWorkflow: true, isGeneric: false };
+        for (const step of steps) {
+            if (!getToolConfigSync(step.label)) continue;
+            const ports = getToolIO({ label: step.label });
+            for (const side of ['inputs', 'outputs']) {
+                for (const port of ports[side]) {
+                    const name = `${step.id}/${port.name}`;
+                    const owners = side === 'inputs' ? sources.get(name) || [] : [];
+                    const multi = acceptsMultiple(port, step, owners);
+                    io[side].push({
+                        ...port,
+                        name,
+                        shortName: port.name,
+                        stepId: step.id,
+                        stepName: labels.get(step.id),
+                        internallyWired: owners.length > 0,
+                        multiple: multi,
+                        blocked: owners.length && !multi ? `Wired inside from ${owners.join(', ')}` : undefined,
+                        scattered: scatteredNodeIds.has(step.id),
                     });
-                    if (allArray) {
-                        groupInfo[tgtNode.label] = { ...(groupInfo[tgtNode.label] || {}), gathered: true };
-                    } else {
-                        scatteredIds.add(tgtNode.id);
-                        visited.add(tgtNode.id);
-                        groupInfo[tgtNode.label] = { ...(groupInfo[tgtNode.label] || {}), scattered: true };
-                        queue.push(tgtNode.id);
-                    }
                 }
             }
         }
-
-        return { outputs, inputs, isGeneric: false, isCustomWorkflow: true, groupInfo };
+        for (const side of ['inputs', 'outputs']) {
+            const names = new Set(),
+                repeated = new Set();
+            for (const p of io[side]) {
+                if (names.has(p.shortName)) repeated.add(p.shortName);
+                names.add(p.shortName);
+            }
+            for (const p of io[side])
+                p.displayName = repeated.has(p.shortName) ? `${p.stepName} · ${p.shortName}` : p.shortName;
+        }
+        return io;
     }
 
     const tool = getToolConfigSync(toolLabel);

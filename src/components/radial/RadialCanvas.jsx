@@ -57,6 +57,24 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             ),
         [nodes],
     );
+    const previews = useMemo(() => {
+        const result = new Map();
+        // Prefer ports used to pass files, then keep required inputs and catalog order.
+        const rank = (p) => (/^(File|Directory)/.test(p.type) ? 0 : 2) + (p.required ? 0 : 1);
+        for (const [id, io] of catalog) {
+            result.set(
+                id,
+                Object.fromEntries(
+                    sides.map((side) => {
+                        const available = io[side].filter((p) => !p.blocked);
+                        if (side === 'inputs') available.sort((a, b) => rank(a) - rank(b));
+                        return [side, available.slice(0, 3).map((p) => p.name)];
+                    }),
+                ),
+            );
+        }
+        return result;
+    }, [catalog]);
     const { groups, connected, incoming } = useMemo(() => indexMappings(edges, catalog), [edges, catalog]);
     const [pins, setPins] = useState([]),
         [selected, select] = useState(null),
@@ -104,6 +122,10 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         }
     }, [touchBody]);
     const info = (p) => catalog.get(p.node)?.[p.side]?.find((port) => port.name === p.name);
+    const caption = (p, full = false) => {
+        const meta = info(p);
+        return full && meta?.stepId ? `${meta.stepName} · ${meta.shortName}` : meta?.displayName || p.name;
+    };
     const pinned = pins.filter((id) => groups.has(id));
     const chosen = groups.get(selected?.group)?.strands.get(selected?.key);
     const direct = hover.name ? hover : focus.name ? focus : null;
@@ -184,7 +206,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                     ?.querySelector(`.radial-group[data-rgroup="${CSS.escape(m.group)}"]`)
                     ?.focus({ preventScroll: true }),
             );
-        notify(`Disconnected ${m.from.name} → ${m.to.name}`);
+        notify(`Disconnected ${caption(m.from, true)} → ${caption(m.to, true)}`);
     }
     function escape() {
         if (wire) {
@@ -210,6 +232,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         return false;
     }
     function check(p) {
+        if (info(p)?.blocked) return { compatible: false, reason: info(p).blocked };
         if (!wire) return { compatible: true };
         if (wire.node === p.node) return { compatible: false, reason: 'Choose a port on another node.' };
         if (wire.side === p.side) return { compatible: false, reason: 'Connect an output to an input.' };
@@ -217,12 +240,14 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         const out = info(from),
             input = info(to);
         if (!out || !input) return { compatible: false, reason: 'This port is no longer available.' };
+        if (input.blocked) return { compatible: false, reason: input.blocked };
         return checkTypeCompatibility(
             out.type,
             input.type,
             out.extensions,
             input.acceptedExtensions,
-            scattered.has(from.node) && !(catalog.get(from.node)?.isBIDS && from.name === 'bids_directory'),
+            out.scattered ??
+                (scattered.has(from.node) && !(catalog.get(from.node)?.isBIDS && from.name === 'bids_directory')),
         );
     }
     function highlight(m) {
@@ -234,13 +259,17 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         commit(editMappings(edges, catalog, remove, add));
         stopWire();
         highlight(add);
-        notify(`Connected ${add.from.name} → ${add.to.name}${reason ? ' · ' + reason : ''}`);
+        notify(`Connected ${caption(add.from, true)} → ${caption(add.to, true)}${reason ? ' · ' + reason : ''}`);
     }
     function choose(p, keyboard = false) {
         if (replacement) return;
         if (!wire) {
             if (!info(p)) {
                 notify('This saved port is no longer available.');
+                return;
+            }
+            if (info(p).blocked) {
+                notify(info(p).blocked);
                 return;
             }
             setMessage('');
@@ -258,7 +287,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         if (from.side !== to.side && groups.get(group)?.strands.has(key)) {
             stopWire();
             highlight(add);
-            notify(`Already connected: ${from.name} → ${to.name}`);
+            notify(`Already connected: ${caption(from, true)} → ${caption(to, true)}`);
             if (keyboard) restore(p.node);
             return;
         }
@@ -268,7 +297,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             return;
         }
         const old = incoming.get(portKey(to)) || [];
-        if (old.length && !acceptsMultiple(info(to), internals.get(to.node)?.data, old)) {
+        if (old.length && !info(to)?.multiple && !acceptsMultiple(info(to), internals.get(to.node)?.data, old)) {
             setPicker(null);
             setReplacement({ add, old, reason: result.reason, keyboard });
             return;
@@ -293,7 +322,9 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         const points = new Map();
         for (const [node, b] of bounds) {
             for (const side of sides) {
-                const names = [...(connected.get(node)?.[side] || [])];
+                const names = [
+                    ...new Set([...(previews.get(node)?.[side] || []), ...(connected.get(node)?.[side] || [])]),
+                ];
                 const temp = wire?.node === node && wire.side === side ? wire.name : undefined;
                 for (const [name, xy] of portPositions(b, names, temp, side)) {
                     const p = end(node, side, name);
@@ -302,7 +333,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             }
         }
         return points;
-    }, [bounds, connected, wire]);
+    }, [bounds, connected, previews, wire]);
     const spot = (p) => p && positions.get(portKey(p));
     const hoveredGroup = groups.get(hover.group),
         focusedGroup = groups.get(focus.group);
@@ -351,6 +382,8 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             target.slope += backwards ? -1 : -direction;
         }
     }
+    for (const id of nearby)
+        for (const side of sides) for (const name of previews.get(id)?.[side] || []) label(end(id, side, name));
     const obstacles = [...bounds.values()].map((b) => ({ x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h }));
     // Text should never cover the visible dots, including a neighbor’s opposite port.
     for (const p of positions.values()) obstacles.push({ x: p.x - 6, y: p.y - 6, w: 12, h: 12 });
@@ -378,6 +411,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                         active={activeFor(g)}
                         inspected={direct}
                         selected={chosen?.group === g.id ? chosen : null}
+                        caption={caption}
                         spot={spot}
                         activate={activate}
                         toggle={toggle}
@@ -424,12 +458,13 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             })}
             {[...positions].map(([key, p]) => {
                 const lit = emphasis.has(key);
+                const saved = connected.get(p.node)?.[p.side]?.has(p.name);
                 return (
                     <button
                         key={key}
-                        className={`radial-dot nodrag nopan ${lit ? 'lit' : ''}`}
+                        className={`radial-dot nodrag nopan ${saved ? 'connected' : 'available'} ${lit ? 'lit' : ''}`}
                         style={pointStyle(p)}
-                        aria-label={`${bounds.get(p.node)?.label} ${p.side === 'inputs' ? 'input' : 'output'} ${p.name}`}
+                        aria-label={`${bounds.get(p.node)?.label} ${p.side === 'inputs' ? 'input' : 'output'} ${caption(p, true)}`}
                         aria-describedby={
                             direct && key === portKey(direct) && !wire ? 'radial-port-description' : undefined
                         }
@@ -451,7 +486,8 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             })}
             {[...labels].map(([key, { dot, strand, detail, group, slope }]) => {
                 const meta = detail ? info(dot) || {} : null;
-                const w = detail ? Math.min(200, width - 8) : Math.ceil(dot.name.length * 7.3) + 2,
+                const text = caption(dot, detail);
+                const w = detail ? Math.min(200, width - 8) : Math.ceil(text.length * 7.3) + 2,
                     h = detail ? 74 : 16;
                 const box = placeLabel(dot, dot.side, w, h, view, obstacles, { persistent: !detail, below: slope < 0 });
                 if (!box && !detail) return null;
@@ -486,7 +522,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                                   : undefined
                         }
                     >
-                        <span>{dot.name}</span>
+                        <span>{text}</span>
                         {detail && (
                             <>
                                 <span id="radial-port-description">
@@ -507,7 +543,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                         left: clamp(action.x, 50, width - 50),
                         top: clamp(action.y + 14, 10, height - 16),
                     }}
-                    aria-label={`Disconnect ${chosen.from.name} from ${chosen.to.name}`}
+                    aria-label={`Disconnect ${caption(chosen.from, true)} from ${caption(chosen.to, true)}`}
                     onClick={() => disconnect(chosen)}
                 >
                     Disconnect
@@ -543,10 +579,12 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                     data-rnode={confirm.to.node}
                     style={popupPosition(bounds.get(confirm.to.node), Math.min(244, width - 8), 108, 'inputs', view)}
                 >
-                    <strong>Replace source for {confirm.to.name}?</strong>
+                    <strong>Replace source for {caption(confirm.to, true)}?</strong>
                     <p>
-                        {replacement.old.map((m) => bounds.get(m.from.node)?.label + '.' + m.from.name).join(', ')} →{' '}
-                        {bounds.get(confirm.from.node)?.label}.{confirm.from.name}
+                        {replacement.old
+                            .map((m) => bounds.get(m.from.node)?.label + '.' + caption(m.from, true))
+                            .join(', ')}{' '}
+                        → {bounds.get(confirm.from.node)?.label}.{caption(confirm.from, true)}
                     </p>
                     <button
                         autoFocus={replacement.keyboard}

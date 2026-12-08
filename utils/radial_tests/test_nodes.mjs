@@ -11,7 +11,8 @@ const node = (p, id) => p.locator(`.react-flow__node[data-id="${id}"]`);
 async function pick(p, id, side, name) {
     await node(p, id).hover();
     await p.locator(`.radial-add[data-rnode="${id}"][data-side="${side}"]`).click();
-    await p.getByRole('combobox').fill(name);
+    if (id === 'custom') await p.locator(`[data-step-row][data-name="${name.split('/')[0]}"]`).click();
+    await p.getByRole('combobox').fill(name.split('/').at(-1));
     await p.locator(`[data-port-row][data-name="${name}"]`).click();
 }
 async function readCWL(p) {
@@ -28,7 +29,12 @@ try {
     const errors = [];
     p.on('pageerror', (err) => errors.push(err.message));
     await count(p, '.radial-ring', 6);
-    assert.equal(await p.locator('.radial-dot').count(), 0);
+    assert.equal(await p.locator('.radial-dot.connected').count(), 0);
+    assert.equal(await p.locator('.radial-dot.available[data-rnode=bet]').count(), 6);
+    await node(p, 'bet').hover();
+    await count(p, '.radial-label[data-rnode=bet]', 6);
+    await p.mouse.move(3, 3);
+    await count(p, '.radial-label', 0);
     for (const [from, out, to, input] of links) {
         await pick(p, from, 'outputs', out);
         await pick(p, to, 'inputs', input);
@@ -165,7 +171,7 @@ try {
                     n.offsetWidth !== n.offsetHeight ||
                     s.borderTopLeftRadius !== '50%'
                 )
-                    throw new Error('Noncircular ' + n.dataset.id);
+                    throw new Error('Unexpected node shape ' + n.dataset.id);
                 return [n.dataset.id, [s.backgroundColor, s.backgroundImage, s.borderTopColor]];
             }),
         ),
@@ -173,10 +179,7 @@ try {
     assert.deepEqual(palette.in, palette.out);
     assert.deepEqual(palette.in, palette.bids);
     assert.deepEqual(palette.in, palette.template);
-    // Role colors belong on the rim; the fill and shading stay the same on every node.
-    for (const [fill, shading] of Object.values(palette)) {
-        assert.deepEqual([fill, shading], palette.bet.slice(0, 2));
-    }
+    assert.equal(new Set(['in', 'bet', 'custom', 'pipeline'].map((k) => palette[k][1])).size, 4);
     assert.equal(new Set(['in', 'bet', 'custom', 'pipeline'].map((k) => palette[k][2])).size, 4);
     if (process.env.PREVIOUS_COLORS)
         assert.deepEqual(palette, JSON.parse(await readFile(process.env.PREVIOUS_COLORS, 'utf8')));

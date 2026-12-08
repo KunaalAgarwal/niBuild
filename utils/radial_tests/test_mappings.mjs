@@ -9,7 +9,7 @@ import {
     portKey,
     acceptsMultiple,
 } from '../../src/utils/radialMappings.js';
-import { portPositions, placeLabel, popupPosition } from '../../src/components/radial/geometry.js';
+import { insideRing, portPositions, placeLabel, popupPosition } from '../../src/components/radial/geometry.js';
 
 const edge = (id, source, target, pairs) => ({
     id,
@@ -123,6 +123,24 @@ test('saved ports mirror across the centerline with equal angular spacing on bot
             assert.ok(
                 Math.abs(Math.atan2(r.y - b.y, r.x - b.x) - (((i + 1) * Math.PI) / (n + 1) - Math.PI / 2)) < 1e-10,
             );
+        }
+    }
+});
+
+test('port anchors lie on the same contour used for circular hover detection', () => {
+    for (const zoom of [0.5, 1, 1.5]) {
+        const b = { x: 10, y: 12, rx: 62 * zoom, ry: 62 * zoom };
+        for (const side of ['inputs', 'outputs']) {
+            const ports = portPositions(
+                b,
+                Array.from({ length: 12 }, (_, i) => String(i)),
+                'extra',
+                side,
+            );
+            for (const p of ports.values()) {
+                assert.ok(insideRing(p, b));
+                assert.equal(insideRing({ x: b.x + (p.x - b.x) * 1.001, y: b.y + (p.y - b.y) * 1.001 }, b), false);
+            }
         }
     }
 });

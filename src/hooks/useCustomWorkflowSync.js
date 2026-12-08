@@ -51,6 +51,7 @@ export function useCustomWorkflowSync(nodes, customWorkflows, setNodes, setEdges
                     );
                 if (
                     nodesMatch &&
+                    JSON.stringify(node.data.internalEdges || []) === JSON.stringify(saved.edges || []) &&
                     node.data.label === saved.name &&
                     node.data.hasValidationWarnings === saved.hasValidationWarnings
                 ) {
@@ -63,7 +64,7 @@ export function useCustomWorkflowSync(nodes, customWorkflows, setNodes, setEdges
                     data: {
                         ...node.data,
                         label: saved.name,
-                        internalNodes: structuredClone(saved.nodes),
+                        internalNodes: nodesMatch ? cur : structuredClone(saved.nodes),
                         internalEdges: structuredClone(saved.edges),
                         boundaryNodes: { ...saved.boundaryNodes },
                         hasValidationWarnings: saved.hasValidationWarnings,

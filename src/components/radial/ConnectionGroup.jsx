@@ -19,6 +19,7 @@ export default function ConnectionGroup({
     inspected,
     selected,
     spot,
+    caption,
     activate,
     toggle,
     cycle,
@@ -40,7 +41,9 @@ export default function ConnectionGroup({
             data-rgroup={group.id}
             className="radial-group"
             aria-pressed={pinned}
-            aria-label={summary + (announced ? `, ${announced.from.name} to ${announced.to.name}` : '')}
+            aria-label={
+                summary + (announced ? `, ${caption(announced.from, true)} to ${caption(announced.to, true)}` : '')
+            }
             aria-keyshortcuts="Enter Space ArrowUp ArrowDown Delete Escape"
             onKeyDown={(e) => {
                 if (['Enter', ' '].includes(e.key)) {

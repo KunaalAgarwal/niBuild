@@ -235,6 +235,8 @@ function WorkflowCanvas({
                             const savedInternal = JSON.stringify(saved.nodes);
                             if (
                                 currentInternal !== savedInternal ||
+                                JSON.stringify(restoredData.internalEdges || []) !==
+                                    JSON.stringify(saved.edges || []) ||
                                 restoredData.label !== saved.name ||
                                 restoredData.hasValidationWarnings !== saved.hasValidationWarnings
                             ) {

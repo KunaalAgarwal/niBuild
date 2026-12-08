@@ -12,6 +12,11 @@ export function nodeBounds(node, [tx, ty, zoom]) {
         ry: h / 2 + 10 * zoom,
     };
 }
+export function insideRing(point, bounds, pad = 0) {
+    const dx = (point.x - bounds.x) / (bounds.rx + pad);
+    const dy = (point.y - bounds.y) / (bounds.ry + pad);
+    return dx * dx + dy * dy <= 1 + 1e-12;
+}
 export function portPositions(bounds, names, extra, side) {
     const spots = new Map();
     // Divide each semicircle into equal intervals, including the gaps at the poles.
@@ -23,12 +28,12 @@ export function portPositions(bounds, names, extra, side) {
         angles.push((limits[i] + limits[i + 1]) / 2);
         names = [...names, extra];
     }
-    names.forEach((name, i) =>
+    names.forEach((name, i) => {
         spots.set(name, {
             x: bounds.x + (side === 'inputs' ? -1 : 1) * Math.cos(angles[i]) * bounds.rx,
             y: bounds.y + Math.sin(angles[i]) * bounds.ry,
-        }),
-    );
+        });
+    });
     return spots;
 }
 // Route a backwards edge around its endpoints. A single horizontal cubic

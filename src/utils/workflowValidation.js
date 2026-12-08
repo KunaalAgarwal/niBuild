@@ -32,7 +32,7 @@ export function computeProblems(nodes, edges, workspaceStatus) {
         }
 
         for (const input of io.inputs) {
-            if (!input.required) continue;
+            if (!input.required || input.internallyWired) continue;
             if (wiredInputs.has(input.name)) continue;
 
             const baseType = getBaseType(input.type);
