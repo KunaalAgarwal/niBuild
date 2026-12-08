@@ -21,6 +21,7 @@ const CWL_PREVIEW_MIN_SIZE = '320px'; // ~35 chars of code per line; header on o
 // opens at twice that width for them.
 const SIDEBAR_TOOLS_DEFAULT_SIZE = '20%';
 const SIDEBAR_WIDE_SIZE = '40%';
+const SIDEBAR_STAGED_SIZE = '20%';
 
 // Display label for a workspace tab; unnamed workspaces get an index-based
 // fallback. The TopBar reads the same helper so the two can never disagree.
@@ -277,7 +278,13 @@ function IDELayout({
         if (sizedSidebarView.current === sidebarView) return;
         sizedSidebarView.current = sidebarView;
         enableAnimation();
-        panel.resize(sidebarView === 'menu' ? toolsSidebarSize.current : SIDEBAR_WIDE_SIZE);
+        panel.resize(
+            sidebarView === 'menu'
+                ? toolsSidebarSize.current
+                : sidebarView === 'staged'
+                  ? SIDEBAR_STAGED_SIZE
+                  : SIDEBAR_WIDE_SIZE,
+        );
     }, [sidebarView, sidebarCollapsed, sidebarRef, enableAnimation]);
 
     const prevLogLen = useRef(0);

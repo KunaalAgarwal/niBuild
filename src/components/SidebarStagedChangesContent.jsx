@@ -252,12 +252,24 @@ function Section({ title, counts, children }) {
                 className={`sc-section-header${total === 0 ? ' empty' : ''}`}
                 onClick={total > 0 ? () => setCollapsed((c) => !c) : undefined}
             >
-                <span className={`sc-chevron${open ? ' expanded' : ''}`}>&#9654;</span>
+                <span className={`sc-chevron${open ? ' expanded' : ''}`}>
+                    <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    >
+                        <polyline points="6 4 10 8 6 12" />
+                    </svg>
+                </span>
                 <span className="sc-section-title">{title}</span>
                 {counts.added > 0 && <span className="sc-badge added">+{counts.added}</span>}
                 {counts.removed > 0 && <span className="sc-badge removed">-{counts.removed}</span>}
                 {counts.modified > 0 && <span className="sc-badge modified">~{counts.modified}</span>}
-                {total === 0 && <span className="sc-section-empty">No changes</span>}
             </div>
             {open && <div className="sc-section-body">{children}</div>}
         </div>
@@ -300,8 +312,8 @@ function BindingDiff({ workspace, savedWorkflow, kind, onUpdate, onRevert }) {
                     {savedWorkflow.name}
                 </div>
                 <div className="sc-binding-actions">
-                    <button className="sc-action-btn sc-action-update" onClick={onUpdate} title={`Update ${kindLabel}`}>
-                        Update
+                    <button className="sc-action-btn sc-action-accept" onClick={onUpdate} title={`Accept ${kindLabel}`}>
+                        Accept
                     </button>
                     <button
                         className="sc-action-btn sc-action-revert"
