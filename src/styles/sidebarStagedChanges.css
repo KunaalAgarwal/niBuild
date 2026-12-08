@@ -84,14 +84,16 @@
 
 .sc-binding-header {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
     gap: 4px;
-    padding: 8px 12px;
+    padding: 6px 8px;
 }
 
 .sc-binding-name {
     font-family: var(--font-mono);
-    font-size: var(--size-sm);
+    font-size: var(--size-xl);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
     overflow: hidden;
@@ -115,7 +117,7 @@
     height: 22px;
     padding: 0 8px;
     font-family: var(--font-ui);
-    font-size: var(--size-2xs);
+    font-size: var(--size-xs);
     font-weight: var(--weight-medium);
     color: var(--text-muted);
     background: transparent;
@@ -129,8 +131,8 @@
 }
 
 .sc-action-btn:hover {
-    color: var(--text-primary);
-    background-color: rgba(255, 255, 255, 0.06);
+    font-weight: var(--weight-semibold);
+    background-color: transparent;
     transform: none;
     box-shadow: none;
 }
@@ -147,6 +149,7 @@
 .sc-binding-body {
     display: flex;
     flex-direction: column;
+    padding-top: 4px;
     padding-bottom: 4px;
 }
 
@@ -154,22 +157,17 @@
    VS Code "view section" header: a 22px row with a chevron twisty, an
    uppercase mono label, and count badges flushed right. */
 .sc-section + .sc-section {
-    margin-top: 1px;
+    margin-top: 4px;
 }
 
 .sc-section-header {
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 22px;
-    padding: 0 12px 0 10px;
+    height: 28px;
+    padding: 2px 8px 2px 6px;
     cursor: pointer;
     user-select: none;
-    transition: background-color var(--transition-fast);
-}
-
-.sc-section-header:hover {
-    background-color: rgba(255, 255, 255, 0.06);
 }
 
 /* A section with nothing to list has nothing to expand. */
@@ -177,20 +175,21 @@
     cursor: default;
 }
 
-.sc-section-header.empty:hover {
-    background-color: transparent;
+.sc-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    color: var(--text-muted);
 }
 
-.sc-chevron {
-    flex-shrink: 0;
-    width: 14px;
-    font-size: 9px;
-    line-height: 1;
-    color: var(--text-muted);
+.sc-chevron svg {
     transition: transform var(--transition-fast);
 }
 
-.sc-chevron.expanded {
+.sc-chevron.expanded svg {
     transform: rotate(90deg);
 }
 
@@ -198,11 +197,11 @@
     flex: 1 1 auto;
     min-width: 0;
     font-family: var(--font-mono);
-    font-size: var(--size-2xs);
+    font-size: var(--size-sm);
     font-weight: var(--weight-bold);
     text-transform: uppercase;
     letter-spacing: var(--tracking-wide);
-    color: var(--text-muted);
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -213,7 +212,7 @@
 .sc-badge {
     flex-shrink: 0;
     font-family: var(--font-mono);
-    font-size: var(--size-2xs);
+    font-size: var(--size-sm);
     font-weight: var(--weight-semibold);
     line-height: 1;
 }
@@ -232,17 +231,17 @@
 
 .sc-section-empty {
     flex-shrink: 0;
-    font-size: var(--size-2xs);
+    font-size: var(--size-xs);
     font-style: italic;
     color: var(--text-disabled);
 }
 
-/* Content starts under the section title (10px inset + 14px chevron + 4px gap). */
+/* Content starts under the section title. */
 .sc-section-body {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 2px 12px 8px 28px;
+    gap: 4px;
+    padding: 2px 8px 6px 20px;
 }
 
 /* ── Added / Removed / Modified groups ────────────────────────
@@ -255,7 +254,7 @@
 .sc-group-label {
     padding: 2px 0;
     font-family: var(--font-mono);
-    font-size: var(--size-2xs);
+    font-size: var(--size-xs);
     font-weight: var(--weight-semibold);
     text-transform: uppercase;
     letter-spacing: var(--tracking-wide);
@@ -279,13 +278,13 @@
 .sc-item {
     display: flex;
     flex-direction: column;
-    padding-left: 12px;
+    padding: 3px 0 3px 6px;
 }
 
 .sc-item-name {
-    padding: 2px 0;
+    padding: 1px 0;
     font-family: var(--font-mono);
-    font-size: var(--size-sm);
+    font-size: var(--size-md);
     font-weight: var(--weight-medium);
     line-height: 1.4;
     color: var(--text-primary);
@@ -310,10 +309,9 @@
     column-gap: 10px;
     row-gap: 2px;
     margin: 0 0 4px 1px;
-    padding: 1px 0 1px 10px;
-    border-left: 1px solid var(--border-subtle);
+    padding: 1px 0 1px 8px;
     font-family: var(--font-mono);
-    font-size: var(--size-2xs);
+    font-size: var(--size-xs);
     line-height: 1.5;
 }
 

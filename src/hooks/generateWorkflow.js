@@ -16,6 +16,7 @@ import {
     generatePrefetchSingularitySh,
     generateReadme,
 } from '../utils/workflowTemplates.js';
+import { buildWorkflowSummary } from '../utils/buildWorkflowSummary.js';
 
 /* ====================================================================
  *  Operation order helpers (fslmaths etc.)
@@ -363,6 +364,9 @@ export function useGenerateWorkflow() {
 
         /* ---------- generate README ---------- */
         zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, dockerImages, hasBIDS));
+
+        /* ---------- generate workflow summary ---------- */
+        zip.file('workflow_summary.md', buildWorkflowSummary(expandedGraph, getToolConfigSync));
 
         /* ---------- generate RO-Crate metadata (Workflow RO-Crate 1.0) ---------- */
         const toolMeta = {};
