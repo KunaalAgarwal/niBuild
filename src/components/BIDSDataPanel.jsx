@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Button } from 'react-bootstrap';
 import '../styles/bidsDataModal.css';
 
 /** Official BIDS datatype definitions */
@@ -161,7 +160,7 @@ function buildInternalStateFromSaved(savedSelections, bidsStructure) {
  * BIDSDataPanel — BIDS browser. Renders as a full aux tab. The panel converts
  * `savedSelections` to internal state.
  */
-function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDirtyChange = null }) {
+function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDirtyChange = null, onChooseDirectory }) {
     // Ref-mirror onDirtyChange so the dirty-watch effect doesn't need it as a
     // dep (caller doesn't have to memoize).
     const onDirtyChangeRef = useRef(onDirtyChange);
@@ -170,6 +169,14 @@ function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDir
     // Subject / datatype / output group state
     const [selectedSubjects, setSelectedSubjects] = useState(new Set());
     const [subjectSearch, setSubjectSearch] = useState('');
+    const [activeSection, setActiveSection] = useState('outputs');
+    const [pathSearch, setPathSearch] = useState('');
+    const [previewLimit, setPreviewLimit] = useState(100);
+    const scrollRef = useRef(null);
+
+    useEffect(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    }, [activeSection]);
     const [selectedDataTypes, setSelectedDataTypes] = useState(new Set());
     const [outputGroups, setOutputGroups] = useState([]);
 
@@ -211,7 +218,7 @@ function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDir
             return;
         }
         onDirtyChangeRef.current?.(true);
-    }, [initialized, selectedSubjects, selectedDataTypes, outputGroups, subjectSearch]);
+    }, [initialized, selectedSubjects, selectedDataTypes, outputGroups]);
 
     // Derived: data type availability across selected subjects
     const datatypeAvailability = useMemo(() => {
@@ -283,7 +290,7 @@ function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDir
                         if (f.suffix !== group.suffix) continue;
                         if (group.task && group.task !== 'all' && f.entities.task !== group.task) continue;
                         if (group.run && group.run !== 'all' && f.entities.run !== group.run) continue;
-                        paths.push({ group: group.label, path: f.relativePath });
+                        paths.push({ groupId: group.id, group: group.label, path: f.relativePath });
                     }
                 }
             }
@@ -294,7 +301,7 @@ function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDir
     const groupFileCounts = useMemo(() => {
         const counts = {};
         for (const p of resolvedPaths) {
-            counts[p.group] = (counts[p.group] || 0) + 1;
+            counts[p.groupId] = (counts[p.groupId] || 0) + 1;
         }
         return counts;
     }, [resolvedPaths]);
@@ -353,7 +360,13 @@ function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDir
             label: '',
         };
         group.label = autoLabel(group);
-        setOutputGroups((prev) => [...prev, group]);
+        setOutputGroups((prev) => {
+            const base = group.label;
+            let label = base;
+            let index = 2;
+            while (prev.some((g) => g.label === label)) label = `${base}_${index++}`;
+            return [...prev, { ...group, label }];
+        });
     }, [selectedDataTypes, availableFilters]);
 
     const handleSave = useCallback(() => {
@@ -400,311 +413,423 @@ function BIDSDataPanel({ bidsStructure, savedSelections, onSave, onCancel, onDir
         });
     }, [allSubjectIds, subjectSearch, participants]);
 
-    if (!bidsStructure) return null;
+    const nameErrors = useMemo(() => {
+        const errors = {};
+        for (const group of outputGroups) {
+            if (!group.label.trim()) errors[group.id] = 'Give this output a name.';
+            else if (outputGroups.some((other) => other.id !== group.id && other.label === group.label)) {
+                errors[group.id] = 'Use a unique name for each output.';
+            }
+        }
+        return errors;
+    }, [outputGroups]);
+
+    const filteredPaths = useMemo(() => {
+        const query = pathSearch.trim().toLowerCase();
+        return resolvedPaths.filter((entry) => `${entry.group} ${entry.path}`.toLowerCase().includes(query));
+    }, [resolvedPaths, pathSearch]);
+
+    const setFilteredSubjects = (selected) => {
+        setSelectedSubjects((prev) => {
+            const next = new Set(prev);
+            filteredSubjects.forEach((id) => (selected ? next.add(id) : next.delete(id)));
+            return next;
+        });
+    };
+    const saveBlocked = outputGroups.length === 0 || selectedSubjects.size === 0 || Object.keys(nameErrors).length > 0;
+
+    if (!bidsStructure) {
+        return (
+            <div className="bids-data-panel">
+                <header className="bids-editor-header">
+                    <div className="bids-eyebrow">
+                        <i aria-hidden="true" />
+                        BIDS dataset
+                    </div>
+                    <h2>Choose your dataset</h2>
+                    <p>Load a BIDS folder to select subjects and images for your workflow.</p>
+                </header>
+                <div className="bids-editor-scroll">
+                    <div className="bids-editor-content bids-dataset-start">
+                        <h3>Start with a BIDS folder</h3>
+                        <p>Select the folder containing dataset_description.json and your sub-* directories.</p>
+                        <button type="button" className="bids-save" onClick={onChooseDirectory}>
+                            Choose BIDS folder
+                        </button>
+                        <small>niBuild reads filenames and metadata locally. Image data is not uploaded.</small>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="bids-data-panel">
-            {/* Header: dataset name + BIDS version. */}
-            <div className="bids-data-panel-header">
-                <div className="bids-data-panel-header-text">
-                    <div className="bids-data-panel-title">{bidsStructure?.datasetName || 'BIDS Dataset'}</div>
-                    {bidsStructure?.bidsVersion && (
-                        <div className="bids-data-panel-subtitle">BIDS v{bidsStructure.bidsVersion}</div>
-                    )}
+            <header className="bids-editor-header">
+                <div className="bids-eyebrow">
+                    <i aria-hidden="true" />
+                    BIDS dataset
                 </div>
-            </div>
-            <div className="bids-data-panel-body">
-                <div className="bids-panels">
-                    {/* ---- Level 1: Subject Panel ---- */}
-                    <div className="bids-subject-panel">
-                        <div className="bids-subject-header">
-                            <div className="bids-select-btns">
-                                <button
-                                    className="bids-select-all-btn"
-                                    onClick={() => {
-                                        if (subjectSearch.trim()) {
-                                            setSelectedSubjects((prev) => {
-                                                const next = new Set(prev);
-                                                filteredSubjects.forEach((id) => next.add(id));
-                                                return next;
-                                            });
-                                        } else {
-                                            setSelectedSubjects(new Set(allSubjectIds));
-                                        }
-                                    }}
-                                >
-                                    {subjectSearch.trim() ? 'Select filtered' : 'Select all'}
-                                </button>
-                                <button
-                                    className="bids-select-all-btn"
-                                    onClick={() => {
-                                        if (subjectSearch.trim()) {
-                                            setSelectedSubjects((prev) => {
-                                                const next = new Set(prev);
-                                                filteredSubjects.forEach((id) => next.delete(id));
-                                                return next;
-                                            });
-                                        } else {
-                                            setSelectedSubjects(new Set());
-                                        }
-                                    }}
-                                >
-                                    {subjectSearch.trim() ? 'Deselect filtered' : 'Deselect all'}
-                                </button>
+                <h2>{bidsStructure.datasetName || 'BIDS Dataset'}</h2>
+                <p>
+                    {allSubjectIds.length} subjects · {allDatatypes.length} data types
+                    {bidsStructure.bidsVersion && <span> · BIDS {bidsStructure.bidsVersion}</span>}
+                </p>
+            </header>
+
+            <nav className="bids-editor-nav" aria-label="Dataset sections">
+                {[
+                    ['subjects', 'Subjects', `${selectedSubjects.size}/${allSubjectIds.length}`],
+                    ['outputs', 'Images', outputGroups.length],
+                    ['files', 'Selected inputs', resolvedPaths.length],
+                ].map(([key, label, count]) => (
+                    <button
+                        key={key}
+                        type="button"
+                        aria-current={activeSection === key ? 'page' : undefined}
+                        onClick={() => setActiveSection(key)}
+                        aria-controls="bids-editor-section"
+                    >
+                        {label}
+                        <span>{count}</span>
+                    </button>
+                ))}
+            </nav>
+
+            <div className="bids-editor-scroll" id="bids-editor-section" ref={scrollRef}>
+                <div className="bids-editor-content">
+                    {activeSection === 'subjects' && (
+                        <section aria-label="Subjects">
+                            <div className="bids-section-heading">
+                                <div>
+                                    <h3>Choose subjects</h3>
+                                    <p>Use the same selection across all outputs.</p>
+                                </div>
+                                <span className="bids-count">{selectedSubjects.size} selected</span>
                             </div>
-                            <span className="bids-subject-count">
-                                {selectedSubjects.size}/{allSubjectIds.length}
-                            </span>
-                        </div>
-
-                        <input
-                            className="bids-search-input"
-                            type="text"
-                            placeholder="Search subjects..."
-                            value={subjectSearch}
-                            onChange={(e) => setSubjectSearch(e.target.value)}
-                        />
-
-                        <div className="bids-subject-list scrollbar-thin">
-                            {filteredSubjects.map((subId) => {
-                                const demo = participants[subId];
-                                const demoStr = demo
-                                    ? Object.entries(demo)
-                                          .map(([k, v]) => `${k}: ${v}`)
-                                          .join(', ')
-                                    : '';
-                                return (
-                                    <div key={subId} className="bids-subject-row" onClick={() => toggleSubject(subId)}>
-                                        <input
-                                            type="checkbox"
-                                            checked={selectedSubjects.has(subId)}
-                                            onChange={() => {}}
-                                        />
-                                        <span className="bids-subject-id">{subId}</span>
-                                        {demoStr && (
-                                            <span className="bids-subject-demo" title={demoStr}>
-                                                {demoStr}
-                                            </span>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    {/* ---- Right panel ---- */}
-                    <div className="bids-right-panel">
-                        <div className="bids-datatype-section">
-                            <div className="bids-section-label">Data Types</div>
-                            <div className="bids-datatype-grid">
-                                {allDatatypes.map((dt) => {
-                                    const count = datatypeAvailability.get(dt) || 0;
-                                    const isSelected = selectedDataTypes.has(dt);
-                                    const isAvailable = count > 0;
+                            <input
+                                type="search"
+                                aria-label="Search subjects"
+                                placeholder="Find a subject or participant detail…"
+                                value={subjectSearch}
+                                onChange={(e) => setSubjectSearch(e.target.value)}
+                            />
+                            <div className="bids-subject-toolbar">
+                                <span>
+                                    {filteredSubjects.length} {subjectSearch ? 'matching' : 'available'}
+                                </span>
+                                <div>
+                                    <button type="button" onClick={() => setFilteredSubjects(true)}>
+                                        {subjectSearch.trim() ? 'Select filtered' : 'Select all'}
+                                    </button>
+                                    <button type="button" onClick={() => setFilteredSubjects(false)}>
+                                        {subjectSearch.trim() ? 'Deselect filtered' : 'Deselect all'}
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="bids-subject-list">
+                                {filteredSubjects.map((subId) => {
+                                    const details = Object.entries(participants[subId] || {})
+                                        .map(([key, value]) => `${key}: ${value}`)
+                                        .join(' · ');
                                     return (
-                                        <div
-                                            key={dt}
-                                            className={`bids-datatype-chip${isSelected ? ' selected' : ''}${!isAvailable ? ' unavailable' : ''}`}
-                                            onClick={() => isAvailable && toggleDataType(dt)}
-                                            title={DATATYPE_DEFS[dt] || dt}
+                                        <label
+                                            key={subId}
+                                            className={`bids-subject-row${selectedSubjects.has(subId) ? ' selected' : ''}`}
                                         >
-                                            <div className="bids-datatype-chip-top">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={isSelected}
-                                                    disabled={!isAvailable}
-                                                    onChange={() => {}}
-                                                />
-                                                <span>{dt}</span>
-                                                <span className="bids-availability-badge">
-                                                    ({count}/{selectedSubjects.size})
-                                                </span>
-                                            </div>
-                                            {DATATYPE_DEFS[dt] && (
-                                                <span className="bids-datatype-desc">{DATATYPE_DEFS[dt]}</span>
-                                            )}
-                                        </div>
+                                            <input
+                                                type="checkbox"
+                                                aria-label={subId}
+                                                checked={selectedSubjects.has(subId)}
+                                                onChange={() => toggleSubject(subId)}
+                                            />
+                                            <span className="bids-subject-id">{subId}</span>
+                                            <span className="bids-subject-details">{details}</span>
+                                        </label>
                                     );
                                 })}
                             </div>
-                        </div>
-
-                        <div className="bids-outputs-section">
-                            <div className="bids-section-label">Output Ports</div>
-                            <div className="bids-outputs-subtitle">
-                                Each group becomes an output on the BIDS node. Connect outputs to downstream tools.
-                            </div>
-
-                            {outputGroups.length === 0 && (
-                                <div className="bids-empty-state">Select a data type to create output groups</div>
+                            {filteredSubjects.length === 0 && (
+                                <div className="bids-empty-state">
+                                    No subjects match “{subjectSearch}”. Try another search.
+                                </div>
                             )}
+                        </section>
+                    )}
 
-                            {outputGroups.map((group) => {
+                    {activeSection === 'outputs' && (
+                        <section aria-label="Images">
+                            <div className="bids-section-heading">
+                                <div>
+                                    <h3>Images</h3>
+                                    <p>Each output becomes a port on your BIDS node.</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="bids-add-output"
+                                    onClick={addGroup}
+                                    disabled={selectedDataTypes.size === 0 || selectedSubjects.size === 0}
+                                >
+                                    + Add output
+                                </button>
+                            </div>
+                            <div className="bids-datatypes" role="group" aria-label="Data types">
+                                <span>Data types</span>
+                                {allDatatypes.map((dt) => (
+                                    <label
+                                        key={dt}
+                                        className={`bids-datatype-chip${selectedDataTypes.has(dt) ? ' selected' : ''}`}
+                                        title={DATATYPE_DEFS[dt] || dt}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            aria-label={`Include ${dt}`}
+                                            checked={selectedDataTypes.has(dt)}
+                                            disabled={!datatypeAvailability.get(dt)}
+                                            onChange={() => toggleDataType(dt)}
+                                        />
+                                        <code>{dt}</code>
+                                        <small>
+                                            {datatypeAvailability.get(dt) || 0}/{selectedSubjects.size}
+                                        </small>
+                                    </label>
+                                ))}
+                            </div>
+                            {selectedSubjects.size === 0 && (
+                                <div className="bids-notice">
+                                    No subjects selected.{' '}
+                                    <button type="button" onClick={() => setActiveSection('subjects')}>
+                                        Choose subjects
+                                    </button>
+                                </div>
+                            )}
+                            {outputGroups.map((group, index) => {
                                 const filters = availableFilters[group.datatype] || {};
-                                const isFunc = group.datatype === 'func';
-
+                                const count = groupFileCounts[group.id] || 0;
+                                const errorId = `bids-name-error-${group.id}`;
                                 return (
-                                    <div key={group.id} className="bids-output-group">
+                                    <article
+                                        key={group.id}
+                                        className="bids-image-section"
+                                        aria-label={`Output ${index + 1}`}
+                                    >
                                         <div className="bids-output-header">
-                                            <input
-                                                className="bids-output-label-input"
-                                                value={group.label}
-                                                onChange={(e) => updateGroup(group.id, { label: e.target.value })}
-                                                placeholder="output label"
-                                            />
-                                            <span className="bids-output-type-badge">File[]</span>
-                                            <span className="bids-output-count-badge">
-                                                {groupFileCounts[group.label] || 0} file
-                                                {(groupFileCounts[group.label] || 0) !== 1 ? 's' : ''}
-                                            </span>
+                                            <label className="bids-output-name">
+                                                Output name
+                                                <input
+                                                    value={group.label}
+                                                    aria-label={`Output ${index + 1} name`}
+                                                    aria-invalid={!!nameErrors[group.id]}
+                                                    aria-describedby={nameErrors[group.id] ? errorId : undefined}
+                                                    onChange={(e) => updateGroup(group.id, { label: e.target.value })}
+                                                    placeholder="e.g. bold"
+                                                />
+                                            </label>
+                                            <div className="bids-output-meta">
+                                                <code>File[]</code>
+                                                <span>
+                                                    {count} {count === 1 ? 'file' : 'files'}
+                                                </span>
+                                            </div>
                                             <button
-                                                className="bids-remove-group-btn"
+                                                type="button"
+                                                className="bids-remove-output"
                                                 onClick={() => removeGroup(group.id)}
+                                                aria-label={`Remove output ${index + 1}`}
+                                                title="Remove output"
                                             >
-                                                Remove
+                                                ×
                                             </button>
                                         </div>
-
+                                        {nameErrors[group.id] && (
+                                            <p className="bids-field-error" id={errorId} role="alert">
+                                                {nameErrors[group.id]}
+                                            </p>
+                                        )}
                                         <div className="bids-output-filters">
-                                            <span className="bids-filter-label">Type:</span>
-                                            <select
-                                                className="bids-filter-select"
-                                                value={group.datatype}
-                                                onChange={(e) => {
-                                                    const newDt = e.target.value;
-                                                    const newFilters = availableFilters[newDt] || {};
-                                                    const newSuffix = (newFilters.suffixes || [])[0] || '';
-                                                    updateGroup(group.id, {
-                                                        datatype: newDt,
-                                                        suffix: newSuffix,
-                                                        task: 'all',
-                                                        run: 'all',
-                                                    });
-                                                }}
-                                            >
-                                                {[...selectedDataTypes].sort().map((dt) => (
-                                                    <option key={dt} value={dt}>
-                                                        {dt}
-                                                    </option>
-                                                ))}
-                                            </select>
-
-                                            <span className="bids-filter-label">Suffix:</span>
-                                            <select
-                                                className="bids-filter-select"
-                                                value={group.suffix}
-                                                onChange={(e) => updateGroup(group.id, { suffix: e.target.value })}
-                                            >
-                                                {(filters.suffixes || []).map((s) => (
-                                                    <option key={s} value={s} title={SUFFIX_DEFS[s] || s}>
-                                                        {s}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            {SUFFIX_DEFS[group.suffix] && (
-                                                <span className="bids-suffix-desc">{SUFFIX_DEFS[group.suffix]}</span>
-                                            )}
-                                        </div>
-
-                                        {(isFunc || (filters.runs || []).length > 1) && (
-                                            <div className="bids-output-filters">
-                                                {isFunc && (filters.tasks || []).length > 0 && (
-                                                    <>
-                                                        <span className="bids-filter-label">Task:</span>
+                                            <label>
+                                                Data type
+                                                <select
+                                                    aria-label={`Output ${index + 1} data type`}
+                                                    value={group.datatype}
+                                                    onChange={(e) => {
+                                                        const datatype = e.target.value;
+                                                        updateGroup(group.id, {
+                                                            datatype,
+                                                            suffix: availableFilters[datatype]?.suffixes[0] || '',
+                                                            task: 'all',
+                                                            run: 'all',
+                                                        });
+                                                    }}
+                                                >
+                                                    {[...selectedDataTypes].sort().map((dt) => (
+                                                        <option key={dt} value={dt}>
+                                                            {dt}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                            <label>
+                                                Image suffix
+                                                <select
+                                                    aria-label={`Output ${index + 1} suffix`}
+                                                    value={group.suffix}
+                                                    onChange={(e) => updateGroup(group.id, { suffix: e.target.value })}
+                                                >
+                                                    {[...new Set([group.suffix, ...(filters.suffixes || [])])]
+                                                        .filter(Boolean)
+                                                        .map((suffix) => (
+                                                            <option key={suffix} value={suffix}>
+                                                                {suffix}
+                                                            </option>
+                                                        ))}
+                                                </select>
+                                            </label>
+                                            {group.datatype === 'func' &&
+                                                ((filters.tasks || []).length > 0 || group.task !== 'all') && (
+                                                    <label>
+                                                        Task
                                                         <select
-                                                            className="bids-filter-select"
+                                                            aria-label={`Output ${index + 1} task`}
                                                             value={group.task}
                                                             onChange={(e) =>
                                                                 updateGroup(group.id, { task: e.target.value })
                                                             }
                                                         >
-                                                            <option value="all">all</option>
-                                                            {filters.tasks.map((t) => (
-                                                                <option key={t} value={t}>
-                                                                    {t}
-                                                                </option>
-                                                            ))}
+                                                            <option value="all">All tasks</option>
+                                                            {[...new Set([...(filters.tasks || []), group.task])]
+                                                                .filter((task) => task !== 'all')
+                                                                .map((task) => (
+                                                                    <option key={task} value={task}>
+                                                                        {task}
+                                                                    </option>
+                                                                ))}
                                                         </select>
-                                                    </>
-                                                )}
-
-                                                {(filters.runs || []).length > 1 && (
-                                                    <>
-                                                        <span className="bids-filter-label">Run:</span>
-                                                        <select
-                                                            className="bids-filter-select"
-                                                            value={group.run}
-                                                            onChange={(e) =>
-                                                                updateGroup(group.id, { run: e.target.value })
-                                                            }
-                                                        >
-                                                            <option value="all">all</option>
-                                                            {filters.runs.map((r) => (
-                                                                <option key={r} value={r}>
-                                                                    {r}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    </>
-                                                )}
-
-                                                {isFunc && group.suffix === 'bold' && (
-                                                    <label className="bids-filter-check">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={group.includeEvents}
-                                                            onChange={(e) =>
-                                                                updateGroup(group.id, {
-                                                                    includeEvents: e.target.checked,
-                                                                })
-                                                            }
-                                                        />
-                                                        events.tsv
                                                     </label>
                                                 )}
-                                            </div>
+                                            {((filters.runs || []).length > 1 || group.run !== 'all') && (
+                                                <label>
+                                                    Run
+                                                    <select
+                                                        aria-label={`Output ${index + 1} run`}
+                                                        value={group.run}
+                                                        onChange={(e) => updateGroup(group.id, { run: e.target.value })}
+                                                    >
+                                                        <option value="all">All runs</option>
+                                                        {[...new Set([...(filters.runs || []), group.run])]
+                                                            .filter((run) => run !== 'all')
+                                                            .map((run) => (
+                                                                <option key={run} value={run}>
+                                                                    {run}
+                                                                </option>
+                                                            ))}
+                                                    </select>
+                                                </label>
+                                            )}
+                                        </div>
+                                        {SUFFIX_DEFS[group.suffix] && (
+                                            <p className="bids-suffix-description">{SUFFIX_DEFS[group.suffix]}</p>
                                         )}
-                                    </div>
+                                        {group.datatype === 'func' && group.suffix === 'bold' && (
+                                            <label className="bids-events-toggle">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={group.includeEvents}
+                                                    onChange={(e) =>
+                                                        updateGroup(group.id, { includeEvents: e.target.checked })
+                                                    }
+                                                />
+                                                <span>
+                                                    Include event files
+                                                    <small>
+                                                        Expose matching events.tsv files as a companion output.
+                                                    </small>
+                                                </span>
+                                            </label>
+                                        )}
+                                        {count === 0 && (
+                                            <p className="bids-match-warning">
+                                                No images match these filters and selected subjects.
+                                            </p>
+                                        )}
+                                    </article>
                                 );
                             })}
+                            {outputGroups.length === 0 && (
+                                <div className="bids-empty-state">
+                                    Choose a data type, then add an output to define the files your workflow will use.
+                                </div>
+                            )}
+                        </section>
+                    )}
 
-                            {selectedDataTypes.size > 0 && (
-                                <button className="bids-add-group-btn" onClick={addGroup}>
-                                    + Add output group
+                    {activeSection === 'files' && (
+                        <section aria-label="Matching files">
+                            <div className="bids-section-heading">
+                                <div>
+                                    <h3>Selected inputs</h3>
+                                    <p>Image paths grouped by output. Companion event files are not listed here.</p>
+                                </div>
+                            </div>
+                            <input
+                                type="search"
+                                aria-label="Search matching files"
+                                placeholder="Find a path or output…"
+                                value={pathSearch}
+                                onChange={(e) => {
+                                    setPathSearch(e.target.value);
+                                    setPreviewLimit(100);
+                                }}
+                            />
+                            <div className="bids-subject-toolbar">
+                                <span>
+                                    {filteredPaths.length} {pathSearch ? 'matching' : 'image'} paths
+                                </span>
+                            </div>
+                            <div className="bids-file-list">
+                                {filteredPaths.slice(0, previewLimit).map((entry, index) => (
+                                    <div className="bids-file-row" key={`${entry.groupId}-${entry.path}-${index}`}>
+                                        <code className="bids-file-output">{entry.group}</code>
+                                        <code>{entry.path}</code>
+                                    </div>
+                                ))}
+                            </div>
+                            {filteredPaths.length > previewLimit && (
+                                <button
+                                    type="button"
+                                    className="bids-load-more"
+                                    onClick={() => setPreviewLimit((limit) => limit + 100)}
+                                >
+                                    Show more ({filteredPaths.length - previewLimit} remaining)
                                 </button>
                             )}
-                        </div>
-                    </div>
-                </div>
-
-                <div className="bids-path-preview">
-                    <div className="bids-preview-header">Resolved paths ({resolvedPaths.length} files)</div>
-                    <div className="bids-preview-list">
-                        {resolvedPaths.slice(0, 50).map((p, i) => (
-                            <div key={i} className="bids-preview-path">
-                                <span style={{ color: 'var(--color-info)' }}>[{p.group}]</span> {p.path}
-                            </div>
-                        ))}
-                        {resolvedPaths.length > 50 && (
-                            <div className="bids-preview-more">...and {resolvedPaths.length - 50} more</div>
-                        )}
-                        {resolvedPaths.length === 0 && (
-                            <div className="bids-preview-path" style={{ fontStyle: 'italic' }}>
-                                No files match current selections
-                            </div>
-                        )}
-                    </div>
+                            {filteredPaths.length === 0 && (
+                                <div className="bids-empty-state">
+                                    {pathSearch
+                                        ? 'No paths match your search.'
+                                        : 'No images match the current subjects and output filters.'}
+                                </div>
+                            )}
+                        </section>
+                    )}
                 </div>
             </div>
 
-            <div className="bids-data-panel-footer">
-                <Button className="btn-cancel" onClick={onCancel}>
-                    Cancel
-                </Button>
-                <Button className="btn-save" onClick={handleSave} disabled={outputGroups.length === 0}>
-                    Save ({outputGroups.length} output{outputGroups.length !== 1 ? 's' : ''})
-                </Button>
-            </div>
+            <footer className="bids-editor-footer">
+                <span className="bids-footer-summary" aria-live="polite">
+                    {Object.keys(nameErrors).length
+                        ? 'Check output names before saving'
+                        : `${selectedSubjects.size} subjects · ${outputGroups.length} outputs`}
+                </span>
+                <div>
+                    <button type="button" onClick={onCancel}>
+                        Cancel
+                    </button>
+                    <button type="button" className="bids-save" onClick={handleSave} disabled={saveBlocked}>
+                        Save to workflow
+                    </button>
+                </div>
+            </footer>
         </div>
     );
 }

@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import RadialNodeInfo from './radial/RadialNodeInfo.jsx';
 import { usePinnableTooltip } from '../hooks/usePinnableTooltip.js';
-import IONodeModal from './IONodeModal.jsx';
+import IONodePanel from './IONodePanel.jsx';
 import RadialNode from './radial/RadialNode.jsx';
 
 /**
  * Renders BIDS dataset nodes with info tooltip and data management.
  */
 const BIDSNodeComponent = ({ data, isScatterInherited, isGatherNode }) => {
-    const [showIOModal, setShowIOModal] = useState(false);
+    const nodeRef = useRef(null);
+    const [showIOPanel, setShowIOPanel] = useState(false);
     const infoTip = usePinnableTooltip();
 
     const selectionCount = data.bidsSelections?.selections ? Object.keys(data.bidsSelections.selections).length : 0;
@@ -17,9 +18,10 @@ const BIDSNodeComponent = ({ data, isScatterInherited, isGatherNode }) => {
     return (
         <>
             <RadialNode
+                nodeRef={nodeRef}
                 data={data}
                 className="node-io node-bids"
-                onDoubleClick={() => setShowIOModal(true)}
+                onDoubleClick={() => setShowIOPanel(true)}
                 flags={{ scatter: isScatterInherited, gather: isGatherNode, notes: data.notes, warning: !hasData }}
                 summary={
                     <span className="node-io-badge-text">
@@ -34,7 +36,7 @@ const BIDSNodeComponent = ({ data, isScatterInherited, isGatherNode }) => {
                             type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
-                                data.onUpdateBIDS?.(hasData ? { _openModal: true } : { _pickDirectory: true });
+                                data.onUpdateBIDS?.({ _openModal: true });
                             }}
                         >
                             Data
@@ -95,15 +97,16 @@ const BIDSNodeComponent = ({ data, isScatterInherited, isGatherNode }) => {
                                 Status:
                             </span>
                             <span className="tooltip-text">
-                                No dataset loaded. Click &quot;Data&quot; to select a BIDS directory.
+                                No dataset loaded. Open &quot;Data&quot; to choose a BIDS folder.
                             </span>
                         </div>
                     )}
                 </RadialNodeInfo>
             )}
-            <IONodeModal
-                show={showIOModal}
-                onHide={() => setShowIOModal(false)}
+            <IONodePanel
+                anchorRef={nodeRef}
+                show={showIOPanel}
+                onHide={() => setShowIOPanel(false)}
                 label={data.label}
                 notes={data.notes || ''}
                 onSave={(updated) => data.onSaveIO?.(updated)}

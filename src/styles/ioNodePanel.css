@@ -1,0 +1,98 @@
+.io-node-panel {
+    position: fixed;
+    z-index: 1100;
+    overflow: auto;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-medium);
+    border-radius: 8px;
+    box-shadow: 0 8px 28px #0005;
+    color: var(--text-primary);
+    font: 13px/1.45 var(--font-ui);
+    color-scheme: dark;
+    text-align: left;
+    scrollbar-width: thin;
+}
+.io-node-panel * {
+    box-sizing: border-box;
+    min-width: 0;
+}
+.io-node-panel header,
+.io-node-panel footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+}
+.io-node-panel header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-subtle);
+}
+.io-node-panel h2 {
+    margin: 0;
+    font: 600 14px/1.4 var(--font-ui);
+}
+.io-node-panel button {
+    font: 12px/1.4 var(--font-ui);
+    color: var(--text-secondary);
+    background: var(--bg-interactive);
+    border: 1px solid var(--border-medium);
+    border-radius: 5px;
+    padding: 5px 10px;
+    margin: 0;
+    box-shadow: none;
+    text-transform: none;
+    letter-spacing: normal;
+}
+.io-node-panel button:hover {
+    background: var(--bg-hover);
+    transform: none;
+}
+.io-node-panel header button {
+    border-color: transparent;
+    background: transparent;
+    padding: 0 6px;
+    font-size: 20px;
+}
+.io-node-fields {
+    display: grid;
+    gap: 7px;
+    padding: 14px;
+}
+.io-node-fields label {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.io-node-fields label span {
+    float: right;
+    color: var(--text-muted);
+    font-size: 11px;
+}
+.io-node-fields input,
+.io-node-fields textarea {
+    width: 100%;
+    padding: 7px 9px;
+    margin: 0 0 7px;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-medium);
+    border-radius: 5px;
+    font: 13px/1.5 var(--font-mono);
+}
+.io-node-fields textarea {
+    resize: vertical;
+    min-height: 80px;
+}
+.io-node-panel footer {
+    justify-content: flex-end;
+    border-top: 1px solid var(--border-subtle);
+}
+.io-node-panel .io-node-save {
+    background: #285e83;
+    border-color: #477eaa;
+    color: #f1f7fb;
+}
+.io-node-panel :is(button, input, textarea):focus-visible {
+    outline: 2px solid #87bde4;
+    outline-offset: 2px;
+}

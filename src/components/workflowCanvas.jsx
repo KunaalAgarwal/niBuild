@@ -174,6 +174,8 @@ function WorkflowCanvas({
     // closures always invoke up-to-date logic without re-registering on every change.
     const handleBIDSNodeUpdateRef = useRef(handleBIDSNodeUpdate);
     handleBIDSNodeUpdateRef.current = handleBIDSNodeUpdate;
+    const bidsDirectoryPickerRef = useRef(triggerBIDSDirectoryPicker);
+    bidsDirectoryPickerRef.current = triggerBIDSDirectoryPicker;
 
     // --- INITIALIZATION & Synchronization ---
     // This effect watches for changes in the persistent workspace.
@@ -326,13 +328,14 @@ function WorkflowCanvas({
     );
     useEffect(() => {
         const ids = bidsNodeIdsKey ? bidsNodeIdsKey.split(',') : [];
-        const cleanups = ids.map((nodeId) =>
+        const cleanups = ids.flatMap((nodeId) => [
             registerSaveHandler('bids-modal', nodeId, (bidsSelections) => {
                 if (bidsSelections) {
                     handleBIDSNodeUpdateRef.current(nodeId, { bidsSelections });
                 }
             }),
-        );
+            registerSaveHandler('bids-directory', nodeId, () => bidsDirectoryPickerRef.current(nodeId)),
+        ]);
         return () => cleanups.forEach((c) => c && c());
     }, [bidsNodeIdsKey, registerSaveHandler]);
     const handleIONodeUpdate = (nodeId, u) =>
