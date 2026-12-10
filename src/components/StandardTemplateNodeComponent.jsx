@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import RadialNodeInfo from './radial/RadialNodeInfo.jsx';
 import { usePinnableTooltip } from '../hooks/usePinnableTooltip.js';
-import IONodeModal from './IONodeModal.jsx';
+import IONodePanel from './IONodePanel.jsx';
 import RadialNode from './radial/RadialNode.jsx';
 
 /**
@@ -11,19 +11,21 @@ import RadialNode from './radial/RadialNode.jsx';
  * registry entry for the node's `templateId`, resolved by NodeComponent.
  *
  * Display behaviour mirrors BIDSNodeComponent: single in/out handles, Info
- * tooltip pinning, and an "Edit" double-click path into IONodeModal for
+ * tooltip pinning, and an "Edit" double-click path into IONodePanel for
  * label/notes. The file itself is fetched at export, not here.
  */
 const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isGatherNode }) => {
-    const [showIOModal, setShowIOModal] = useState(false);
+    const nodeRef = useRef(null);
+    const [showIOPanel, setShowIOPanel] = useState(false);
     const infoTip = usePinnableTooltip();
 
     return (
         <>
             <RadialNode
+                nodeRef={nodeRef}
                 data={data}
                 className="node-io node-bids"
-                onDoubleClick={() => setShowIOModal(true)}
+                onDoubleClick={() => setShowIOPanel(true)}
                 flags={{ scatter: isScatterInherited, gather: isGatherNode, notes: data.notes }}
                 actions={
                     <button type="button" ref={infoTip.iconRef} onClick={infoTip.onClick} aria-expanded={infoTip.show}>
@@ -70,9 +72,10 @@ const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isG
                     )}
                 </RadialNodeInfo>
             )}
-            <IONodeModal
-                show={showIOModal}
-                onHide={() => setShowIOModal(false)}
+            <IONodePanel
+                anchorRef={nodeRef}
+                show={showIOPanel}
+                onHide={() => setShowIOPanel(false)}
                 label={data.label}
                 notes={data.notes || ''}
                 onSave={(updated) => data.onSaveIO?.(updated)}

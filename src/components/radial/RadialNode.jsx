@@ -53,7 +53,16 @@ function FullTitle({ title }) {
 }
 // The outer React Flow node owns the original type color and selection state.
 // The canvas overlay owns the ring and ports; hidden handles preserve RF geometry.
-export default function RadialNode({ data, className = '', flags = {}, actions, summary, version, onDoubleClick }) {
+export default function RadialNode({
+    data,
+    className = '',
+    flags = {},
+    actions,
+    summary,
+    version,
+    onDoubleClick,
+    nodeRef,
+}) {
     const zoom = useStore((s) => s.transform[2]);
     const [revealTitle, setRevealTitle] = useState(false);
     const labelRef = useRef(null);
@@ -61,6 +70,7 @@ export default function RadialNode({ data, className = '', flags = {}, actions, 
     const shown = badges.filter(([key]) => flags[key]);
     return (
         <div
+            ref={nodeRef}
             className={`radial-node ${className}`}
             onDoubleClick={onDoubleClick}
             onMouseEnter={() => setRevealTitle(labelRef.current.scrollWidth > labelRef.current.clientWidth)}
