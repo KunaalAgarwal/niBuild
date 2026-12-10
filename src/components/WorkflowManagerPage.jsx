@@ -268,23 +268,9 @@ function WorkflowManagerPage({
     const { workflows } = useCustomWorkflowsContext();
 
     const [sort, setSort] = useState({ key: SORT_KEYS.UPDATED, dir: 'desc' });
-    const [deleteConfirm, setDeleteConfirm] = useState(null);
     const [actionMenu, setActionMenu] = useState(null); // { wfId, position }
 
-    const deleteConfirmRef = useRef(null);
     const actionMenuRef = useRef(null);
-
-    // Click-outside dismiss for the delete-confirm portal.
-    useEffect(() => {
-        if (!deleteConfirm) return;
-        const handle = (e) => {
-            if (deleteConfirmRef.current && !deleteConfirmRef.current.contains(e.target)) {
-                setDeleteConfirm(null);
-            }
-        };
-        document.addEventListener('mousedown', handle);
-        return () => document.removeEventListener('mousedown', handle);
-    }, [deleteConfirm]);
 
     // Click-outside dismiss for the row "..." action menu.
     useEffect(() => {
@@ -389,19 +375,9 @@ function WorkflowManagerPage({
             case 'crate':
                 onAccessArtifact?.(wf, action);
                 break;
-            case 'delete': {
-                const row = document.querySelector(`[data-wf-row="${wf.id}"]`);
-                const rect = row?.getBoundingClientRect() || { top: 100, right: 400, height: 40 };
-                setDeleteConfirm({
-                    wfId: wf.id,
-                    wfName: wf.name,
-                    position: {
-                        top: rect.top + rect.height / 2,
-                        left: rect.right + 8,
-                    },
-                });
+            case 'delete':
+                onDeleteWorkflow?.(wf.id);
                 break;
-            }
             default:
                 break;
         }
@@ -423,21 +399,7 @@ function WorkflowManagerPage({
                                 onClick={() => onNewWorkflow?.()}
                                 title="Create a new empty workflow"
                             >
-                                <svg
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                >
-                                    <line x1="12" y1="5" x2="12" y2="19" />
-                                    <line x1="5" y1="12" x2="19" y2="12" />
-                                </svg>
-                                <span>New Workflow</span>
+                                New Workflow
                             </button>
                             <button
                                 type="button"
@@ -445,22 +407,7 @@ function WorkflowManagerPage({
                                 onClick={() => onUploadWorkflow?.()}
                                 title="Import from a niBuild RO-Crate (.crate.zip)"
                             >
-                                <svg
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                >
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                    <polyline points="17 8 12 3 7 8" />
-                                    <line x1="12" y1="3" x2="12" y2="15" />
-                                </svg>
-                                <span>Upload Workflow</span>
+                                Upload Workflow
                             </button>
                         </div>
                     </div>
@@ -672,41 +619,6 @@ function WorkflowManagerPage({
                         >
                             Delete
                         </button>
-                    </div>,
-                    document.body,
-                )}
-
-            {/* Delete confirmation portal */}
-            {deleteConfirm &&
-                createPortal(
-                    <div
-                        ref={deleteConfirmRef}
-                        className="delete-confirm-portal"
-                        style={{
-                            top: deleteConfirm.position.top,
-                            left: deleteConfirm.position.left,
-                            transform: 'translateY(-50%)',
-                        }}
-                    >
-                        <span className="delete-confirm-text">Delete &lsquo;{deleteConfirm.wfName}&rsquo;?</span>
-                        <span className="delete-confirm-subtext">All canvas instances will be removed.</span>
-                        <div className="delete-confirm-buttons">
-                            <button
-                                className="delete-confirm-btn delete-confirm-yes"
-                                onClick={() => {
-                                    onDeleteWorkflow?.(deleteConfirm.wfId);
-                                    setDeleteConfirm(null);
-                                }}
-                            >
-                                Yes
-                            </button>
-                            <button
-                                className="delete-confirm-btn delete-confirm-no"
-                                onClick={() => setDeleteConfirm(null)}
-                            >
-                                No
-                            </button>
-                        </div>
                     </div>,
                     document.body,
                 )}

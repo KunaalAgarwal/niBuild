@@ -386,7 +386,8 @@ export function useCanvasDrop({
                 return;
             }
 
-            const name = event.dataTransfer.getData('node/name') || 'Unnamed Node';
+            const name = event.dataTransfer.getData('node/name');
+            if (!name) return;
             const isDummy = event.dataTransfer.getData('node/isDummy') === 'true';
             const isBIDS = event.dataTransfer.getData('node/isBIDS') === 'true';
             const isOutputNode = event.dataTransfer.getData('node/isOutputNode') === 'true';

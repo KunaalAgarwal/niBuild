@@ -2,12 +2,18 @@
     height: 100%;
     width: 100%;
     overflow-y: auto;
-    /* Match the rest of the IDE chrome (topbar, sidebar, footer, tabbar all
-       resolve to #181818) — the workflow manager is a panel of content, not
-       the editor canvas. */
     background-color: var(--bg-base);
     padding: 24px 48px 48px;
     color: var(--text-primary);
+}
+
+/* Neutralize the global button:hover from background.css (scale, bg, shadow)
+   for every button on this page and its portaled menus. */
+.workflow-manager-page button:hover,
+.wm-action-menu button:hover {
+    background-color: inherit;
+    transform: none;
+    box-shadow: none;
 }
 
 /* ── Section bar — title left, creation actions right ──────────── */
@@ -45,24 +51,15 @@
     border: none;
     border-radius: var(--radius-sm);
     cursor: pointer;
-    transition:
-        background-color var(--transition-fast),
-        color var(--transition-fast);
+    transition: background-color var(--transition-fast);
 }
 
-.wm-toolbar-btn:hover {
-    background-color: rgba(255, 255, 255, 0.025);
+.workflow-manager-page .wm-toolbar-btn:hover {
+    background-color: rgba(255, 255, 255, 0.06);
 }
 
 .wm-toolbar-btn-primary {
     color: var(--color-accent);
-}
-
-/* Whisper-quiet accent tint — no text-color shift on hover, just the
-   barely-visible bg lift. Matches the muted hover language used by the
-   row-level controls. */
-.wm-toolbar-btn-primary:hover {
-    background-color: rgba(0, 120, 212, 0.04);
 }
 
 /* ── Section title (sits inside .wm-section-bar) ───────────────── */
@@ -71,9 +68,9 @@
    page above the table. The toolbar buttons sit alongside it as
    secondary-weight actions. */
 .wm-section-title {
-    font-family: var(--font-ui);
+    font-family: var(--font-mono);
     font-size: var(--size-2xl);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-bold);
     color: var(--text-primary);
     line-height: 1.2;
 }
@@ -136,11 +133,6 @@
 
 .wm-th-sortable {
     cursor: pointer;
-    transition: color var(--transition-fast);
-}
-
-.wm-th-sortable:hover {
-    color: var(--text-secondary);
 }
 
 .wm-th-active {
@@ -186,12 +178,6 @@
 .wm-row {
     padding: 10px 8px;
     border-bottom: 1px solid var(--border-subtle);
-    transition: background-color var(--transition-fast);
-}
-
-/* Subtle lift — much quieter than the previous --bg-hover (#3c3c3c). */
-.wm-row:hover {
-    background-color: rgba(255, 255, 255, 0.03);
 }
 
 .wm-cell {
@@ -391,10 +377,6 @@
     font-family: var(--font-ui);
     font-size: var(--size-sm);
     cursor: pointer;
-    transition:
-        background-color var(--transition-fast),
-        color var(--transition-fast),
-        border-color var(--transition-fast);
 }
 
 .wm-action-open {
@@ -402,22 +384,11 @@
     border-color: var(--color-accent-border);
 }
 
-/* Subtle accent tint — keeps the bordered identity without filling the
-   button hard. */
-.wm-action-open:hover {
-    background-color: rgba(0, 120, 212, 0.08);
-}
-
-/* Always-visible muted state; very subtle lift on direct hover. */
 .wm-action-more {
     width: 28px;
     padding: 0;
     justify-content: center;
     color: var(--text-muted);
-}
-
-.wm-action-more:hover {
-    background-color: rgba(255, 255, 255, 0.05);
 }
 
 /* ── "..." overflow menu (portal) ──────────────────────────────── */
@@ -449,14 +420,6 @@
     border-radius: var(--radius-xs);
     color: var(--text-secondary);
     cursor: pointer;
-    transition:
-        background-color var(--transition-fast),
-        color var(--transition-fast);
-}
-
-/* Whisper-quiet hover — only barely-visible bg lift, no text color shift. */
-.wm-action-menu-item:hover:not(:disabled) {
-    background-color: rgba(255, 255, 255, 0.04);
 }
 
 .wm-action-menu-item:disabled {
@@ -466,10 +429,6 @@
 
 .wm-action-menu-danger {
     color: var(--color-danger);
-}
-
-.wm-action-menu-danger:hover:not(:disabled) {
-    background-color: rgba(231, 76, 60, 0.06);
 }
 
 .wm-action-menu-divider {
@@ -565,10 +524,6 @@
     gap: 10px;
 }
 
-/* Start-column "text-button" actions: an icon-leading link-styled button
-   that mirrors VS Code's "New File…" / "Open Folder…" Welcome entries.
-   Explicit transform / box-shadow resets neutralize the global `button:hover`
-   (5% scale + soft shadow) from background.css. */
 .wm-welcome-action {
     display: flex;
     align-items: flex-start;
@@ -581,16 +536,6 @@
     color: var(--text-link);
     text-align: left;
     cursor: pointer;
-    transform: none;
-    box-shadow: none;
-    transition: color var(--transition-fast);
-}
-
-.wm-welcome-action:hover {
-    background-color: transparent;
-    color: var(--text-link-hover);
-    transform: none;
-    box-shadow: none;
 }
 
 .wm-welcome-action:focus-visible {
@@ -622,8 +567,6 @@
     font-weight: var(--weight-regular);
 }
 
-/* Right-column help/resource cards. Overlay surface with a hairline border
-   that strengthens on hover. */
 .wm-welcome-card {
     display: flex;
     align-items: flex-start;
@@ -632,16 +575,6 @@
     background-color: var(--bg-overlay);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
-    color: var(--text-primary);
-    text-decoration: none;
-    transition:
-        background-color var(--transition-fast),
-        border-color var(--transition-fast);
-}
-
-.wm-welcome-card:hover {
-    background-color: var(--bg-interactive);
-    border-color: var(--border-medium);
     color: var(--text-primary);
     text-decoration: none;
 }

@@ -175,14 +175,6 @@ function App() {
             });
     }, [showError]);
 
-    const handleDeleteWorkflow = useCallback(
-        (wfId) => {
-            deleteWorkflow(wfId);
-            removeWorkflowNodesFromAll(wfId);
-        },
-        [deleteWorkflow, removeWorkflowNodesFromAll],
-    );
-
     // Shared by both Save-as-Workflow and Save-as-Custom-Node: validate the
     // workspace, serialize, compute boundary nodes, and return the payload (or
     // null on validation failure — errors are toasted from inside).
@@ -304,14 +296,37 @@ function App() {
             if (!file) return;
             try {
                 const { name, nodes, edges } = await importROCrate(file);
-                const newId = addNewWorkspaceWithData({ nodes, edges, name });
+
+                // Disambiguate against existing saved workflows so imports
+                // never silently overwrite a different workflow.
+                let saveName = name;
+                const workflows = customWorkflows.filter((w) => (w.kind || 'custom-node') === 'workflow');
+                if (workflows.some((w) => w.name === saveName)) {
+                    let n = 2;
+                    while (workflows.some((w) => w.name === `${name} (${n})`)) n++;
+                    saveName = `${name} (${n})`;
+                }
+
+                const serializedNodes = serializeNodes(nodes);
+                const serializedEdges = serializeEdges(edges);
+                const boundaryNodes = computeBoundaryNodes(serializedNodes, serializedEdges);
+                const { id } = saveWorkflow({
+                    name: saveName,
+                    kind: 'workflow',
+                    nodes: serializedNodes,
+                    edges: serializedEdges,
+                    boundaryNodes,
+                    hasValidationWarnings: false,
+                });
+
+                const newId = addNewWorkspaceWithData({ nodes, edges, name: saveName, boundWorkflowId: id });
                 setActiveTabKey(`ws-${newId}`);
-                showSuccess(`Imported workflow "${name}"`);
+                showSuccess(`Imported and saved workflow "${saveName}"`);
             } catch (err) {
                 showError(err.message || 'Failed to import RO-Crate');
             }
         },
-        [addNewWorkspaceWithData, setActiveTabKey, showSuccess, showError],
+        [addNewWorkspaceWithData, setActiveTabKey, showSuccess, showError, customWorkflows, saveWorkflow],
     );
 
     // Switch to a workspace: update both the workspace index and the active
@@ -495,6 +510,16 @@ function App() {
             closeAuxTabsForWorkspace,
             removeWorkspace,
         ],
+    );
+
+    const handleDeleteWorkflow = useCallback(
+        (wfId) => {
+            const wsIdx = workspaces.findIndex((ws) => ws.boundWorkflowId === wfId || ws.boundCustomNodeId === wfId);
+            deleteWorkflow(wfId);
+            removeWorkflowNodesFromAll(wfId);
+            if (wsIdx !== -1) handleRemoveWorkspaceAt(wsIdx);
+        },
+        [deleteWorkflow, removeWorkflowNodesFromAll, workspaces, handleRemoveWorkspaceAt],
     );
 
     // Tab rename. A bound workspace doesn't own its name, so renaming its tab
