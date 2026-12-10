@@ -43,6 +43,7 @@ export function matchBranch(schema, value) {
         bs.find((b) => {
             const k = kind(b);
             if (fileKind(b)) return value?.class === k;
+            if (k === 'enum') return b.symbols.includes(value);
             if (k === 'array') return Array.isArray(value);
             if (k === 'record')
                 return typeof value === 'string'
@@ -71,7 +72,9 @@ export function normalizeLiteral(schema, value, bounds) {
     if (value === undefined || value === null) return undefined;
     const b = matchBranch(schema, value),
         k = kind(b);
+    if ((k === 'boolean' || k === 'string') && typeof value !== k) throw Error('Enter a ' + k + ' value.');
     if (numeric(b)) {
+        if (typeof value !== 'number' && typeof value !== 'string') throw Error('Enter a finite number.');
         const n = Number(value);
         if (
             String(value).trim() === '' ||
@@ -97,6 +100,9 @@ export function normalizeLiteral(schema, value, bounds) {
         });
     }
     if (k === 'record') {
+        if (typeof value !== 'object' || Array.isArray(value)) throw Error('Enter the fields for this record.');
+        for (const key of Object.keys(value))
+            if (!Object.hasOwn(b.fields, key)) throw Error('Unknown field ' + key + '.');
         const out = {};
         for (const [key, f] of Object.entries(b.fields)) {
             if (value[key] == null && !(Array.isArray(f.type) && f.type.includes('null')))

@@ -89,7 +89,11 @@ function WorkflowCanvas({
             needsSyncRef.current = false;
             if (updateCurrentWorkspaceItems) {
                 const viewport = reactFlowInstance?.getViewport() || null;
-                updateCurrentWorkspaceItems({ nodes: nodesForSync, edges, viewport });
+                updateCurrentWorkspaceItems(
+                    { nodes: nodesForSync, edges, viewport },
+                    prevWorkspaceIdRef.current,
+                    prevSyncVersionRef.current,
+                );
             }
         }
         // Reason: reactFlowInstance is read at fire time only; we don't want to re-sync just because ReactFlow rebound the instance ref.
@@ -103,7 +107,7 @@ function WorkflowCanvas({
     const prevLabelKeyRef = useRef('');
     useEffect(() => {
         // Build a key from node ids + labels to detect meaningful changes
-        const labelKey = nodes.map((n) => `${n.id}:${n.data?.label}`).join('|');
+        const labelKey = JSON.stringify(nodes.map((n) => [n.id, n.data?.label, n.data?.authoringLabel]));
         if (labelKey === prevLabelKeyRef.current) return;
         prevLabelKeyRef.current = labelKey;
 
@@ -126,6 +130,7 @@ function WorkflowCanvas({
             } else {
                 displayLabel = label;
             }
+            displayLabel = n.data?.authoringLabel ?? displayLabel;
             if (n.data?.displayLabel !== displayLabel) {
                 anyChange = true;
                 return { ...n, data: { ...n.data, displayLabel } };
@@ -227,7 +232,12 @@ function WorkflowCanvas({
                     };
 
                     // Sync custom workflow nodes with latest saved workflow data
-                    if (restoredData.isCustomWorkflow && restoredData.customWorkflowId && customWorkflows) {
+                    if (
+                        restoredData.isCustomWorkflow &&
+                        !restoredData.authoringDefinition &&
+                        restoredData.customWorkflowId &&
+                        customWorkflows
+                    ) {
                         const saved = customWorkflows.find((w) => w.id === restoredData.customWorkflowId);
                         if (saved) {
                             const currentInternal = JSON.stringify(
@@ -538,11 +548,11 @@ function WorkflowCanvas({
     // reports a plain click as a drag stop; it moves nothing, so it adds no
     // undo step (see structureChanged in useWorkspaces.js).
     const syncAfterDrag = () => {
-        updateCurrentWorkspaceItems?.({
-            nodes,
-            edges,
-            viewport: reactFlowInstance?.getViewport() || null,
-        });
+        updateCurrentWorkspaceItems?.(
+            { nodes, edges, viewport: reactFlowInstance?.getViewport() || null },
+            prevWorkspaceIdRef.current,
+            prevSyncVersionRef.current,
+        );
     };
 
     useEffect(() => {

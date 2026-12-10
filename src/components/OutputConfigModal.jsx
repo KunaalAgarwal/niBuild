@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Modal, Button } from 'react-bootstrap';
 import { useNodes, useEdges } from 'reactflow';
-import { getToolConfigSync } from '../utils/toolRegistry.js';
+import { outputChoices, initialOutputChoices } from '../authoring/outputChoices.js';
 import '../styles/outputConfigModal.css';
 
 /**
@@ -47,93 +47,42 @@ function discoverUpstreamNodes(outputNodeId, allNodes, allEdges) {
     return upstreamNodes;
 }
 
-/**
- * Get all outputs for a tool node from the tool registry.
- * Handles both regular tool nodes and custom workflow nodes.
- */
-function getNodeOutputs(nodeData) {
-    if (nodeData.isCustomWorkflow && nodeData.internalNodes) {
-        const { internalNodes = [], internalEdges = [] } = nodeData;
-        const nonDummyNodes = internalNodes.filter((n) => !n.isDummy);
-
-        // Find intermediate outputs consumed by other internal nodes
-        const consumedOutputs = new Set();
-        for (const edge of internalEdges) {
-            const srcNode = internalNodes.find((n) => n.id === edge.source);
-            const tgtNode = internalNodes.find((n) => n.id === edge.target);
-            if (srcNode && tgtNode && !srcNode.isDummy && !tgtNode.isDummy) {
-                for (const m of edge.data?.mappings || []) {
-                    consumedOutputs.add(`${edge.source}/${m.sourceOutput}`);
-                }
-            }
-        }
-
-        const outputs = [];
-        nonDummyNodes.forEach((node) => {
-            const tool = getToolConfigSync(node.label);
-            if (!tool) return;
-            Object.entries(tool.outputs).forEach(([name, def]) => {
-                const namespacedName = `${node.id}/${name}`;
-                if (consumedOutputs.has(namespacedName)) return;
-                outputs.push({
-                    name,
-                    type: def.type || 'File',
-                    label: def.label || name,
-                    group: node.label,
-                });
-            });
-        });
-        return outputs;
-    }
-
-    // Regular tool node
-    const tool = getToolConfigSync(nodeData.label);
-    if (!tool) return [{ name: 'output', type: 'File', label: 'Output' }];
-
-    return Object.entries(tool.outputs).map(([name, def]) => ({
-        name,
-        type: def.type || 'File',
-        label: def.label || name,
-    }));
-}
-
 const OutputConfigModal = ({ show, onHide, outputNodeId, outputNodeData, scatteredNodeIds, onSave }) => {
     const allNodes = useNodes();
     const allEdges = useEdges();
     const [selections, setSelections] = useState({});
+    const existing = outputNodeData?.selectedOutputs;
 
     // Discover upstream nodes and their outputs
     const upstreamData = useMemo(() => {
         if (!show || !outputNodeId) return [];
 
         const upstreamNodes = discoverUpstreamNodes(outputNodeId, allNodes, allEdges);
+        // An API-saved Output node may explicitly select a producer before it is wired to the marker.
+        // An explicitly empty graph-level selection projects to an unconnected Output marker.
+        // Offer the existing producers so the researcher can select outputs without reconstructing the marker.
+        if (existing != null && upstreamNodes.length === 0)
+            upstreamNodes.push(...allNodes.filter((n) => !n.data.isDummy));
+        const included = new Set(upstreamNodes.map((n) => n.id));
+        const selectedIds = new Set(Object.keys(existing || {}).map((key) => key.split('/')[0]));
+        for (const n of allNodes)
+            if (selectedIds.has(n.id) && !included.has(n.id) && !n.data.isDummy) upstreamNodes.push(n);
 
         return upstreamNodes.map((node) => ({
             nodeId: node.id,
             label: node.data.displayLabel || node.data.label,
             isCustomWorkflow: node.data.isCustomWorkflow || false,
             isScattered: scatteredNodeIds?.has(node.id) || false,
-            outputs: getNodeOutputs(node.data),
+            outputs: outputChoices(node),
         }));
-    }, [show, outputNodeId, allNodes, allEdges, scatteredNodeIds]);
+    }, [show, outputNodeId, allNodes, allEdges, scatteredNodeIds, existing]);
 
     // Initialize selections when modal opens
     useEffect(() => {
         if (!show) return;
 
-        const existingSelections = outputNodeData?.selectedOutputs;
-        const newSelections = {};
-
-        for (const group of upstreamData) {
-            for (const output of group.outputs) {
-                const key = `${group.nodeId}/${output.name}`;
-                // Default to selected if no prior config, otherwise restore
-                newSelections[key] = existingSelections ? existingSelections[key] !== false : true;
-            }
-        }
-
-        setSelections(newSelections);
-    }, [show, upstreamData, outputNodeData]);
+        setSelections(initialOutputChoices(upstreamData, existing));
+    }, [show, upstreamData, existing]);
 
     const handleToggle = (key) => {
         setSelections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -230,7 +179,7 @@ const OutputConfigModal = ({ show, onHide, outputNodeId, outputNodeData, scatter
                 <Button variant="secondary" onClick={onHide}>
                     Cancel
                 </Button>
-                <Button variant="primary" onClick={handleSave} disabled={selectedCount === 0}>
+                <Button variant="primary" onClick={handleSave} disabled={upstreamData.length === 0 && existing == null}>
                     Save ({selectedCount})
                 </Button>
             </Modal.Footer>

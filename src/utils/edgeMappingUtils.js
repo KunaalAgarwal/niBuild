@@ -16,6 +16,10 @@ export const getBaseType = (type) => {
 
 export const isArrayType = (type) => type?.includes('[]') || false;
 
+// User-defined image group names share the port namespace with the whole-dataset Directory.
+export const bidsSelectionPort = (name) =>
+    name === 'bids_directory' || name.startsWith('selection/') ? 'selection/' + encodeURIComponent(name) : name;
+
 export const formatTypeHint = (type, extensions) => {
     const baseType = getBaseType(type);
     const isArray = isArrayType(type);
@@ -147,7 +151,7 @@ export const getToolIO = (nodeData) => {
         const fileOutputs =
             Object.keys(selections).length > 0
                 ? Object.entries(selections).map(([key]) => ({
-                      name: key,
+                      name: bidsSelectionPort(key),
                       type: 'File[]',
                       label: key,
                       extensions: [],

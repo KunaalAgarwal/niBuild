@@ -141,7 +141,7 @@ function parseCWLDocument(doc, cwlPath) {
             : Object.entries(doc.outputs);
 
         for (const [name, def] of outputEntries) {
-            outputs[name] = parseOutput(name, def);
+            outputs[name] = { ...parseOutput(name, def), schema: resolveInputSchema(def.type, definitions) };
         }
     }
 

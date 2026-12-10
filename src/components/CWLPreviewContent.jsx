@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import YAML from 'js-yaml';
-import { buildCWLWorkflowObject, buildJobTemplate } from '../hooks/buildWorkflow.js';
+import { prepareCanvas } from '../authoring/canvasCompilation.js';
 import { useToast } from '../context/ToastContext.jsx';
 
 const SHEBANG = '#!/usr/bin/env cwl-runner\n\n';
@@ -72,14 +72,16 @@ function CWLPreviewContent({ getWorkflowData, pane = 'workflow', mode = 'panel',
                     return;
                 }
                 setShowPlaceholder(false);
-                const { wf, jobDefaults, cwlDefaultKeys, stepIds } = buildCWLWorkflowObject(graph);
+                const {
+                    compilation: { cwl: wf, jobTemplate, stepIds },
+                } = prepareCanvas(graph);
                 const step = stepIds[focusTarget?.nodeId];
                 const setting = focusTarget?.setting;
                 const binding = wf.steps[step]?.in?.[setting];
                 const jobKey = typeof binding === 'string' ? binding : binding?.source;
                 setFocusKey(pane === 'workflow' ? step : typeof jobKey === 'string' ? jobKey : null);
                 setCwlOutput(SHEBANG + YAML.dump(wf, { noRefs: true }));
-                setJobOutput(buildJobTemplate(wf, jobDefaults, cwlDefaultKeys));
+                setJobOutput(jobTemplate);
                 setError(null);
             } catch (err) {
                 setShowPlaceholder(false);

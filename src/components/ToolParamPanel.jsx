@@ -80,7 +80,13 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
     }
     function edit(k, n, v) {
         if (draft.saving) return;
-        update((d) => ({ ...d, edits: setEdit(d.edits, step, id, k, n, v), error: null, saved: false }));
+        update((d) => ({
+            ...d,
+            baseSyncVersion: Object.keys(d.edits).length ? d.baseSyncVersion : workspace.syncVersion || 0,
+            edits: setEdit(d.edits, step, id, k, n, v),
+            error: null,
+            saved: false,
+        }));
     }
     const focusField = (name) =>
         requestAnimationFrame(() => {
@@ -154,11 +160,17 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
         );
     }
     const savePending = useRef(false);
-    function save(afterClose = false) {
+    async function save(afterClose = false) {
         if (!count || draft.saving || savePending.current) return;
         savePending.current = true;
         flushSync(() => update((d) => ({ ...d, saving: true })));
         try {
+            if (draft.baseSyncVersion !== (workspace.syncVersion || 0)) {
+                update((d) => ({ ...d, baseSyncVersion: workspace.syncVersion || 0 }));
+                throw Error(
+                    'The canvas changed while these settings were open. Review the latest values before saving again.',
+                );
+            }
             const invalid = [];
             for (const edit of allEdits) {
                 const target = custom ? steps.find((s) => s.id === edit.id) : root;
@@ -210,7 +222,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
             };
             const { wf, jobDefaults, cwlDefaultKeys } = buildCWLWorkflowObject(candidate);
             buildJobTemplate(wf, jobDefaults, cwlDefaultKeys);
-            commit(workspace, node, data);
+            await commit(workspace, node, data);
             const savedFields = stepEdits.map((e) => e.key || e.kind);
             update((d) => ({ ...d, edits: {}, error: null, saved: true, saving: false, savedFields, closing: false }));
             if (afterClose) close();

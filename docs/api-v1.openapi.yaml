@@ -1,0 +1,778 @@
+openapi: 3.1.0
+info:
+  title: niBuild browser relay and hosted MCP
+  version: 1.0.0
+  description: The relay routes ephemeral MCP calls to an explicitly paired browser tab. Workflow authoring executes in the browser.
+    Discover operation-specific JSON schemas with tools/list. All bridge events carry an expiry in Unix milliseconds.
+    A researcher may move a live connection to a newly created canvas in the browser pairing panel.
+    The browser enforces the authorized workflow and revision on each call. This action requires no additional HTTP route.
+externalDocs:
+  description: Deployment and OAuth pairing
+  url: ../relay/README.md
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Check relay availability.
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          $ref: '#/components/responses/Failure'
+  /bridge/pair:
+    post:
+      operationId: pairBrowser
+      summary: Issue a browser bearer and one-time pairing code.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Exact configured niBuild GUI origin.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Browser response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pairing'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: disconnectBrowser
+      summary: Revoke this tab, its OAuth credentials and its pending requests.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Exact configured niBuild GUI origin.
+      security:
+      - BrowserBearer: []
+      responses:
+        '200':
+          description: Browser response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          $ref: '#/components/responses/Failure'
+  /bridge/poll:
+    get:
+      operationId: pollBrowser
+      summary: Wait up to twenty seconds for the next event.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Exact configured niBuild GUI origin.
+      security:
+      - BrowserBearer: []
+      responses:
+        '200':
+          description: Browser response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Poll'
+        default:
+          $ref: '#/components/responses/Failure'
+  /bridge/confirm:
+    post:
+      operationId: confirmClient
+      summary: Approve or deny the presented client before its OAuth code is issued.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Exact configured niBuild GUI origin.
+      security:
+      - BrowserBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Confirm'
+      responses:
+        '200':
+          description: Browser response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          $ref: '#/components/responses/Failure'
+  /bridge/result:
+    post:
+      operationId: returnResult
+      summary: Answer the in-flight MCP call assigned to this tab.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Exact configured niBuild GUI origin.
+      security:
+      - BrowserBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Deliver'
+      responses:
+        '200':
+          description: Browser response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          $ref: '#/components/responses/Failure'
+  /.well-known/oauth-protected-resource/mcp:
+    get:
+      operationId: discoverResource
+      summary: Discover the protected MCP resource.
+      responses:
+        '200':
+          description: Resource metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        default:
+          $ref: '#/components/responses/Failure'
+  /.well-known/oauth-protected-resource:
+    get:
+      operationId: discoverResourceAtRoot
+      summary: Discover the protected MCP resource.
+      responses:
+        '200':
+          description: Resource metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        default:
+          $ref: '#/components/responses/Failure'
+  /.well-known/oauth-authorization-server:
+    get:
+      operationId: discoverIssuer
+      summary: Discover OAuth endpoints and capabilities.
+      responses:
+        '200':
+          description: Authorization server metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationServer'
+        default:
+          $ref: '#/components/responses/Failure'
+  /oauth/register:
+    post:
+      operationId: registerClient
+      summary: Register allowlisted callback URIs for a PKCE client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientRegistration'
+      responses:
+        '201':
+          description: Registered client.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredClient'
+        default:
+          $ref: '#/components/responses/Failure'
+  /oauth/authorize:
+    get:
+      operationId: showConsent
+      summary: Display the pairing-code consent form.
+      parameters:
+      - name: client_id
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: redirect_uri
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: response_type
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: code_challenge
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: code_challenge_method
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: scope
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: resource
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Server-rendered consent page.
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Failure'
+    post:
+      operationId: requestConsent
+      summary: Ask the target tab to confirm the OAuth authorization.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: nibuild_consent
+        in: cookie
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Consent'
+      responses:
+        '303':
+          description: Return a PKCE-bound code or access_denied to the exact registered redirect URI.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+        default:
+          $ref: '#/components/responses/Failure'
+  /oauth/token:
+    post:
+      operationId: exchangeToken
+      summary: Exchange a code and verifier, or rotate a refresh token.
+      security:
+      - {}
+      - ConfidentialClient: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Exchange'
+      responses:
+        '200':
+          description: Bearer and refresh credentials.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mcp:
+    post:
+      operationId: mcp
+      summary: Discover and call niBuild tools using MCP Streamable HTTP.
+      security:
+      - McpBearer: []
+      parameters:
+      - name: MCP-Protocol-Version
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Required on modern requests; matches params._meta.
+      - name: Mcp-Method
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Modern RPC method mirrored from the body.
+      - name: Mcp-Name
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Modern tools/call name mirrored from the body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rpc'
+      responses:
+        '200':
+          description: >-
+            JSON-RPC success or protocol error. A tool result contains structuredContent and the same payload as JSON text.
+            Validation findings (including valid=false) set isError=false. Rejected calls such as REVISION_NOT_FOUND,
+            FORBIDDEN and REVISION_CONFLICT set isError=true. A conflict includes error.currentRevision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RpcResponse'
+        '202':
+          description: Accepted notification.
+        '400':
+          description: Malformed frames, parameters or mismatched modern headers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RpcResponse'
+        '401':
+          description: An access token for this MCP resource is required.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: Unknown modern JSON-RPC method.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RpcResponse'
+        '406':
+          description: The client must accept a JSON response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        default:
+          $ref: '#/components/responses/Failure'
+    get:
+      operationId: unsupportedMcpGet
+      summary: This JSON-response transport uses POST.
+      security:
+      - McpBearer: []
+      responses:
+        '405':
+          description: Only POST is supported.
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: unsupportedMcpDelete
+      summary: This JSON-response transport uses POST.
+      security:
+      - McpBearer: []
+      responses:
+        '405':
+          description: Only POST is supported.
+        default:
+          $ref: '#/components/responses/Failure'
+components:
+  securitySchemes:
+    BrowserBearer:
+      type: http
+      scheme: bearer
+      description: Browser-only capability returned by /bridge/pair.
+    McpBearer:
+      type: http
+      scheme: bearer
+      description: OAuth access token scoped to nibuild.author and the /mcp resource.
+    ConfidentialClient:
+      type: http
+      scheme: basic
+      description: Dynamically issued client ID and secret for client_secret_basic.
+  schemas:
+    Ok:
+      type: object
+      properties:
+        ok:
+          const: true
+      required:
+      - ok
+    Failure:
+      type: object
+      properties:
+        error:
+          type: string
+        error_description:
+          type: string
+      required:
+      - error
+    Pairing:
+      type: object
+      properties:
+        browserToken:
+          type: string
+        pairingCode:
+          type: string
+        mcpUrl:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+        pairingExpiresAt:
+          type: string
+          format: date-time
+      required:
+      - browserToken
+      - pairingCode
+      - mcpUrl
+      - expiresAt
+      - pairingExpiresAt
+    Event:
+      oneOf:
+      - type: 'null'
+      - type: object
+        properties:
+          id:
+            type: string
+          type:
+            const: authorization
+          clientName:
+            type: string
+          expiresAt:
+            type: integer
+        required:
+        - id
+        - type
+        - clientName
+        - expiresAt
+      - type: object
+        properties:
+          id:
+            type: string
+          type:
+            const: call
+          name:
+            type: string
+          arguments:
+            type: object
+            additionalProperties: true
+          expiresAt:
+            type: integer
+        required:
+        - id
+        - type
+        - name
+        - arguments
+        - expiresAt
+    Poll:
+      type: object
+      properties:
+        event:
+          $ref: '#/components/schemas/Event'
+      required:
+      - event
+    Confirm:
+      type: object
+      properties:
+        id:
+          type: string
+        approved:
+          type: boolean
+      required:
+      - id
+      - approved
+    Deliver:
+      type: object
+      properties:
+        id:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+      required:
+      - id
+      - payload
+    Rpc:
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          oneOf:
+          - type: string
+          - type: integer
+        method:
+          type: string
+        params:
+          type: object
+          additionalProperties: true
+      required:
+      - jsonrpc
+      - method
+    RpcResponse:
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          oneOf:
+          - type: string
+          - type: integer
+          - type: 'null'
+        result:
+          type: object
+          additionalProperties: true
+        error:
+          type: object
+          properties:
+            code:
+              type: integer
+            message:
+              type: string
+            data: {}
+          required:
+          - code
+          - message
+      required:
+      - jsonrpc
+      - id
+      oneOf:
+      - required:
+        - result
+      - required:
+        - error
+    Resource:
+      type: object
+      properties:
+        resource:
+          type: string
+          format: uri
+        authorization_servers:
+          type: array
+          items:
+            type: string
+            format: uri
+        scopes_supported:
+          type: array
+          items:
+            type: string
+        bearer_methods_supported:
+          type: array
+          items:
+            type: string
+      required:
+      - resource
+      - authorization_servers
+      - scopes_supported
+      - bearer_methods_supported
+    AuthorizationServer:
+      type: object
+      properties:
+        issuer:
+          type: string
+          format: uri
+        authorization_endpoint:
+          type: string
+          format: uri
+        token_endpoint:
+          type: string
+          format: uri
+        registration_endpoint:
+          type: string
+          format: uri
+        response_types_supported:
+          type: array
+          items:
+            type: string
+        grant_types_supported:
+          type: array
+          items:
+            type: string
+        code_challenge_methods_supported:
+          type: array
+          items:
+            type: string
+        token_endpoint_auth_methods_supported:
+          type: array
+          items:
+            type: string
+        authorization_response_iss_parameter_supported:
+          type: boolean
+        scopes_supported:
+          type: array
+          items:
+            type: string
+      required:
+      - issuer
+      - authorization_endpoint
+      - token_endpoint
+      - registration_endpoint
+      - response_types_supported
+      - grant_types_supported
+      - code_challenge_methods_supported
+      - token_endpoint_auth_methods_supported
+      - authorization_response_iss_parameter_supported
+      - scopes_supported
+    ClientRegistration:
+      type: object
+      properties:
+        scope:
+          type: string
+          description: When supplied, the supported authorization scope is nibuild.author.
+        redirect_uris:
+          type: array
+          items:
+            type: string
+            format: uri
+        client_name:
+          type: string
+        token_endpoint_auth_method:
+          type: string
+          enum:
+          - none
+          - client_secret_basic
+          - client_secret_post
+      required:
+      - redirect_uris
+    RegisteredClient:
+      type: object
+      properties:
+        client_id:
+          type: string
+        redirect_uris:
+          type: array
+          items:
+            type: string
+            format: uri
+        token_endpoint_auth_method:
+          type: string
+        grant_types:
+          type: array
+          items:
+            type: string
+        response_types:
+          type: array
+          items:
+            type: string
+        client_secret:
+          type: string
+        client_secret_expires_at:
+          type: integer
+      required:
+      - client_id
+      - redirect_uris
+      - token_endpoint_auth_method
+      - grant_types
+      - response_types
+    Consent:
+      type: object
+      properties:
+        flow:
+          type: string
+        pairingCode:
+          type: string
+      required:
+      - flow
+      - pairingCode
+    Exchange:
+      type: object
+      properties:
+        scope:
+          type: string
+          description: When supplied, the supported authorization scope is nibuild.author.
+        grant_type:
+          type: string
+          enum:
+          - authorization_code
+          - refresh_token
+        client_id:
+          type: string
+        client_secret:
+          type: string
+        code:
+          type: string
+        redirect_uri:
+          type: string
+          format: uri
+        code_verifier:
+          type: string
+        refresh_token:
+          type: string
+        resource:
+          type: string
+          format: uri
+      required:
+      - grant_type
+      oneOf:
+      - properties:
+          grant_type:
+            const: authorization_code
+        required:
+        - code
+        - redirect_uri
+        - code_verifier
+      - properties:
+          grant_type:
+            const: refresh_token
+        required:
+        - refresh_token
+    Tokens:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          const: Bearer
+        expires_in:
+          type: integer
+        scope:
+          const: nibuild.author
+      required:
+      - access_token
+      - refresh_token
+      - token_type
+      - expires_in
+      - scope
+  responses:
+    Failure:
+      description: Request failed. See the HTTP status and error fields.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Failure'

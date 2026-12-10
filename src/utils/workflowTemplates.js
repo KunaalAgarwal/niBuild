@@ -7,10 +7,10 @@
  *  Docker templates
  * ==================================================================== */
 
-export const generateDockerfile = (safeWorkflowName, hasBIDS = false) => {
+export const generateDockerfile = (_safeWorkflowName, hasBIDS = false) => {
     const bidsFiles = hasBIDS
-        ? `COPY bids_query.json .
-COPY resolve_bids.py .
+        ? `COPY bids*.json ./
+${hasBIDS > 1 ? 'COPY bids_queries/ ./bids_queries/\n' : ''}COPY resolve_bids.py .
 `
         : '';
     return `FROM python:3.11-slim
@@ -27,7 +27,7 @@ RUN apt-get update && \\
 WORKDIR /workflow
 COPY workflows/ ./workflows/
 COPY cwl/ ./cwl/
-COPY workflows/${safeWorkflowName}_job.yml ./job.yml
+COPY additional_inputs/ ./additional_inputs/
 ${bidsFiles}COPY run.sh .
 RUN chmod +x run.sh
 
@@ -39,7 +39,7 @@ export const generateRunSh = (safeWorkflowName, runtimeInputs, hasBIDS = false) 
     const inputSection =
         runtimeInputs.length > 0
             ? [
-                  '  echo "File inputs (edit job.yml before running):"',
+                  `  echo "File inputs (edit workflows/${safeWorkflowName}_job.yml before running):"`,
                   ...runtimeInputs.map(({ name, type, isArray }) => {
                       const typeLabel = isArray ? `${type}[]` : type;
                       return `  echo "  ${name}  (${typeLabel})"`;
@@ -51,22 +51,24 @@ export const generateRunSh = (safeWorkflowName, runtimeInputs, hasBIDS = false) 
         ? `
 # BIDS mode: resolve dataset paths automatically
 if [ "\${1:-}" = "--bids" ]; then
-  BIDS_DIR="\${2:-}"
-  if [ -z "\${BIDS_DIR:-}" ]; then
-    echo "Error: --bids requires a path to a BIDS dataset directory"
-    exit 1
-  fi
-  shift 2
-  echo "Resolving BIDS inputs from: $BIDS_DIR"
+  roots=()
+  while [ "\${1:-}" = "--bids" ]; do
+    if [ -z "\${2:-}" ]; then
+      echo "Error: --bids requires a path or slot=/path"
+      exit 1
+    fi
+    roots+=(--bids-dir "$2")
+    shift 2
+  done
   python3 resolve_bids.py \\
-    --bids-dir "$BIDS_DIR" \\
+    "\${roots[@]}" \\
     --query bids_query.json \\
-    --job job.yml \\
-    --output job.yml \\
-    --relative-to .
+    --job workflows/${safeWorkflowName}_job.yml \\
+    --output workflows/${safeWorkflowName}_resolved_job.yml \\
+    --relative-to workflows
   cwltool --outdir /output "$@" \\
     workflows/${safeWorkflowName}.cwl \\
-    job.yml
+    workflows/${safeWorkflowName}_resolved_job.yml
   exit 0
 fi
 `
@@ -83,13 +85,13 @@ if [ "\${1:-}" = "--help" ] || [ "\${1:-}" = "-h" ]; then
   echo ""
 ${inputSection}
   echo ""
-  echo "All scalar parameters are pre-configured in job.yml."
-  echo "Edit job.yml to set file paths before running."${
+  echo "All scalar parameters are pre-configured in workflows/${safeWorkflowName}_job.yml."
+  echo "Edit workflows/${safeWorkflowName}_job.yml to set file paths before running."${
       hasBIDS
           ? `
   echo ""
   echo "BIDS mode: ./run.sh --bids /absolute/path/to/bids/dataset"
-  echo "  (the BIDS path must be absolute)"`
+  echo "For multiple datasets, repeat --bids slot=/absolute/path for each slot in bids_manifest.json."`
           : ''
   }
   echo ""
@@ -99,7 +101,7 @@ fi
 ${bidsSection}
 cwltool --outdir /output "$@" \\
   workflows/${safeWorkflowName}.cwl \\
-  job.yml
+  workflows/${safeWorkflowName}_job.yml
 `;
 };
 
@@ -126,7 +128,7 @@ echo "All images pulled successfully."
  *  Singularity/Apptainer templates
  * ==================================================================== */
 
-export const generateSingularityDef = (safeWorkflowName) =>
+export const generateSingularityDef = () =>
     `Bootstrap: docker
 From: python:3.11-slim
 
@@ -140,7 +142,7 @@ From: python:3.11-slim
 %files
     workflows/ /workflow/workflows/
     cwl/ /workflow/cwl/
-    workflows/${safeWorkflowName}_job.yml /workflow/job.yml
+    additional_inputs/ /workflow/additional_inputs/
     run_singularity.sh /workflow/run_singularity.sh
 
 %runscript
@@ -153,7 +155,7 @@ export const generateRunSingularitySh = (safeWorkflowName, runtimeInputs) => {
     const inputSection =
         runtimeInputs.length > 0
             ? [
-                  '  echo "File inputs (edit job.yml before running):"',
+                  `  echo "File inputs (edit workflows/${safeWorkflowName}_job.yml before running):"`,
                   ...runtimeInputs.map(({ name, type, isArray }) => {
                       const typeLabel = isArray ? `${type}[]` : type;
                       return `  echo "  ${name}  (${typeLabel})"`;
@@ -174,8 +176,8 @@ if [ "\${1:-}" = "--help" ] || [ "\${1:-}" = "-h" ]; then
   echo ""
 ${inputSection}
   echo ""
-  echo "All scalar parameters are pre-configured in job.yml."
-  echo "Edit job.yml to set file paths before running."
+  echo "All scalar parameters are pre-configured in workflows/${safeWorkflowName}_job.yml."
+  echo "Edit workflows/${safeWorkflowName}_job.yml to set file paths before running."
   echo ""
   echo "Extra arguments are passed to cwltool (e.g. --verbose, --cachedir /cache)."
   exit 0
@@ -183,7 +185,7 @@ fi
 
 cwltool --singularity --outdir /output "$@" \\
   workflows/${safeWorkflowName}.cwl \\
-  job.yml
+  workflows/${safeWorkflowName}_job.yml
 `;
 };
 
@@ -481,7 +483,7 @@ ${
         ? `## Running with a BIDS Dataset
 
 This workflow supports automatic input resolution from BIDS-formatted datasets.
-The resolver script reads your existing \`job.yml\` (which contains pre-configured scalar
+The resolver script reads your existing \`workflows/${safeWorkflowName}_job.yml\` (which contains pre-configured scalar
 parameters like thresholds and flags) and merges in the resolved BIDS file paths,
 so no parameters are lost.
 
@@ -491,21 +493,20 @@ so no parameters are lost.
 
 ### Usage
 
-**Important:** The \`--bids-dir\` / \`--bids\` argument must be an **absolute path** to your
-BIDS dataset root directory (e.g. \`/home/user/data/my_bids_dataset\`, not a relative path).
+Use absolute paths to dataset roots. ${hasBIDS > 1 ? 'The slots in `bids_manifest.json` identify the directory for each BIDS node. Repeat the option once per slot, even when two nodes share a dataset.' : ''}
 
 \`\`\`bash
 # Docker-based execution:
-./run.sh --bids /absolute/path/to/your/bids/dataset
+./run.sh ${hasBIDS > 1 ? Array.from({ length: hasBIDS }, (_, i) => '--bids dataset_' + (i + 1) + '=/absolute/path/to/dataset_' + (i + 1)).join(' ') : '--bids /absolute/path/to/your/bids/dataset'}
 
 # Direct cwltool execution:
 python3 resolve_bids.py \\
-  --bids-dir /absolute/path/to/your/bids/dataset \\
-  --query bids_query.json \\
+  ${hasBIDS > 1 ? Array.from({ length: hasBIDS }, (_, i) => '--bids-dir dataset_' + (i + 1) + '=/absolute/path/to/dataset_' + (i + 1)).join(' ') : '--bids-dir /absolute/path/to/your/bids/dataset'} \\
+  --query ${hasBIDS > 1 ? 'bids_manifest.json' : 'bids_query.json'} \\
   --job workflows/${safeWorkflowName}_job.yml \\
-  --output job.yml \\
-  --relative-to .
-cwltool workflows/${safeWorkflowName}.cwl job.yml
+  --output workflows/${safeWorkflowName}_resolved_job.yml \\
+  --relative-to workflows
+cwltool workflows/${safeWorkflowName}.cwl workflows/${safeWorkflowName}_resolved_job.yml
 \`\`\`
 
 The \`--job\` flag tells the resolver to read the existing job file first, preserving all

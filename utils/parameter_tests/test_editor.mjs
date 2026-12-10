@@ -146,6 +146,7 @@ try {
     );
     const second = {
         ...ws,
+        id: 'composite-parameter-test',
         nodes: [
             make('sub', 'Anatomical tools', 50, {
                 isCustomWorkflow: true,

@@ -1,0 +1,2844 @@
+{
+  "schemas": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Case-sensitive local identifier. UUIDs are valid."
+    },
+    "ToolId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact case-sensitive key returned by the catalog."
+    },
+    "Revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "Version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque identifier for an immutable version."
+    },
+    "EntryKind": {
+      "type": "string",
+      "enum": [
+        "workflow",
+        "custom-node"
+      ]
+    },
+    "NodePorts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "revision",
+        "nodeId",
+        "inputs",
+        "outputs"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "nodeId": {
+          "$ref": "#/$defs/Id"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InstancePort"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InstancePort"
+          }
+        }
+      }
+    },
+    "InstancePort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "port",
+        "type",
+        "multiple",
+        "internallyWired",
+        "scattered"
+      ],
+      "properties": {
+        "port": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact value to use in Endpoint.port."
+        },
+        "type": {
+          "$ref": "#/$defs/CwlType"
+        },
+        "label": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "For an input this indicates whether it can take another source."
+        },
+        "internallyWired": {
+          "type": "boolean"
+        },
+        "scattered": {
+          "type": "boolean",
+          "description": "Whether the producing or consuming step is scattered."
+        },
+        "blockedReason": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "description": "Legacy names that resolve unambiguously to this instance port.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "CreateWorkflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "name",
+        "catalogVersion"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/EntryKind",
+          "default": "workflow"
+        },
+        "notes": {
+          "type": "string",
+          "default": ""
+        },
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "graph": {
+          "$ref": "#/$defs/Graph",
+          "description": "The initial editable graph. Omission creates an empty graph."
+        }
+      }
+    },
+    "ApplyEdits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baseRevision",
+        "requestId",
+        "operations"
+      ],
+      "properties": {
+        "baseRevision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "requestId": {
+          "$ref": "#/$defs/Id"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Edit"
+          }
+        }
+      }
+    },
+    "AtRevision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision"
+      ],
+      "properties": {
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        }
+      }
+    },
+    "Summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "name",
+        "kind",
+        "revision",
+        "catalogVersion",
+        "builderVersion"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/EntryKind"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "builderVersion": {
+          "$ref": "#/$defs/Version"
+        }
+      }
+    },
+    "Snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "workflow",
+        "graph"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "const": 1
+        },
+        "workflow": {
+          "$ref": "#/$defs/Summary"
+        },
+        "graph": {
+          "$ref": "#/$defs/Graph"
+        }
+      }
+    },
+    "WorkflowList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Summary"
+          }
+        }
+      }
+    },
+    "ToolSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "toolId",
+        "name",
+        "package"
+      ],
+      "properties": {
+        "toolId": {
+          "$ref": "#/$defs/ToolId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        }
+      }
+    },
+    "CatalogList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "items"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolSummary"
+          }
+        }
+      }
+    },
+    "CwlType": {
+      "description": "CWL v1.2 type expression. Named records and enums are resolved to their schema definitions.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "type": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/CwlType"
+          }
+        }
+      ]
+    },
+    "Extensions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "CatalogInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "required"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/CwlType"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {
+          "description": "Typed CWL default when defined. Null is a permissible default for a nullable input."
+        },
+        "bounds": {
+          "description": "Inclusive lower and upper bounds from the catalog.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        },
+        "description": {
+          "type": "string"
+        },
+        "secondaryFiles": {
+          "description": "Secondary file patterns from the CWL port definition.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pattern"
+                ],
+                "properties": {
+                  "pattern": {
+                    "type": "string"
+                  },
+                  "required": {
+                    "type": [
+                      "boolean",
+                      "string"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "options": {
+          "description": "Enumerated parameter choices supplied by a catalog annotation.",
+          "type": "array",
+          "items": {}
+        }
+      }
+    },
+    "CatalogOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/CwlType"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        },
+        "requires": {
+          "description": "Name of the input option that enables this output.",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "ToolDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "toolId",
+        "name",
+        "package",
+        "cwlPath",
+        "dockerImage",
+        "inputs",
+        "outputs",
+        "orderSensitive"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "toolId": {
+          "$ref": "#/$defs/ToolId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "cwlPath": {
+          "type": "string",
+          "description": "Tool definition path within the catalog bundle."
+        },
+        "dockerImage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CatalogInput"
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CatalogOutput"
+          }
+        },
+        "orderSensitive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "format": "json-pointer"
+        },
+        "nodeId": {
+          "$ref": "#/$defs/Id"
+        },
+        "nodePath": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$",
+          "description": "Scoped instance or pipeline constituent that caused the finding."
+        },
+        "edgeId": {
+          "$ref": "#/$defs/EdgeId"
+        },
+        "candidates": {
+          "type": "array",
+          "description": "Valid endpoints for repairing an ambiguous stored mapping.",
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          }
+        },
+        "port": {
+          "type": "string"
+        },
+        "operationIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero-based index in the edit batch."
+        }
+      }
+    },
+    "Validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "revision",
+        "valid",
+        "issues",
+        "runtimeInputs"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "valid": {
+          "type": "boolean",
+          "description": "True when the workflow has no error-severity findings."
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Issue"
+          }
+        },
+        "runtimeInputs": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Compiled workflow input names awaiting runtime values.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Compilation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "revision",
+        "catalogVersion",
+        "builderVersion",
+        "cwl",
+        "jobTemplate",
+        "stepIds",
+        "inputBindings"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "builderVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "cwl": {
+          "type": "object",
+          "description": "Compiled CWL v1.2 document. Additional fields follow the CWL Workflow specification.",
+          "required": [
+            "class",
+            "cwlVersion",
+            "inputs",
+            "outputs",
+            "steps"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "class": {
+              "const": "Workflow"
+            },
+            "cwlVersion": {
+              "const": "v1.2"
+            },
+            "inputs": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "outputs": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "steps": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "jobTemplate": {
+          "type": "string",
+          "description": "YAML job template."
+        },
+        "stepIds": {
+          "type": "object",
+          "description": "Maps each executable instance's slash-separated node ID path to its CWL step ID. Top-level tools use their node ID alone.",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "inputBindings": {
+          "type": "array",
+          "description": "One entry per consumed BIDS or template source, including sources inside composite instances.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "nodePath",
+              "port",
+              "inputName"
+            ],
+            "properties": {
+              "nodePath": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$"
+              },
+              "port": {
+                "type": "string",
+                "minLength": 1
+              },
+              "inputName": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "Artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "revision",
+        "catalogVersion",
+        "builderVersion",
+        "sizeBytes",
+        "sha256",
+        "artifactId",
+        "fileName",
+        "mediaType"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "builderVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 digest of the returned archive's bytes."
+        },
+        "artifactId": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "mediaType": {
+          "const": "application/zip"
+        }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "message": {
+              "type": "string"
+            },
+            "issues": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Issue"
+              }
+            },
+            "currentRevision": {
+              "$ref": "#/$defs/Revision"
+            }
+          }
+        }
+      }
+    },
+    "Graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodes",
+        "outputs"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "edges"
+          ]
+        },
+        {
+          "required": [
+            "connections"
+          ]
+        }
+      ],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "description": "Node IDs must be unique. Array order determines the numbering of repeated tool instances.",
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "connections": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Compact authoring form. Normalize each port pair to its own edge in array order.",
+          "items": {
+            "$ref": "#/$defs/Connection"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "description": "Canonical ordered canvas edges, including empty mappings and parallel edges.",
+          "items": {
+            "$ref": "#/$defs/CanvasEdge"
+          }
+        },
+        "outputs": {
+          "$ref": "#/$defs/OutputSelection"
+        }
+      }
+    },
+    "Node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ToolNode"
+        },
+        {
+          "$ref": "#/$defs/InputNode"
+        },
+        {
+          "$ref": "#/$defs/OutputNode"
+        },
+        {
+          "$ref": "#/$defs/BidsNode"
+        },
+        {
+          "$ref": "#/$defs/TemplateNode"
+        },
+        {
+          "$ref": "#/$defs/PipelineNode"
+        },
+        {
+          "$ref": "#/$defs/PipelineGapNode"
+        },
+        {
+          "$ref": "#/$defs/CustomNode"
+        }
+      ]
+    },
+    "ToolNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "toolId"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "tool"
+        },
+        "toolId": {
+          "$ref": "#/$defs/ToolId"
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional display label. Catalog lookup uses toolId."
+        },
+        "notes": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string",
+          "description": "Stage label of an expanded pipeline step."
+        },
+        "parameters": {
+          "$ref": "#/$defs/ParameterValues"
+        },
+        "dockerVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tag of the tool's catalog container image."
+        },
+        "scatterInputs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "scatterMethod": {
+          "type": "string",
+          "enum": [
+            "dotproduct",
+            "nested_crossproduct",
+            "flat_crossproduct"
+          ]
+        },
+        "linkMergeOverrides": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "merge_nested",
+              "merge_flattened"
+            ]
+          }
+        },
+        "operationOrder": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "whenExpression": {
+          "type": "string"
+        },
+        "expressions": {
+          "type": "object",
+          "description": "CWL valueFrom expressions keyed by tool input name.",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      }
+    },
+    "InputNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A workflow input placeholder. Its only source port is data.",
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "input"
+        },
+        "label": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      }
+    },
+    "OutputNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "output"
+        },
+        "label": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "selectedOutputs": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "default": null,
+          "description": "Map of nodeId/port keys to their saved checkbox states. A null map means unconfigured.",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "CanvasEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "target",
+        "mappings"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EdgeId"
+        },
+        "source": {
+          "$ref": "#/$defs/Id"
+        },
+        "target": {
+          "$ref": "#/$defs/Id"
+        },
+        "pipelineOrigin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pipelineId",
+            "wrapperId",
+            "edgeId"
+          ],
+          "properties": {
+            "pipelineId": {
+              "$ref": "#/$defs/Id"
+            },
+            "wrapperId": {
+              "$ref": "#/$defs/Id"
+            },
+            "edgeId": {
+              "$ref": "#/$defs/EdgeId"
+            }
+          }
+        },
+        "mappings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "sourceOutput",
+              "targetInput"
+            ],
+            "properties": {
+              "sourceOutput": {
+                "type": "string",
+                "minLength": 1
+              },
+              "targetInput": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "EdgeId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque identifier scoped to one graph. Preserve GUI edge identifiers verbatim."
+    },
+    "Position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      }
+    },
+    "ParameterValues": {
+      "type": "object",
+      "description": "JSON values keyed by catalog input name. The tool schema governs each value.",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": true
+    },
+    "Endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "port"
+      ],
+      "properties": {
+        "nodeId": {
+          "$ref": "#/$defs/Id"
+        },
+        "port": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "target"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "target": {
+          "$ref": "#/$defs/Endpoint"
+        }
+      }
+    },
+    "OutputSelection": {
+      "description": "Shorthand without an explicit Output node. Null follows the canvas output rule. An empty array explicitly selects no outputs.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          }
+        }
+      ]
+    },
+    "Edit": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ExpandPipelineEdit"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "graph"
+          ],
+          "properties": {
+            "op": {
+              "const": "replace_graph"
+            },
+            "graph": {
+              "$ref": "#/$defs/Graph"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "edge"
+          ],
+          "properties": {
+            "op": {
+              "const": "put_edge"
+            },
+            "edge": {
+              "$ref": "#/$defs/CanvasEdge"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "edgeId"
+          ],
+          "properties": {
+            "op": {
+              "const": "remove_edge"
+            },
+            "edgeId": {
+              "$ref": "#/$defs/EdgeId"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "name"
+              ]
+            },
+            {
+              "required": [
+                "notes"
+              ]
+            }
+          ],
+          "properties": {
+            "op": {
+              "const": "set_metadata"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "node"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "put_node"
+            },
+            "node": {
+              "$ref": "#/$defs/Node"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "nodeId"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "remove_node"
+            },
+            "nodeId": {
+              "$ref": "#/$defs/Id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "nodeId",
+            "values",
+            "unset"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "set_parameters"
+            },
+            "nodeId": {
+              "$ref": "#/$defs/Id"
+            },
+            "values": {
+              "$ref": "#/$defs/ParameterValues"
+            },
+            "unset": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "source",
+            "target"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "connect",
+                "disconnect"
+              ]
+            },
+            "source": {
+              "$ref": "#/$defs/Endpoint"
+            },
+            "target": {
+              "$ref": "#/$defs/Endpoint"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "outputs"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "select_outputs"
+            },
+            "outputs": {
+              "$ref": "#/$defs/OutputSelection"
+            }
+          }
+        }
+      ]
+    },
+    "BidsNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "bids"
+        },
+        "label": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "datasetId": {
+          "$ref": "#/$defs/Id",
+          "description": "Optional reference to an authorized local BIDS inventory."
+        },
+        "datasetName": {
+          "description": "Dataset description Name as saved by the GUI. Preserve its JSON value on import."
+        },
+        "bidsVersion": {
+          "description": "Dataset description BIDSVersion as saved by the GUI. Preserve its JSON value on import."
+        },
+        "bidsStructure": {
+          "description": "Optional serializable editor inventory for offline GUI editing. Contains metadata and relative paths.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/BidsStructure"
+            }
+          ]
+        },
+        "selections": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/BidsSelections"
+            }
+          ]
+        }
+      }
+    },
+    "BidsStructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subjects"
+      ],
+      "properties": {
+        "datasetName": {
+          "description": "Original JSON value from the dataset description."
+        },
+        "bidsVersion": {
+          "description": "Original JSON value from the dataset description."
+        },
+        "participants": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sessions"
+            ],
+            "properties": {
+              "sessions": {
+                "type": "object",
+                "description": "Maps session IDs or _nosession to datatype maps.",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "suffix",
+                        "entities",
+                        "relativePath"
+                      ],
+                      "properties": {
+                        "suffix": {
+                          "type": "string"
+                        },
+                        "entities": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "extension": {
+                          "type": "string",
+                          "enum": [
+                            ".nii",
+                            ".nii.gz"
+                          ]
+                        },
+                        "relativePath": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sidecar": {
+                          "description": "Original JSON sidecar value. Key extraction requires an object."
+                        },
+                        "eventsPath": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "TemplateNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "templateId"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "template"
+        },
+        "templateId": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      }
+    },
+    "BidsSelections": {
+      "type": "object",
+      "description": "Exact image group labels. Discover the corresponding ports with get_node_ports. Reserved labels are escaped.",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/BidsSelection"
+      }
+    },
+    "BidsSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "datatype",
+        "suffix",
+        "subjects",
+        "sessions"
+      ],
+      "properties": {
+        "datatype": {
+          "type": "string",
+          "enum": [
+            "anat",
+            "func",
+            "dwi",
+            "fmap",
+            "perf",
+            "meg",
+            "eeg",
+            "ieeg",
+            "beh",
+            "pet",
+            "micr",
+            "nirs",
+            "emg",
+            "motion"
+          ]
+        },
+        "suffix": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]*$",
+          "description": "An empty editor selection is retained and diagnosed."
+        },
+        "subjects": {
+          "oneOf": [
+            {
+              "const": "all"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^sub-[^/\\\\]+$"
+              }
+            }
+          ]
+        },
+        "sessions": {
+          "oneOf": [
+            {
+              "const": "all"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^ses-[^/\\\\]+$"
+              }
+            }
+          ]
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]+$"
+        },
+        "run": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]+$"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9]+$"
+              }
+            }
+          ]
+        },
+        "acq": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]+$"
+        },
+        "include_events": {
+          "type": "boolean",
+          "default": false
+        },
+        "extract_sidecar_params": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "BidsDataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "datasetId",
+        "datasetName",
+        "bidsVersion"
+      ],
+      "properties": {
+        "datasetId": {
+          "$ref": "#/$defs/Id"
+        },
+        "datasetName": {
+          "type": "string"
+        },
+        "bidsVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "BidsRegistration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rootId",
+        "relativePath"
+      ],
+      "properties": {
+        "rootId": {
+          "$ref": "#/$defs/Id"
+        },
+        "relativePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dataset directory relative to a granted root. A single dot selects the root itself."
+        }
+      }
+    },
+    "BidsGrantedRoot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rootId",
+        "label"
+      ],
+      "properties": {
+        "rootId": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "BidsDatasetList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "roots"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BidsDataset"
+          }
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BidsGrantedRoot"
+          }
+        }
+      }
+    },
+    "BidsInventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset",
+        "subjects",
+        "totalSubjects",
+        "issues"
+      ],
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/BidsDataset"
+        },
+        "structure": {
+          "$ref": "#/$defs/BidsStructure",
+          "description": "Full GUI metadata inventory, returned only when includeStructure is true."
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "subjectId",
+              "records"
+            ],
+            "properties": {
+              "subjectId": {
+                "type": "string"
+              },
+              "records": {
+                "type": "array",
+                "description": "Distinct selectable combinations for the subject, including available sidecar keys and event pairs.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "session",
+                    "datatype",
+                    "suffix",
+                    "task",
+                    "run",
+                    "acq",
+                    "imageCount",
+                    "eventCount",
+                    "sidecarKeys"
+                  ],
+                  "properties": {
+                    "session": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datatype": {
+                      "type": "string"
+                    },
+                    "suffix": {
+                      "type": "string"
+                    },
+                    "task": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "run": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "acq": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "imageCount": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "eventCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "sidecarKeys": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "totalSubjects": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Issue"
+          }
+        }
+      }
+    },
+    "BidsPreviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "selections"
+      ],
+      "properties": {
+        "selections": {
+          "$ref": "#/$defs/BidsSelections"
+        },
+        "search": {
+          "type": "string",
+          "description": "Filter preview rows by relative path or port name."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 100
+        }
+      }
+    },
+    "BidsPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "datasetId",
+        "counts",
+        "matches",
+        "totalMatches",
+        "issues"
+      ],
+      "properties": {
+        "datasetId": {
+          "$ref": "#/$defs/Id"
+        },
+        "counts": {
+          "type": "object",
+          "description": "Total image count per selector before applying preview search or pagination.",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "totalMatches": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Image rows after search and before pagination."
+        },
+        "matches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "port",
+              "relativePath"
+            ],
+            "properties": {
+              "port": {
+                "type": "string"
+              },
+              "relativePath": {
+                "type": "string"
+              },
+              "eventsPath": {
+                "type": "string",
+                "description": "Paired events file relative to the dataset root."
+              }
+            }
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Issue"
+          }
+        }
+      }
+    },
+    "TemplateAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "templateId",
+        "label",
+        "family",
+        "modality",
+        "resolution",
+        "filename",
+        "sourceUrl",
+        "license",
+        "citation",
+        "available"
+      ],
+      "properties": {
+        "templateId": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "family": {
+          "type": "string"
+        },
+        "modality": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "sourceUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "license": {
+          "type": "string"
+        },
+        "citation": {
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean",
+          "description": "True when locally staged pinned bytes can be read."
+        }
+      }
+    },
+    "TemplateDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "template"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "template": {
+          "$ref": "#/$defs/TemplateAsset"
+        }
+      }
+    },
+    "TemplateList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "items"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TemplateAsset"
+          }
+        }
+      }
+    },
+    "PipelineNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "pipelineId"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "pipeline"
+        },
+        "pipelineId": {
+          "$ref": "#/$defs/Id"
+        },
+        "options": {
+          "$ref": "#/$defs/PipelineOptions",
+          "description": "Explicit instance overrides. Omitted keys use the pinned definition's defaults."
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "PipelineGapNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "pipelineId",
+        "stepId"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "pipeline_gap"
+        },
+        "pipelineId": {
+          "$ref": "#/$defs/Id"
+        },
+        "stepId": {
+          "$ref": "#/$defs/Id",
+          "description": "Constituent marked as a gap in the pinned pipeline definition."
+        },
+        "parameters": {
+          "$ref": "#/$defs/ParameterValues"
+        },
+        "scatterInputs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "scatterMethod": {
+          "type": "string",
+          "enum": [
+            "dotproduct",
+            "nested_crossproduct",
+            "flat_crossproduct"
+          ]
+        },
+        "stage": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      }
+    },
+    "CustomNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "definition",
+        "graph"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "custom"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definition": {
+          "$ref": "#/$defs/CustomDefinitionRef"
+        },
+        "graph": {
+          "$ref": "#/$defs/Graph",
+          "description": "Complete effective instance graph, including per-instance edits."
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "CustomDefinitionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowId",
+        "revision",
+        "catalogVersion"
+      ],
+      "properties": {
+        "workflowId": {
+          "$ref": "#/$defs/Id",
+          "description": "Source library entry of kind custom-node."
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        }
+      }
+    },
+    "ExpandPipelineEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op",
+        "nodeId"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "expand_pipeline"
+        },
+        "nodeId": {
+          "$ref": "#/$defs/Id"
+        },
+        "idMap": {
+          "type": "object",
+          "description": "Optional complete mapping from active constituent IDs (including gaps) to fresh instance IDs.",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      }
+    },
+    "PipelineList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "items"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PipelineSummary"
+          }
+        }
+      }
+    },
+    "PipelineSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pipelineId",
+        "name",
+        "version",
+        "description"
+      ],
+      "properties": {
+        "pipelineId": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "description": "Upstream pipeline version label. The catalog version pins its niBuild definition."
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "PipelineOptions": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/PipelineOptionValue"
+      }
+    },
+    "PipelineOptionValue": {
+      "oneOf": [
+        {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "PipelineOptionSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "default",
+        "label",
+        "description"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "boolean",
+            "enum",
+            "string[]"
+          ]
+        },
+        "default": {
+          "$ref": "#/$defs/PipelineOptionValue"
+        },
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "affectsExpansion": {
+          "type": "boolean",
+          "description": "Whether changing the stored value can change the active step graph in this catalog."
+        },
+        "symbols": {
+          "type": "array",
+          "description": "Ordered legal values of this enum, including null where declared.",
+          "items": {
+            "$ref": "#/$defs/PipelineOptionValue"
+          }
+        }
+      }
+    },
+    "PipelineCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "option"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "equals"
+          ]
+        },
+        {
+          "required": [
+            "notEquals"
+          ]
+        },
+        {
+          "required": [
+            "in"
+          ]
+        }
+      ],
+      "properties": {
+        "option": {
+          "type": "string",
+          "minLength": 1
+        },
+        "equals": {
+          "$ref": "#/$defs/PipelineOptionValue"
+        },
+        "notEquals": {
+          "$ref": "#/$defs/PipelineOptionValue"
+        },
+        "in": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PipelineOptionValue"
+          }
+        }
+      }
+    },
+    "PipelineStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "gap"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": "string",
+          "description": "Catalog tool key for executable constituents or CLI label for a gap."
+        },
+        "gap": {
+          "type": "boolean"
+        },
+        "conditional": {
+          "$ref": "#/$defs/PipelineCondition"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "parameters": {
+          "$ref": "#/$defs/ParameterValues"
+        },
+        "scatterInputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scatterMethod": {
+          "type": "string",
+          "enum": [
+            "dotproduct",
+            "nested_crossproduct",
+            "flat_crossproduct"
+          ]
+        }
+      }
+    },
+    "PipelineDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "pipelineId",
+        "name",
+        "version",
+        "description",
+        "options",
+        "steps",
+        "edges",
+        "boundaryNodes"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "pipelineId": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "docUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "citation": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/PipelineOptionSpec"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PipelineStep"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanvasEdge"
+          }
+        },
+        "boundaryNodes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "firstNonDummy",
+            "lastNonDummy"
+          ],
+          "description": "Default constituent IDs for inbound and outbound wires before option filtering.",
+          "properties": {
+            "firstNonDummy": {
+              "$ref": "#/$defs/Id"
+            },
+            "lastNonDummy": {
+              "$ref": "#/$defs/Id"
+            }
+          }
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "nibuild_list_tools",
+      "description": "List catalog tools, optionally filtering by a search query.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": "CatalogList"
+    },
+    {
+      "name": "nibuild_get_tool",
+      "description": "Inspect a catalog tool's ports, parameter schemas, and defaults.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "toolId": {
+            "$ref": "#/$defs/ToolId"
+          },
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "toolId"
+        ]
+      },
+      "result": "ToolDetail"
+    },
+    {
+      "name": "nibuild_list_templates",
+      "description": "List standard reference templates in the pinned catalog.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": "TemplateList"
+    },
+    {
+      "name": "nibuild_get_template",
+      "description": "Read template provenance, local availability, and filename.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "$ref": "#/$defs/Id"
+          },
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "templateId"
+        ]
+      },
+      "result": "TemplateDetail"
+    },
+    {
+      "name": "nibuild_list_bids_datasets",
+      "description": "List registered local BIDS datasets and granted roots visible to this caller.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": "BidsDatasetList"
+    },
+    {
+      "name": "nibuild_register_bids_dataset",
+      "description": "Register a BIDS inventory exposed by this canvas or explicitly shared by the researcher. Use a listed rootId and relativePath '.'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "$ref": "#/$defs/Id"
+          },
+          "relativePath": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dataset directory relative to a granted root. A single dot selects the root itself."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rootId",
+          "relativePath"
+        ]
+      },
+      "result": "BidsDataset"
+    },
+    {
+      "name": "nibuild_get_bids_inventory",
+      "description": "Discover selectable BIDS entities across subjects and sessions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasetId": {
+            "$ref": "#/$defs/Id"
+          },
+          "search": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          },
+          "includeStructure": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "datasetId"
+        ]
+      },
+      "result": "BidsInventory"
+    },
+    {
+      "name": "nibuild_preview_bids",
+      "description": "Preview named image selections against the local inventory without changing a workflow.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasetId": {
+            "$ref": "#/$defs/Id"
+          },
+          "selections": {
+            "$ref": "#/$defs/BidsSelections"
+          },
+          "search": {
+            "type": "string",
+            "description": "Filter preview rows by relative path or port name."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "datasetId",
+          "selections"
+        ]
+      },
+      "result": "BidsPreview"
+    },
+    {
+      "name": "nibuild_list_pipelines",
+      "description": "List registered pipeline definitions and their versions in the selected catalog.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": "PipelineList"
+    },
+    {
+      "name": "nibuild_get_pipeline",
+      "description": "Inspect a pipeline's options, conditional steps, gaps, connections, and boundary nodes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          },
+          "pipelineId": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "pipelineId"
+        ]
+      },
+      "result": "PipelineDetail"
+    },
+    {
+      "name": "nibuild_list_workflows",
+      "description": "Return the currently authorized workspace, optionally filtered by kind. After the researcher approves switching to a newly created workspace, only that workspace is listed. Use list_custom_nodes for shared definitions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/EntryKind"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": "WorkflowList"
+    },
+    {
+      "name": "nibuild_create_workflow",
+      "description": "Create a background workflow or saved custom node in the browser. The active workspace stays unchanged. To edit the new workspace through this connection, ask the researcher to approve the switch in Agent access, then list_workflows again.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "$ref": "#/$defs/EntryKind",
+            "default": "workflow"
+          },
+          "notes": {
+            "type": "string",
+            "default": ""
+          },
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          },
+          "graph": {
+            "$ref": "#/$defs/Graph",
+            "description": "The initial editable graph. Omission creates an empty graph."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "name",
+          "catalogVersion"
+        ]
+      },
+      "result": "Summary"
+    },
+    {
+      "name": "nibuild_get_workflow",
+      "description": "Read the workflow graph at the current or specified revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId"
+        ]
+      },
+      "result": "Snapshot"
+    },
+    {
+      "name": "nibuild_get_node_ports",
+      "description": "Inspect the effective input and output ports of an instance at a saved revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "nodeId": {
+            "$ref": "#/$defs/Id"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "nodeId",
+          "revision"
+        ]
+      },
+      "result": "NodePorts"
+    },
+    {
+      "name": "nibuild_apply_edits",
+      "description": "Apply an ordered batch of edits atomically at the expected revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "baseRevision": {
+            "$ref": "#/$defs/Revision"
+          },
+          "requestId": {
+            "$ref": "#/$defs/Id"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/Edit"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "baseRevision",
+          "requestId",
+          "operations"
+        ]
+      },
+      "result": "Summary"
+    },
+    {
+      "name": "nibuild_validate_workflow",
+      "description": "Check the specified revision. A successful result can have valid=false and include findings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "revision"
+        ]
+      },
+      "result": "Validation"
+    },
+    {
+      "name": "nibuild_compile_workflow",
+      "description": "Compile a workflow revision to CWL and its job template.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "revision"
+        ]
+      },
+      "result": "Compilation"
+    },
+    {
+      "name": "nibuild_export_crate",
+      "description": "Make the archive downloadable in the paired browser tab and return its artifact ID, filename, revision, size and SHA-256. The ZIP stays in the browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "revision"
+        ]
+      },
+      "result": "Artifact"
+    },
+    {
+      "name": "nibuild_list_custom_nodes",
+      "description": "List immutable saved custom definitions explicitly shared with this workspace pairing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": "WorkflowList"
+    },
+    {
+      "name": "nibuild_get_custom_node",
+      "description": "Read one explicitly shared custom definition at its shared revision. Embed its graph in a custom node.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": {
+            "$ref": "#/$defs/Id"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflowId",
+          "revision"
+        ]
+      },
+      "result": "Snapshot"
+    }
+  ]
+}

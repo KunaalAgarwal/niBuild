@@ -1,12 +1,8 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import YAML from 'js-yaml';
-import {
-    buildCWLWorkflowObject,
-    buildJobTemplate,
-    expandPipelineWrapperNodes,
-    expandCustomWorkflowNodes,
-} from './buildWorkflow.js';
+import { buildBidsQueryFiles } from '../authoring/bidsQuery.js';
+import { prepareCanvas } from '../authoring/canvasCompilation.js';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { FIXED_POSITION_PARAMS } from '../utils/toolAnnotations.js';
 import { buildROCrateMetadata } from '../utils/buildROCrateMetadata.js';
@@ -116,296 +112,297 @@ const collectUniqueDockerImages = (dockerVersionMap) => {
     return images.sort();
 };
 
-export function useGenerateWorkflow() {
-    const { showError, showWarning } = useToast();
-    /**
-     * Sanitize workflow name for safe use as a filename.
-     * Security: Prevents path traversal, code injection, and special characters.
-     * - Only allows alphanumeric, underscore, and hyphen
-     * - Removes path separators (/, \, ..)
-     * - Limits length to prevent filesystem issues
-     * - Falls back to 'main' for empty/invalid input
-     */
-    const sanitizeFilename = (name) => {
-        if (!name || typeof name !== 'string') return 'main';
+/**
+ * Sanitize workflow name for safe use as a filename.
+ * Security: Prevents path traversal, code injection, and special characters.
+ * - Only allows alphanumeric, underscore, and hyphen
+ * - Removes path separators (/, \, ..)
+ * - Limits length to prevent filesystem issues
+ * - Falls back to 'main' for empty/invalid input
+ */
+const sanitizeFilename = (name) => {
+    if (!name || typeof name !== 'string') return 'main';
 
-        const sanitized = name
-            .trim()
-            .toLowerCase()
-            // Remove any path traversal attempts
-            .replace(/\.\./g, '')
-            .replace(/[/\\]/g, '')
-            // Only allow alphanumeric, underscore, hyphen
-            .replace(/[^a-z0-9_-]/g, '_')
-            // Collapse multiple underscores
-            .replace(/_+/g, '_')
-            // Remove leading/trailing underscores
-            .replace(/^_|_$/g, '')
-            // Limit length to 50 characters
-            .slice(0, 50);
+    const sanitized = name
+        .trim()
+        .toLowerCase()
+        // Remove any path traversal attempts
+        .replace(/\.\./g, '')
+        .replace(/[/\\]/g, '')
+        // Only allow alphanumeric, underscore, hyphen
+        .replace(/[^a-z0-9_-]/g, '_')
+        // Collapse multiple underscores
+        .replace(/_+/g, '_')
+        // Remove leading/trailing underscores
+        .replace(/^_|_$/g, '')
+        // Limit length to 50 characters
+        .slice(0, 50);
 
-        return sanitized || 'main';
-    };
+    return sanitized || 'main';
+};
 
-    /**
-     * Builds main.cwl, pulls tool CWL files, zips, and downloads.
-     * Works both in `npm run dev` (BASE_URL = "/") and on GitHub Pages
-     * (BASE_URL = "/niBuild/").
-     */
-    const generateWorkflow = async (getWorkflowData, workflowName = '') => {
-        if (typeof getWorkflowData !== 'function') {
-            console.error('generateWorkflow expects a function');
-            return;
-        }
+/**
+ * Package one compilation and the exact wrappers used by its steps.
+ * Works both in `npm run dev` (BASE_URL = "/") and on GitHub Pages
+ * (BASE_URL = "/niBuild/").
+ */
+export async function buildWorkflowCrate(prepared, workflowName, snapshot, signal) {
+    signal?.throwIfAborted();
+    const expandedGraph = prepared.canvasGraph;
+    const { wf, jobDefaults, positionOverrides = [] } = prepared.build;
+    const safeWorkflowName = sanitizeFilename(workflowName);
+    const warnings = [];
+    const showWarning = (message) => warnings.push(message);
+    let mainCWL = YAML.dump(wf, { noRefs: true });
+    const jobYml = prepared.compilation.jobTemplate;
+    const runtimeInputs = extractRuntimeFileInputs(wf, jobDefaults);
 
-        const graph = getWorkflowData();
-        if (!graph || !graph.nodes || graph.nodes.length === 0) {
-            showWarning('Empty workflow — nothing to export.');
-            return;
-        }
+    // Add shebang to make it executable
+    const shebang = '#!/usr/bin/env cwl-runner\n\n';
+    mainCWL = shebang + mainCWL;
 
-        const safeWorkflowName = sanitizeFilename(workflowName);
+    /* ---------- prepare ZIP ---------- */
+    const zip = new JSZip();
+    zip.file(`workflows/${safeWorkflowName}.cwl`, mainCWL);
+    zip.file(`workflows/${safeWorkflowName}_job.yml`, jobYml);
 
-        /* ---------- build CWL workflow + job template ---------- */
-        let mainCWL;
-        let jobYml;
-        let runtimeInputs;
-        let positionOverrides = [];
-        try {
-            const result = buildCWLWorkflowObject(graph);
-            const { wf, jobDefaults, cwlDefaultKeys } = result;
-            positionOverrides = result.positionOverrides || [];
-            mainCWL = YAML.dump(wf, { noRefs: true });
-            jobYml = buildJobTemplate(wf, jobDefaults, cwlDefaultKeys);
-            runtimeInputs = extractRuntimeFileInputs(wf, jobDefaults);
-        } catch (err) {
-            showError(`Workflow build failed: ${err.message}`);
-            return;
-        }
+    // baseURL ends in "/", ensure single slash join
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
 
-        // Add shebang to make it executable
-        const shebang = '#!/usr/bin/env cwl-runner\n\n';
-        mainCWL = shebang + mainCWL;
-
-        /* ---------- prepare ZIP ---------- */
-        const zip = new JSZip();
-        zip.file(`workflows/${safeWorkflowName}.cwl`, mainCWL);
-        zip.file(`workflows/${safeWorkflowName}_job.yml`, jobYml);
-
-        // baseURL ends in "/", ensure single slash join
-        const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
-
-        /* ---------- build Docker version map for each tool path ---------- */
-        // Expand custom workflow nodes so their internal tools are visible
-        const expandedGraph = expandCustomWorkflowNodes(expandPipelineWrapperNodes(graph));
-        // Filter dummy nodes — they have no tool definitions
-        const realNodes = expandedGraph.nodes.filter((n) => !n.data?.isDummy);
-        // Maps cwlPath -> { dockerImage, dockerVersion }
-        const dockerVersionMap = {};
-        const versionConflicts = [];
-        realNodes.forEach((node) => {
-            const tool = getToolConfigSync(node.data.label);
-            if (tool?.cwlPath && tool?.dockerImage) {
-                const version = node.data.dockerVersion || 'latest';
-                const existing = dockerVersionMap[tool.cwlPath];
-                if (existing) {
-                    // Detect conflicting non-latest versions
-                    if (
-                        existing.dockerVersion !== version &&
-                        existing.dockerVersion !== 'latest' &&
-                        version !== 'latest'
-                    ) {
-                        versionConflicts.push(`${node.data.label}: "${existing.dockerVersion}" vs "${version}"`);
-                    }
-                    // Prefer non-latest over latest
-                    if (existing.dockerVersion === 'latest' && version !== 'latest') {
-                        dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version };
-                    }
-                } else {
+    /* ---------- build Docker version map for each tool path ---------- */
+    // Filter dummy nodes — they have no tool definitions
+    const realNodes = expandedGraph.nodes.filter((n) => !n.data?.isDummy);
+    // Maps cwlPath -> { dockerImage, dockerVersion }
+    const dockerVersionMap = {};
+    const versionConflicts = [];
+    realNodes.forEach((node) => {
+        const tool = getToolConfigSync(node.data.label);
+        if (tool?.cwlPath && tool?.dockerImage) {
+            const version = node.data.dockerVersion || 'latest';
+            const existing = dockerVersionMap[tool.cwlPath];
+            if (existing) {
+                // Detect conflicting non-latest versions
+                if (existing.dockerVersion !== version && existing.dockerVersion !== 'latest' && version !== 'latest') {
+                    versionConflicts.push(`${node.data.label}: "${existing.dockerVersion}" vs "${version}"`);
+                }
+                // Prefer non-latest over latest
+                if (existing.dockerVersion === 'latest' && version !== 'latest') {
                     dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version };
                 }
+            } else {
+                dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version };
             }
-        });
-        if (versionConflicts.length > 0) {
-            showWarning(`Docker version conflict (first version used): ${versionConflicts.join('; ')}`);
         }
+    });
+    if (versionConflicts.length > 0) {
+        showWarning(`Docker version conflict (first version used): ${versionConflicts.join('; ')}`);
+    }
 
-        /* ---------- collect unique Docker images ---------- */
-        const dockerImages = collectUniqueDockerImages(dockerVersionMap);
+    /* ---------- collect unique Docker images ---------- */
+    const dockerImages = collectUniqueDockerImages(dockerVersionMap);
 
-        /* ---------- fetch each unique tool file and inject Docker version ---------- */
-        const uniquePaths = [
-            ...new Set(realNodes.map((n) => getToolConfigSync(n.data.label)?.cwlPath).filter(Boolean)),
-        ];
+    /* ---------- fetch each unique tool file and inject Docker version ---------- */
+    const uniquePaths = [...new Set(realNodes.map((n) => getToolConfigSync(n.data.label)?.cwlPath).filter(Boolean))];
 
-        const results = await Promise.allSettled(
-            uniquePaths.map(async (p) => {
-                const res = await fetch(`${base}${p}`);
-                if (!res.ok) throw new Error(`${p}: ${res.status} ${res.statusText}`);
-                return { path: p, text: await res.text() };
-            }),
-        );
+    const results = await Promise.allSettled(
+        uniquePaths.map(async (p) => {
+            const res = await fetch(`${base}${p}`, { signal });
+            if (!res.ok) throw new Error(`${p}: ${res.status} ${res.statusText}`);
+            return { path: p, text: await res.text() };
+        }),
+    );
 
-        const failedPaths = results.map((r, i) => (r.status === 'rejected' ? uniquePaths[i] : null)).filter(Boolean);
-        if (uniquePaths.length > 0 && failedPaths.length === uniquePaths.length) {
-            showError(`Unable to fetch any tool files. Check network connectivity.`);
-            return;
-        }
-        if (failedPaths.length > 0) {
-            showWarning(`Could not fetch ${failedPaths.length} tool file(s): ${failedPaths.join(', ')}`);
-        }
+    const failedPaths = results.map((r, i) => (r.status === 'rejected' ? uniquePaths[i] : null)).filter(Boolean);
 
-        for (const result of results) {
-            if (result.status !== 'fulfilled') continue;
-            const { path: p, text } = result.value;
-            let cwlContent = text;
+    if (failedPaths.length > 0) {
+        throw new Error('Missing tool files: ' + failedPaths.join(', '));
+    }
 
-            // Inject Docker version if we have one for this tool
-            const dockerInfo = dockerVersionMap[p];
-            if (dockerInfo) {
-                try {
-                    const cwlDoc = YAML.load(cwlContent);
-                    if (!cwlDoc.hints) cwlDoc.hints = {};
-                    cwlDoc.hints.DockerRequirement = {
-                        dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
-                    };
-                    const hasShebang = cwlContent.startsWith('#!/');
-                    const shebangLine = hasShebang ? cwlContent.split('\n')[0] + '\n\n' : '';
-                    cwlContent = shebangLine + YAML.dump(cwlDoc, { noRefs: true, lineWidth: -1 });
-                } catch (parseErr) {
-                    showWarning(`Could not inject Docker version into ${p}: ${parseErr.message}`);
-                }
-            }
+    for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        const { path: p, text } = result.value;
+        let cwlContent = text;
 
-            zip.file(p, cwlContent);
-        }
-
-        /* ---------- generate per-node CWL variants for order-sensitive tools ---------- */
-        const fetchedCWLMap = new Map(
-            results.filter((r) => r.status === 'fulfilled').map((r) => [r.value.path, r.value.text]),
-        );
-        for (const override of positionOverrides) {
-            const baseText = fetchedCWLMap.get(override.cwlPath);
-            if (!baseText) continue;
+        // Inject Docker version if we have one for this tool
+        const dockerInfo = dockerVersionMap[p];
+        if (dockerInfo) {
             try {
-                const cwlDoc = YAML.load(baseText);
-                rewriteInputPositions(cwlDoc, override.operationOrder);
-                // Also inject Docker version
-                const dockerInfo = dockerVersionMap[override.cwlPath];
-                if (dockerInfo) {
-                    if (!cwlDoc.hints) cwlDoc.hints = {};
-                    cwlDoc.hints.DockerRequirement = {
-                        dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
-                    };
-                }
-                const hasShebang = baseText.startsWith('#!/');
-                const shebangLine = hasShebang ? baseText.split('\n')[0] + '\n\n' : '';
-                zip.file(override.customCwlPath, shebangLine + YAML.dump(cwlDoc, { noRefs: true, lineWidth: -1 }));
+                const cwlDoc = YAML.load(cwlContent);
+                if (!cwlDoc.hints) cwlDoc.hints = {};
+                cwlDoc.hints.DockerRequirement = {
+                    dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
+                };
+                const hasShebang = cwlContent.startsWith('#!/');
+                const shebangLine = hasShebang ? cwlContent.split('\n')[0] + '\n\n' : '';
+                cwlContent = shebangLine + YAML.dump(cwlDoc, { noRefs: true, lineWidth: -1 });
             } catch (parseErr) {
-                showWarning(`Could not generate CWL variant for ${override.customCwlPath}: ${parseErr.message}`);
+                throw new Error(`Could not inject Docker version into ${p}: ${parseErr.message}`);
             }
         }
 
-        /* ---------- detect BIDS nodes ---------- */
-        const bidsNodes = expandedGraph.nodes.filter((n) => n.data?.isBIDS && n.data?.bidsSelections);
-        const hasBIDS = bidsNodes.length > 0;
+        zip.file(p, cwlContent);
+    }
 
-        /* ---------- stage Standard Template files ---------- */
-        // One file per distinct template on the canvas, wired or not — several
-        // nodes of the same template share one file in additional_inputs/.
-        // Files are served same-origin from public/templates/.
-        const templateIds = new Set(
-            expandedGraph.nodes.filter((n) => n.data?.isStandardTemplate).map((n) => n.data.templateId),
-        );
-        const stagedTemplates = []; // registry entries whose file made it into the zip
-        for (const templateId of templateIds) {
-            const tpl = getTemplateById(templateId);
-            if (!tpl) continue;
-            const url = `${base}templates/${tpl.filename}`;
-            try {
-                const res = await fetch(url);
-                if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-                zip.file(`additional_inputs/${tpl.filename}`, await res.blob());
-                stagedTemplates.push(tpl);
-            } catch (err) {
-                showWarning(
-                    `Could not fetch template "${tpl.label}" (${tpl.filename}): ${err.message}. ` +
-                        `The job template still references it but the file is missing from the bundle.`,
-                );
-            }
-        }
-
-        if (hasBIDS) {
-            // Serialize BIDS query from the first BIDS node's selections
-            const bidsQuery = {
-                bids_version: bidsNodes[0].data.bidsSelections.bidsVersion || '1.9.0',
-                dataset_name: bidsNodes[0].data.bidsSelections.datasetName || '',
-                selections: bidsNodes[0].data.bidsSelections.selections,
-            };
-            zip.file('bids_query.json', JSON.stringify(bidsQuery, null, 2));
-
-            // Fetch and include resolve_bids.py from public/scripts/
-            try {
-                const resolverRes = await fetch(`${base}scripts/resolve_bids.py`);
-                if (resolverRes.ok) {
-                    zip.file('resolve_bids.py', await resolverRes.text());
-                } else {
-                    showWarning('Could not fetch resolve_bids.py — BIDS resolver not included in bundle.');
-                }
-            } catch (err) {
-                showWarning(`Could not fetch resolve_bids.py: ${err.message}`);
-            }
-        }
-
-        /* ---------- generate Docker support files ---------- */
-        zip.file('Dockerfile', generateDockerfile(safeWorkflowName, hasBIDS));
-        zip.file('run.sh', generateRunSh(safeWorkflowName, runtimeInputs, hasBIDS));
-        zip.file('prefetch_images.sh', generatePrefetchSh(dockerImages));
-
-        /* ---------- generate Singularity/Apptainer support files ---------- */
-        zip.file('Singularity.def', generateSingularityDef(safeWorkflowName));
-        zip.file('run_singularity.sh', generateRunSingularitySh(safeWorkflowName, runtimeInputs));
-        zip.file('prefetch_images_singularity.sh', generatePrefetchSingularitySh(dockerImages));
-
-        /* ---------- generate README ---------- */
-        zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, dockerImages, hasBIDS));
-
-        /* ---------- generate workflow summary ---------- */
-        zip.file('workflow_summary.md', buildWorkflowSummary(expandedGraph, getToolConfigSync));
-
-        /* ---------- generate RO-Crate metadata (Workflow RO-Crate 1.0) ---------- */
-        const toolMeta = {};
-        for (const p of uniquePaths) {
-            const node = realNodes.find((n) => getToolConfigSync(n.data.label)?.cwlPath === p);
-            if (node) {
-                const tool = getToolConfigSync(node.data.label);
-                toolMeta[p] = {
-                    fullName: tool?.fullName || node.data.label,
-                    docUrl: tool?.docUrl || null,
+    /* ---------- generate per-node CWL variants for order-sensitive tools ---------- */
+    const fetchedCWLMap = new Map(
+        results.filter((r) => r.status === 'fulfilled').map((r) => [r.value.path, r.value.text]),
+    );
+    for (const override of positionOverrides) {
+        const baseText = fetchedCWLMap.get(override.cwlPath);
+        if (!baseText) continue;
+        try {
+            const cwlDoc = YAML.load(baseText);
+            rewriteInputPositions(cwlDoc, override.operationOrder);
+            // Also inject Docker version
+            const dockerInfo = dockerVersionMap[override.cwlPath];
+            if (dockerInfo) {
+                if (!cwlDoc.hints) cwlDoc.hints = {};
+                cwlDoc.hints.DockerRequirement = {
+                    dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
                 };
             }
+            const hasShebang = baseText.startsWith('#!/');
+            const shebangLine = hasShebang ? baseText.split('\n')[0] + '\n\n' : '';
+            zip.file(override.customCwlPath, shebangLine + YAML.dump(cwlDoc, { noRefs: true, lineWidth: -1 }));
+        } catch (parseErr) {
+            throw new Error(`Could not generate CWL variant for ${override.customCwlPath}: ${parseErr.message}`);
         }
-        zip.file(
-            'ro-crate-metadata.json',
-            buildROCrateMetadata({
-                workflowName: safeWorkflowName,
-                mainWorkflowPath: `workflows/${safeWorkflowName}.cwl`,
-                jobTemplatePath: `workflows/${safeWorkflowName}_job.yml`,
-                toolCWLPaths: uniquePaths,
-                toolMetadata: toolMeta,
-                hasBIDS,
-                dockerImages,
-                singularityFiles: ['Singularity.def', 'run_singularity.sh', 'prefetch_images_singularity.sh'],
-                standardTemplates: stagedTemplates,
-            }),
-        );
+    }
 
-        zip.folder('additional_inputs');
+    /* ---------- detect BIDS nodes ---------- */
+    const bidsNodes = expandedGraph.nodes.filter((n) => n.data?.isBIDS && n.data?.bidsSelections);
+    const hasBIDS = bidsNodes.length > 0;
 
-        /* ---------- download ---------- */
-        const blob = await zip.generateAsync({ type: 'blob' });
-        saveAs(blob, `${safeWorkflowName}.crate.zip`);
+    /* ---------- stage Standard Template files ---------- */
+    // One file per distinct template on the canvas, wired or not — several
+    // nodes of the same template share one file in additional_inputs/.
+    // Files are served same-origin from public/templates/.
+    const templateIds = new Set(
+        expandedGraph.nodes.filter((n) => n.data?.isStandardTemplate).map((n) => n.data.templateId),
+    );
+    const stagedTemplates = []; // registry entries whose file made it into the zip
+    for (const templateId of templateIds) {
+        const tpl = getTemplateById(templateId);
+        if (!tpl) throw new Error('Unknown standard template: ' + templateId);
+        const url = `${base}templates/${tpl.filename}`;
+        try {
+            const res = await fetch(url, { signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
+            let bytes = new Uint8Array(await res.arrayBuffer());
+            const prefix = new TextDecoder().decode(bytes.subarray(0, 4096));
+            // Some static servers send .nii.gz as Content-Encoding: gzip, which
+            // Fetch transparently decodes. Rewrap a recognized NIfTI payload so
+            // the staged file still matches its .nii.gz name on either host.
+            if (
+                tpl.filename.endsWith('.nii.gz') &&
+                bytes[0] !== 0x1f &&
+                (prefix.slice(344, 348) === 'n+1\0' || prefix.slice(4, 8) === 'n+2\0')
+            ) {
+                const compressed = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+                bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+            }
+            if (
+                !bytes.length ||
+                res.headers.get('content-type')?.includes('text/html') ||
+                (tpl.filename.endsWith('.gz') && (bytes[0] !== 0x1f || bytes[1] !== 0x8b)) ||
+                (tpl.filename.endsWith('.gii') && !/<GIFTI\b/i.test(prefix))
+            ) {
+                throw new Error('Response is not the expected reference image.');
+            }
+            zip.file(`additional_inputs/${tpl.filename}`, bytes);
+            stagedTemplates.push(tpl);
+        } catch (err) {
+            throw Object.assign(new Error(`Missing template ${tpl.filename}: ${err.message}`), {
+                code: 'ASSET_UNAVAILABLE',
+            });
+        }
+    }
+
+    const bidsFiles = buildBidsQueryFiles(bidsNodes, prepared.compilation);
+    if (hasBIDS) {
+        for (const [path, query] of Object.entries(bidsFiles)) {
+            zip.file(path, JSON.stringify(query, null, 2));
+        }
+
+        // Fetch and include resolve_bids.py from public/scripts/
+        try {
+            const resolverRes = await fetch(`${base}scripts/resolve_bids.py`, { signal });
+            if (resolverRes.ok && !resolverRes.headers.get('content-type')?.includes('text/html')) {
+                zip.file('resolve_bids.py', await resolverRes.text());
+            } else {
+                throw new Error('Missing BIDS resolver.');
+            }
+        } catch (err) {
+            throw new Error(`Could not fetch resolve_bids.py: ${err.message}`);
+        }
+    }
+
+    /* ---------- generate Docker support files ---------- */
+    zip.file('Dockerfile', generateDockerfile(safeWorkflowName, bidsNodes.length));
+    zip.file('run.sh', generateRunSh(safeWorkflowName, runtimeInputs, hasBIDS));
+    zip.file('prefetch_images.sh', generatePrefetchSh(dockerImages));
+
+    /* ---------- generate Singularity/Apptainer support files ---------- */
+    zip.file('Singularity.def', generateSingularityDef());
+    zip.file('run_singularity.sh', generateRunSingularitySh(safeWorkflowName, runtimeInputs));
+    zip.file('prefetch_images_singularity.sh', generatePrefetchSingularitySh(dockerImages));
+
+    /* ---------- generate README ---------- */
+    zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, dockerImages, bidsNodes.length));
+
+    /* ---------- generate workflow summary ---------- */
+    zip.file('workflow_summary.md', buildWorkflowSummary(expandedGraph, getToolConfigSync));
+
+    /* ---------- generate RO-Crate metadata (Workflow RO-Crate 1.0) ---------- */
+    const toolMeta = {};
+    for (const p of uniquePaths) {
+        const node = realNodes.find((n) => getToolConfigSync(n.data.label)?.cwlPath === p);
+        if (node) {
+            const tool = getToolConfigSync(node.data.label);
+            toolMeta[p] = {
+                fullName: tool?.fullName || node.data.label,
+                docUrl: tool?.docUrl || null,
+            };
+        }
+    }
+    zip.file(
+        'ro-crate-metadata.json',
+        buildROCrateMetadata({
+            workflowName: safeWorkflowName,
+            mainWorkflowPath: `workflows/${safeWorkflowName}.cwl`,
+            jobTemplatePath: `workflows/${safeWorkflowName}_job.yml`,
+            toolCWLPaths: uniquePaths,
+            toolMetadata: toolMeta,
+            hasBIDS,
+            bidsFiles: Object.keys(bidsFiles),
+            hasSnapshot: Boolean(snapshot),
+            dockerImages,
+            singularityFiles: ['Singularity.def', 'run_singularity.sh', 'prefetch_images_singularity.sh'],
+            standardTemplates: stagedTemplates,
+        }),
+    );
+
+    zip.folder('additional_inputs');
+
+    /* ---------- download ---------- */
+    if (snapshot) zip.file('nibuild-workflow.json', JSON.stringify(snapshot, null, 2));
+    const blob = await zip.generateAsync({ type: 'blob' });
+    signal?.throwIfAborted();
+    return { blob, fileName: safeWorkflowName + '.crate.zip', warnings };
+}
+
+export function useGenerateWorkflow() {
+    const { showError, showWarning } = useToast();
+    const generateWorkflow = async (getWorkflowData, workflowName = '') => {
+        try {
+            const graph = getWorkflowData?.();
+            if (!graph?.nodes?.length) return showWarning('Empty workflow — nothing to export.');
+            const { blob, fileName, warnings } = await buildWorkflowCrate(prepareCanvas(graph), workflowName);
+            warnings.forEach((message) => showWarning(message));
+            saveAs(blob, fileName);
+        } catch (error) {
+            showError('Workflow export failed. ' + error.message);
+        }
     };
-
     return { generateWorkflow };
 }

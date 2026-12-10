@@ -230,11 +230,14 @@ export function buildROCrateMetadata({
     dockerImages,
     singularityFiles = [],
     hasBIDS = false,
+    hasSnapshot = false,
+    bidsFiles = hasBIDS ? ['bids_query.json'] : [],
     standardTemplates = [],
 }) {
     const hasPart = [
         { '@id': mainWorkflowPath },
         { '@id': jobTemplatePath },
+        ...(hasSnapshot ? [{ '@id': 'nibuild-workflow.json' }] : []),
         { '@id': 'README.md' },
         { '@id': 'workflow_summary.md' },
         { '@id': 'Dockerfile' },
@@ -244,17 +247,35 @@ export function buildROCrateMetadata({
         ...toolCWLPaths.map((p) => ({ '@id': p })),
         { '@id': 'additional_inputs/' },
         ...standardTemplates.map((tpl) => ({ '@id': `additional_inputs/${tpl.filename}` })),
-        ...(hasBIDS ? [{ '@id': 'bids_query.json' }, { '@id': 'resolve_bids.py' }] : []),
+        ...bidsFiles.map((path) => ({ '@id': path })),
+        ...(hasBIDS ? [{ '@id': 'resolve_bids.py' }] : []),
     ];
 
     const graph = [
         ...buildRootEntities(workflowName, mainWorkflowPath, hasPart),
+        ...(hasSnapshot
+            ? [
+                  {
+                      '@id': 'nibuild-workflow.json',
+                      '@type': 'File',
+                      name: 'Editable niBuild workflow snapshot',
+                      encodingFormat: 'application/json',
+                  },
+              ]
+            : []),
         ...buildWorkflowEntity(workflowName, mainWorkflowPath, jobTemplatePath),
         ...buildToolEntities(toolCWLPaths, toolMetadata),
         ...buildDockerEntities(dockerImages),
         ...buildSupportEntities(singularityFiles),
         ...buildStandardTemplateEntities(standardTemplates),
         ...(hasBIDS ? buildBIDSEntities() : []),
+        ...bidsFiles
+            .filter((path) => path !== 'bids_query.json')
+            .map((path) => ({
+                '@id': path,
+                '@type': 'File',
+                encodingFormat: 'application/json',
+            })),
     ];
 
     return JSON.stringify(

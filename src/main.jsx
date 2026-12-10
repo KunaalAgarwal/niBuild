@@ -8,6 +8,8 @@ import WorkflowCanvas from './components/workflowCanvas';
 import CWLPreviewPanel from './components/CWLPreviewPanel';
 import AuxTabRenderer from './components/AuxTabRenderer.jsx';
 import CommandPalette from './components/CommandPalette';
+import AgentPairing from './components/AgentPairing.jsx';
+import { createBrowserWorkspaces, currentVersions } from './authoring/browserWorkspaces.js';
 import { useWorkspaces, primaryBoundId, boundEntryName } from './hooks/useWorkspaces';
 import { useGenerateWorkflow } from './hooks/generateWorkflow';
 import { ToastProvider, useToast } from './context/ToastContext.jsx';
@@ -72,6 +74,7 @@ function pickNextActiveTab({ closingKeys, workspaces, auxTabs, lastOpenedTabKey 
 function App() {
     const {
         workspaces,
+        installAuthoringSnapshot,
         currentWorkspace,
         setCurrentWorkspace,
         addNewWorkspace,
@@ -109,12 +112,15 @@ function App() {
 
     // Preview and export both read the committed workspace, including while its canvas is hidden.
     const graphWorkspace = workspaces[currentWorkspace];
+    const historicalCanvas = graphWorkspace?.authoringVersions && !currentVersions(graphWorkspace.authoringVersions);
     const [addNode, setAddNode] = useState(null);
     const [cwlReady, setCwlReady] = useState(false);
     const getWorkflowData = useMemo(
         () =>
-            cwlReady && graphWorkspace ? () => ({ nodes: graphWorkspace.nodes, edges: graphWorkspace.edges }) : null,
-        [cwlReady, graphWorkspace],
+            cwlReady && graphWorkspace && !historicalCanvas
+                ? () => ({ nodes: graphWorkspace.nodes, edges: graphWorkspace.edges })
+                : null,
+        [cwlReady, graphWorkspace, historicalCanvas],
     );
     const [showCommandPalette, setShowCommandPalette] = useState(false);
     const [searchAnchorEl, setSearchAnchorEl] = useState(null);
@@ -131,6 +137,7 @@ function App() {
     const { showError, showSuccess, showWarning, showInfo } = useToast();
     const {
         saveWorkflow,
+        saveAuthoringEntry,
         updateWorkflow,
         deleteWorkflow,
         duplicateWorkflow,
@@ -156,6 +163,55 @@ function App() {
     // Saved-entry names by id — the source of truth for the name of every
     // workspace bound to one (see the name-ownership sweep below).
     const entryNameById = useMemo(() => new Map(customWorkflows.map((w) => [w.id, w.name])), [customWorkflows]);
+
+    const authoringBindings = useRef();
+    authoringBindings.current = { workspaces, renameWorkflow, saveAuthoringEntry, entryNameById };
+    const authoring = useMemo(
+        () =>
+            createBrowserWorkspaces({
+                install(workflow, canvas, create, libraryOnly) {
+                    const bindings = authoringBindings.current;
+                    if (create || libraryOnly) {
+                        const nodes = serializeNodes(canvas.nodes);
+                        const edges = serializeEdges(canvas.edges);
+                        bindings.saveAuthoringEntry({
+                            id: workflow.workflowId,
+                            authoringVersions: {
+                                catalogVersion: workflow.catalogVersion,
+                                builderVersion: workflow.builderVersion,
+                            },
+                            name: workflow.name,
+                            notes: workflow.notes,
+                            kind: workflow.kind,
+                            nodes,
+                            edges,
+                            boundaryNodes: computeBoundaryNodes(nodes, edges),
+                        });
+                    }
+                    if (libraryOnly) return;
+                    const ws = bindings.workspaces.find((w) => w.id === workflow.workflowId);
+                    const boundId = ws && primaryBoundId(ws, bindings.entryNameById);
+                    if (boundId && bindings.entryNameById.get(boundId) !== workflow.name)
+                        bindings.renameWorkflow(boundId, workflow.name);
+                    installAuthoringSnapshot(workflow, canvas, create);
+                },
+                warn: showWarning,
+            }),
+        [installAuthoringSnapshot, showWarning],
+    );
+    useLayoutEffect(() => {
+        if (cwlReady) authoring.observe(workspaces, customWorkflows);
+    }, [authoring, cwlReady, workspaces, customWorkflows]);
+    useEffect(() => authoring.listen(), [authoring]);
+    const commitCanvasParameters = useCallback(
+        (workspace, node, data) => {
+            // commitParameters flushes the GUI update and the layout effect that
+            // schedules its revision. Keep the parameter draft until that write wins.
+            commitParameters(workspace, node, data);
+            return authoring.whenPersisted(workspace.id);
+        },
+        [authoring, commitParameters],
+    );
 
     // Preload all CWL files on mount so getToolConfigSync() works synchronously
     useEffect(() => {
@@ -506,7 +562,9 @@ function App() {
             // different kind that happens to share an id is impossible by
             // construction, but checking the right field keeps the lookup
             // narrow and self-documenting.
-            const existingIndex = workspaces.findIndex((ws) => ws[bindField] === workflow.id);
+            const existingIndex = workspaces.findIndex(
+                (ws) => ws[bindField] === workflow.id || (workflow.authoringVersions && ws.id === workflow.id),
+            );
             if (existingIndex !== -1) {
                 const existingWs = workspaces[existingIndex];
                 handleWorkspaceSwitch(existingIndex); // updates currentWorkspace + activeTabKey
@@ -525,6 +583,7 @@ function App() {
             const newWsId = addNewWorkspaceWithData({
                 nodes,
                 edges,
+                ...(workflow.authoringVersions && { id: workflow.id, authoringVersions: workflow.authoringVersions }),
                 // Legacy `outputName` is the pre-unification export filename;
                 // fall through to it only if a current-style `name` is missing.
                 name: workflow.name || workflow.outputName || '',
@@ -554,6 +613,11 @@ function App() {
     const handleOpenWorkflowWithAction = useCallback(
         (workflow, action) => {
             if (!workflow) return;
+            if (action && workflow.authoringVersions && !currentVersions(workflow.authoringVersions)) {
+                handleEditWorkflow(workflow);
+                showWarning('Open an editable copy to generate artifacts with this version of niBuild.');
+                return;
+            }
 
             if (action === 'crate') {
                 // Synthesize a getWorkflowData() from the saved workflow itself
@@ -581,7 +645,7 @@ function App() {
                 setActiveTabKey(`aux-${auxId}`);
             }
         },
-        [handleEditWorkflow, openAuxTab, setActiveTabKey, generateWorkflow],
+        [handleEditWorkflow, openAuxTab, setActiveTabKey, generateWorkflow, showWarning],
     );
 
     // Resolve the two per-kind bindings to live saved entries (or null). The
@@ -693,6 +757,8 @@ function App() {
         const id = activeTabKey.slice('aux-'.length);
         return auxTabs.find((t) => t.id === id) || null;
     }, [activeTabKey, auxTabs]);
+    const pairingWorkspaceId = activeTabKey?.startsWith('ws-') ? activeTabKey.slice(3) : activeAuxTab?.workspaceId;
+    const pairingWorkspace = workspaces.find((ws) => ws.id === pairingWorkspaceId);
 
     // Command palette: Ctrl+K global shortcut
     useEffect(() => {
@@ -793,7 +859,25 @@ function App() {
     );
 
     return (
-        <ParameterProvider commit={commitParameters} ready={cwlReady} workspaces={workspaces}>
+        <ParameterProvider commit={commitCanvasParameters} ready={cwlReady} workspaces={workspaces}>
+            <AgentPairing
+                authoring={authoring}
+                workspaceId={pairingWorkspace?.id}
+                workspaceName={pairingWorkspace?.name || 'Untitled workflow'}
+                historical={
+                    !!pairingWorkspace?.authoringVersions && !currentVersions(pairingWorkspace.authoringVersions)
+                }
+                onOpenWorkspace={(id) => {
+                    // A historical copy is installed during an async request. Read the
+                    // latest workspace list before opening its newly created tab.
+                    const index = authoringBindings.current.workspaces.findIndex((ws) => ws.id === id);
+                    if (index === -1) return false;
+                    setCurrentWorkspace(index);
+                    setActiveTabKey('ws-' + id);
+                    return true;
+                }}
+                ready={cwlReady}
+            />
             <IDELayout
                 onNewWorkspace={handleNewWorkspace}
                 onGenerateWorkflow={() => generateWorkflow(getWorkflowData, currentName)}

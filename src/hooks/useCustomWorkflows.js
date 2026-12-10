@@ -109,6 +109,17 @@ export function useCustomWorkflows() {
         setCustomWorkflows((prev) => prev.map((w) => (w.id === id ? { ...w, ...updates, updatedAt: Date.now() } : w)));
     }, []);
 
+    // API-created entries retain their explicit workflow ID, including when
+    // another entry has the same display name.
+    const saveAuthoringEntry = useCallback((entry) => {
+        setCustomWorkflows((prev) => {
+            const index = prev.findIndex((w) => w.id === entry.id);
+            const now = Date.now();
+            if (index < 0) return [...prev, { ...entry, createdAt: now, updatedAt: now, lastOpenedAt: null }];
+            return prev.map((w, i) => (i === index ? { ...w, ...entry, updatedAt: now } : w));
+        });
+    }, []);
+
     const deleteWorkflow = useCallback((id) => {
         setCustomWorkflows((prev) => prev.filter((w) => w.id !== id));
     }, []);
@@ -191,6 +202,7 @@ export function useCustomWorkflows() {
             workflows,
             customNodes,
             saveWorkflow,
+            saveAuthoringEntry,
             updateWorkflow,
             deleteWorkflow,
             duplicateWorkflow,
@@ -204,6 +216,7 @@ export function useCustomWorkflows() {
             workflows,
             customNodes,
             saveWorkflow,
+            saveAuthoringEntry,
             updateWorkflow,
             deleteWorkflow,
             duplicateWorkflow,

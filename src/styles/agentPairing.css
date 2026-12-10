@@ -1,0 +1,70 @@
+.agent-pairing {
+    position: fixed;
+    bottom: 12px;
+    right: 12px;
+    z-index: 50;
+    font:
+        13px/1.45 system-ui,
+        sans-serif;
+    color: #25344a;
+}
+.agent-pairing button,
+.agent-panel a {
+    cursor: pointer;
+    font: inherit;
+}
+.agent-toggle,
+.agent-panel {
+    border: 1px solid #adbccb;
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 2px 8px #1b304520;
+}
+.agent-toggle {
+    padding: 4px 10px;
+    color: #294b67;
+}
+.agent-panel {
+    position: absolute;
+    right: 0;
+    bottom: 34px;
+    width: min(350px, 90vw);
+    max-height: 75vh;
+    overflow: auto;
+    padding: 14px;
+}
+.agent-panel header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.agent-panel header button {
+    background: transparent;
+    border: 0;
+    font-size: 20px;
+}
+.agent-panel p,
+.agent-panel details {
+    margin: 9px 0;
+}
+.agent-panel code {
+    display: block;
+    overflow-wrap: anywhere;
+}
+.agent-panel label {
+    display: block;
+}
+.agent-panel a {
+    color: #075699;
+}
+.agent-version-notice {
+    max-width: 280px;
+    margin-bottom: 6px;
+    padding: 10px;
+    border: 1px solid #adbccb;
+    border-radius: 8px;
+    background: white;
+}
+.agent-version-notice p {
+    margin: 0 0 6px;
+}
