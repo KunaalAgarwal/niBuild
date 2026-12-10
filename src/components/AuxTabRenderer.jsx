@@ -5,7 +5,7 @@ import { useSidebar } from '../context/SidebarContext.jsx';
 import { useParameterService } from '../context/ParameterEditorContext.jsx';
 import ToolParamPanel from './ToolParamPanel.jsx';
 import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
-import { useToast } from '../context/ToastContext.jsx';
+import { useLog } from '../context/LogContext.jsx';
 
 /**
  * Renders the active aux tab's content inside the editor area, dispatching on `tab.type`.
@@ -15,7 +15,7 @@ import { useToast } from '../context/ToastContext.jsx';
  */
 function AuxTabRenderer({ tab, workspace }) {
     const { closeAuxTab, invokeSaveHandler, setTabDirty } = useAuxTabsContext();
-    const { showInfo, showWarning } = useToast();
+    const { showInfo, showWarning } = useLog();
 
     const onCloseSelf = useCallback(() => closeAuxTab(tab.id), [tab.id, closeAuxTab]);
 

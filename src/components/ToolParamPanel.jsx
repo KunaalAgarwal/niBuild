@@ -436,6 +436,11 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                     </button>
                 </div>
             )}
+            {pipeline && root.pipelineGraph && (
+                <div className="pe-step">
+                    <span>{"Changing an option resets the edits made to this pipeline's steps."}</span>
+                </div>
+            )}
             {unavailable ? (
                 <div className="pe-empty">
                     {!ready

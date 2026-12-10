@@ -95,7 +95,23 @@ function buildDockerEntities(dockerImages) {
     });
 }
 
-/** Build entities for support files (README, Dockerfile, scripts, Singularity). */
+/** Names and descriptions of the Singularity/Apptainer support files, by file name. */
+const SINGULARITY_FILE_INFO = {
+    'prefetch_images_singularity.sh': {
+        name: 'Singularity image prefetch script',
+        description: 'Download each tool container image as a Singularity/Apptainer SIF file for cwltool',
+    },
+    'run_singularity.sh': {
+        name: 'Singularity run script',
+        description: 'Run the workflow from the unpacked crate using cwltool with the --singularity flag',
+    },
+    'submit_slurm.sh': {
+        name: 'SLURM job script',
+        description: 'Job script template that runs run_singularity.sh under the SLURM scheduler',
+    },
+};
+
+/** Build entities for support files (README, summary, prefetch and run scripts). */
 function buildSupportEntities(singularityFiles) {
     const entities = [
         {
@@ -110,18 +126,6 @@ function buildSupportEntities(singularityFiles) {
             name: 'Workflow summary',
             description: 'Human-readable summary of workflow nodes, parameters, and edges',
             encodingFormat: 'text/markdown',
-        },
-        {
-            '@id': 'Dockerfile',
-            '@type': 'File',
-            name: 'Dockerfile',
-            description: 'Orchestration container for Docker-based workflow execution',
-        },
-        {
-            '@id': 'run.sh',
-            '@type': 'File',
-            name: 'Run script',
-            description: 'Entrypoint script with usage help',
         },
         {
             '@id': 'prefetch_images.sh',
@@ -139,27 +143,8 @@ function buildSupportEntities(singularityFiles) {
             'Directory for supplementary files needed by the workflow at runtime. Provided at the convenience for the user to organize their supplementary files',
     });
 
-    if (singularityFiles.length > 0) {
-        entities.push(
-            {
-                '@id': 'Singularity.def',
-                '@type': 'File',
-                name: 'Singularity definition file',
-                description: 'Definition file for building a Singularity/Apptainer orchestration container',
-            },
-            {
-                '@id': 'run_singularity.sh',
-                '@type': 'File',
-                name: 'Singularity run script',
-                description: 'Entrypoint script using cwltool with --singularity flag for HPC execution',
-            },
-            {
-                '@id': 'prefetch_images_singularity.sh',
-                '@type': 'File',
-                name: 'Singularity image prefetch script',
-                description: 'Convert Docker images to Singularity SIF format for offline/HPC use',
-            },
-        );
+    for (const file of singularityFiles) {
+        entities.push({ '@id': file, '@type': 'File', ...(SINGULARITY_FILE_INFO[file] || { name: file }) });
     }
 
     return entities;
@@ -217,7 +202,7 @@ function buildBIDSEntities() {
  * @param {string[]} params.toolCWLPaths    - e.g. ["cwl/fsl/bet.cwl", ...]
  * @param {Object}  params.toolMetadata     - { [cwlPath]: { fullName, docUrl } }
  * @param {string[]} params.dockerImages    - e.g. ["brainlife/fsl:6.0.5", ...]
- * @param {string[]} params.singularityFiles - e.g. ["Singularity.def", ...]
+ * @param {string[]} params.singularityFiles - e.g. ["run_singularity.sh", ...]
  * @param {boolean} params.hasBIDS          - Whether BIDS integration is enabled
  * @returns {string} JSON string for ro-crate-metadata.json
  */
@@ -237,8 +222,6 @@ export function buildROCrateMetadata({
         { '@id': jobTemplatePath },
         { '@id': 'README.md' },
         { '@id': 'workflow_summary.md' },
-        { '@id': 'Dockerfile' },
-        { '@id': 'run.sh' },
         { '@id': 'prefetch_images.sh' },
         ...singularityFiles.map((f) => ({ '@id': f })),
         ...toolCWLPaths.map((p) => ({ '@id': p })),

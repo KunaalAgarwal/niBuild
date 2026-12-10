@@ -5,7 +5,7 @@ import TopBar from './TopBar';
 import StatusBar from './StatusBar';
 import SidebarParamContent from './SidebarParamContent.jsx';
 import SidebarStagedChangesContent from './SidebarStagedChangesContent.jsx';
-import { useToast } from '../context/ToastContext.jsx';
+import { useLog } from '../context/LogContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
 import '../styles/ideLayout.css';
 
@@ -82,7 +82,7 @@ function IDELayout({
     onUpdateCustomNode,
     onRevertToBinding,
 }) {
-    const { logEntries, clearLog } = useToast();
+    const { logEntries, clearLog } = useLog();
     const { activeTab: activeSidebarTab, setActiveTab: setActiveSidebarTab, getSelectedNode } = useSidebar();
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [cwlCollapsed, setCwlCollapsed] = useState(true);

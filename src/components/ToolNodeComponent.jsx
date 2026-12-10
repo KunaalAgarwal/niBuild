@@ -12,9 +12,14 @@ import RadialNode from './radial/RadialNode.jsx';
  * conditional, expressions, etc.) renders in the left sidebar's "Params" tab
  * — see SidebarParamContent / ToolParamPanel. Click "Params" or double-click
  * the node to edit its shared workspace draft.
+ *
+ * A step of an expanded pipeline (`data.pipelineMember`) also names its
+ * pipeline and has a Collapse button, which puts the whole pipeline back as
+ * one node.
  */
 const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
-    const { workspaceId } = useWorkflowMeta();
+    const { workspaceId, collapsePipeline } = useWorkflowMeta();
+    const pipeline = data.pipelineMember;
     const { setSelectedNode, setActiveTab } = useSidebar();
     const infoTip = usePinnableTooltip();
 
@@ -34,11 +39,17 @@ const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
         setActiveTab('params');
     };
 
+    const handleCollapse = (e) => {
+        e.stopPropagation();
+        collapsePipeline?.(pipeline.instanceId);
+    };
+
     return (
         <>
             <RadialNode
                 data={data}
                 onDoubleClick={handleOpenTab}
+                summary={pipeline && <span className="node-pipeline-badge-text">{pipeline.collapsed?.label}</span>}
                 version={dockerImage && dockerVersion}
                 flags={{
                     scatter: isScatterInherited,
@@ -59,6 +70,11 @@ const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
                                 aria-expanded={infoTip.show}
                             >
                                 Info
+                            </button>
+                        )}
+                        {pipeline && (
+                            <button type="button" onClick={handleCollapse}>
+                                Collapse
                             </button>
                         )}
                     </>

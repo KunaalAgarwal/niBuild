@@ -81,13 +81,13 @@ export function useBIDSHandler({ setNodes, markForSync, showError, showWarning, 
         const result = await parseBIDSDirectory(files);
 
         if (result.errors.length > 0) {
-            result.errors.forEach((e) => showError(e, 6000));
+            result.errors.forEach((e) => showError(e));
             event.target.value = '';
             return;
         }
 
         if (result.warnings.length > 0) {
-            result.warnings.forEach((w) => showWarning(w, 5000));
+            result.warnings.forEach((w) => showWarning(w));
         }
 
         if (result.info.length > 0) {

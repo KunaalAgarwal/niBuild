@@ -1,5 +1,4 @@
 # niBuild: A FAIR Web-Based GUI for Multi-Modal Neuroimaging Workflow Construction
-# Towards FAIR multi-modal neuroimaging analysis
 
 **Core contribution:** A zero-installation, client-side web application enabling visual construction of neuroimaging analysis workflows across modalities (structural MRI, fMRI, diffusion MRI, PET, ASL) with native CWL v1.2 export, per-tool Docker containerization, and Workflow RO-Crate 1.0 packaging.
 

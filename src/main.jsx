@@ -10,7 +10,7 @@ import AuxTabRenderer from './components/AuxTabRenderer.jsx';
 import CommandPalette from './components/CommandPalette';
 import { useWorkspaces, primaryBoundId, boundEntryName } from './hooks/useWorkspaces';
 import { useGenerateWorkflow } from './hooks/generateWorkflow';
-import { ToastProvider, useToast } from './context/ToastContext.jsx';
+import { LogProvider, useLog } from './context/LogContext.jsx';
 import { AuxTabProvider, useAuxTabsContext } from './context/AuxTabContext.jsx';
 import { CustomWorkflowsProvider, useCustomWorkflowsContext } from './context/CustomWorkflowsContext.jsx';
 import { SidebarProvider, useSidebar } from './context/SidebarContext.jsx';
@@ -129,7 +129,7 @@ function App() {
     const { setActiveTab: setSidebarTab } = useSidebar();
 
     const { generateWorkflow } = useGenerateWorkflow();
-    const { showError, showSuccess, showWarning, showInfo } = useToast();
+    const { showError, showSuccess, showWarning, showInfo } = useLog();
     const {
         saveWorkflow,
         updateWorkflow,
@@ -926,7 +926,7 @@ function App() {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
-    <ToastProvider>
+    <LogProvider>
         <AuxTabProvider>
             <CustomWorkflowsProvider>
                 <SidebarProvider>
@@ -934,5 +934,5 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                 </SidebarProvider>
             </CustomWorkflowsProvider>
         </AuxTabProvider>
-    </ToastProvider>,
+    </LogProvider>,
 );

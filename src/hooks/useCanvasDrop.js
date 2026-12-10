@@ -1,14 +1,13 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { MarkerType } from 'reactflow';
 
-import { deserializeNode, remapSelectedOutputs } from '../utils/workflowDiff.js';
-import {
-    getPipelineDefinition,
-    filterPipelineByOptions,
-    getDefaultPipelineOptions,
-} from '../data/pipelineDefinitions.js';
+import { serializeNodes, deserializeNode, remapSelectedOutputs, sameSteps } from '../utils/workflowDiff.js';
+import { expandPipeline, collapsePipelines, definedSteps, nodeBetweenSteps } from '../utils/pipelineGraph.js';
+import { getPipelineDefinition, getDefaultPipelineOptions } from '../data/pipelineDefinitions.js';
 
 const EDGE_ARROW = { type: MarkerType.ArrowClosed, width: 10, height: 10 };
+// Width and height of a node on the canvas, in canvas units (see radialCanvas.css).
+const NODE_SIZE = 104;
 
 /**
  * Drop, drag, and "add node at viewport center" handlers for the workflow canvas.
@@ -35,7 +34,9 @@ const EDGE_ARROW = { type: MarkerType.ArrowClosed, width: 10, height: 10 };
  * @param {(msg: string) => void} params.showError  - toast error shown when expansion fails.
  * @param {object} params.handlers                  - Per-kind update callbacks attached to new nodes.
  * @param {(id: string) => void} params.triggerBIDSDirectoryPicker - opens BIDS picker after a BIDS drop.
- * @returns {{ onDragOver, onDrop, addNodeAtCenter }}
+ * @param {object} params.nodesRef                  - Ref the parent keeps at the canvas's current nodes.
+ * @param {object} params.edgesRef                  - Ref the parent keeps at the canvas's current edges.
+ * @returns {{ onDragOver, onDrop, addNodeAtCenter, expandPipelineNode, collapsePipeline }}
  */
 export function useCanvasDrop({
     reactFlowInstance,
@@ -48,6 +49,7 @@ export function useCanvasDrop({
     handlers,
     triggerBIDSDirectoryPicker,
     nodesRef,
+    edgesRef,
 }) {
     const onDragOver = useCallback((event) => {
         event.preventDefault();
@@ -161,113 +163,118 @@ export function useCanvasDrop({
         [customWorkflows],
     );
 
-    // Pipeline expansion: replace a collapsed PipelineNode wrapper with its
-    // constituent CLI nodes from PIPELINE_DEFINITIONS. Conditional nodes
-    // (gated by pipelineOptions) are filtered out before expansion. Edges
-    // attached to the wrapper are re-routed to the boundary nodes of the
-    // expanded graph. The wrapper itself is removed (destructive replace,
-    // mirroring `kind: 'workflow'` saved workflow expansion).
+    // Expand: a collapsed pipeline node becomes one node per step, with the
+    // connections between them; its own connections move to the steps they
+    // belong to. Collapse is the reverse and brings the pipeline node back
+    // under its own id. See utils/pipelineGraph.js.
     //
-    // Reads current node state via `nodesRef` (parent must keep it synced).
+    // Both read the canvas through `nodesRef` / `edgesRef` and replace nodes
+    // and edges in one go, which makes each one undo step. Collapse is handed
+    // to every step node through context, so both keep one identity and read
+    // the parent's handlers when they run.
+    const handlersRef = useRef(handlers);
+    handlersRef.current = handlers;
+
     const expandPipelineNode = useCallback(
         (pipelineNodeId) => {
-            const pipelineNode = nodesRef?.current?.find((n) => n.id === pipelineNodeId);
-            if (!pipelineNode || !pipelineNode.data?.isPipeline) {
+            const nodes = nodesRef.current;
+            const index = nodes.findIndex((n) => n.id === pipelineNodeId);
+            const pipelineNode = nodes[index];
+            if (!pipelineNode?.data?.isPipeline) {
                 showError('Pipeline node not found for expansion.');
                 return;
             }
-            const def = getPipelineDefinition(pipelineNode.data.pipelineId);
-            if (!def) {
+            if (!getPipelineDefinition(pipelineNode.data.pipelineId)) {
                 showError(`Pipeline definition "${pipelineNode.data.pipelineId}" not registered.`);
                 return;
             }
-
-            const { nodes: filteredNodes, edges: filteredEdges } = filterPipelineByOptions(
-                def,
-                pipelineNode.data.pipelineOptions || {},
-            );
-            if (filteredNodes.length === 0) {
+            const expanded = expandPipeline(serializeNodes([pipelineNode])[0], edgesRef.current, {
+                after: nodes[index - 1]?.id ?? null,
+            });
+            if (!expanded) {
                 showError('No active nodes to expand with the current options.');
                 return;
             }
 
-            // Position offset: anchor the expanded graph's top-left at the
-            // pipeline wrapper's current position so the user sees expansion
-            // happen "from" the wrapper.
-            const minX = Math.min(...filteredNodes.map((n) => n.position?.x ?? 0));
-            const minY = Math.min(...filteredNodes.map((n) => n.position?.y ?? 0));
-            const dropPosition = pipelineNode.position || { x: 0, y: 0 };
-            const offset = { x: dropPosition.x - minX, y: dropPosition.y - minY };
-
-            const idMap = new Map(filteredNodes.map((n) => [n.id, crypto.randomUUID()]));
-
-            // Resolve boundary node ids in the expanded graph (used to
-            // re-route external edges that were attached to the wrapper).
-            // Boundary refs in pipeline definitions are node IDs.
-            const firstBoundaryId = idMap.get(def.boundaryNodes?.firstNonDummy) || idMap.get(filteredNodes[0].id);
-            const lastBoundaryId =
-                idMap.get(def.boundaryNodes?.lastNonDummy) || idMap.get(filteredNodes[filteredNodes.length - 1].id);
-
-            const newNodes = filteredNodes.map((pNode) => {
-                const newId = idMap.get(pNode.id);
-                const base = deserializeNode(pNode);
-                const d = base.data;
-                return {
-                    id: newId,
-                    type: base.type,
-                    position: {
-                        x: (base.position?.x ?? 0) + offset.x,
-                        y: (base.position?.y ?? 0) + offset.y,
-                    },
-                    data: {
-                        ...d,
-                        // Preserve gap flag through deserialization (deserializeNode
-                        // doesn't know about _gap; copy it through manually).
-                        _gap: pNode._gap || false,
-                        stage: pNode.stage,
-                    },
-                };
-            });
-
-            const newEdges = filteredEdges
-                .map((e, idx) => {
-                    const newSource = idMap.get(e.source);
-                    const newTarget = idMap.get(e.target);
-                    if (!newSource || !newTarget) return null;
-                    return {
-                        id: e.id ? `${e.id}-exp-${idx}` : `${newSource}-${newTarget}-${idx}`,
-                        source: newSource,
-                        target: newTarget,
-                        data: { mappings: e.data?.mappings || [] },
-                        animated: true,
-                        markerEnd: EDGE_ARROW,
-                        style: { strokeWidth: 2 },
-                    };
-                })
-                .filter(Boolean);
-
-            // Re-route external edges that were attached to the pipeline
-            // wrapper: source on wrapper → source on last boundary; target
-            // on wrapper → target on first boundary.
-            setNodes((prev) => prev.filter((n) => n.id !== pipelineNodeId).concat(newNodes));
-            setEdges((prev) => {
-                const rerouted = prev.map((e) => {
-                    if (e.source === pipelineNodeId && lastBoundaryId) {
-                        return { ...e, source: lastBoundaryId };
-                    }
-                    if (e.target === pipelineNodeId && firstBoundaryId) {
-                        return { ...e, target: firstBoundaryId };
-                    }
-                    return e;
-                });
-                return [...rerouted, ...newEdges];
-            });
+            const steps = expanded.nodes.map(deserializeNode);
+            const innerEdges = expanded.innerEdges.map((edge) => ({
+                ...edge,
+                animated: true,
+                markerEnd: EDGE_ARROW,
+                style: { strokeWidth: 2 },
+            }));
+            setNodes(nodes.filter((n) => n.id !== pipelineNodeId).concat(steps));
+            setEdges([...expanded.edges, ...innerEdges]);
             markForSync();
         },
-        // Reason: handlers + showError churn each render; closures resolve
-        // them at fire time. Matching the pattern used by expandSavedWorkflow.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [setNodes, setEdges, markForSync, showError],
+        [nodesRef, edgesRef, setNodes, setEdges, markForSync, showError],
+    );
+
+    // `instanceId` is the id of the pipeline node the steps came from
+    // (`data.pipelineMember.instanceId` on each of them).
+    const collapsePipeline = useCallback(
+        (instanceId) => {
+            const nodes = nodesRef.current;
+            const edges = edgesRef.current;
+
+            // Collapsed, a node wired between two steps would both feed the
+            // pipeline node and be fed by it, and a workflow cannot hold a loop.
+            const between = nodeBetweenSteps(nodes, edges, instanceId);
+            if (between) {
+                const data = nodes.find((n) => n.id === between)?.data;
+                showError(
+                    `Cannot collapse: "${data?.displayLabel || data?.label || between}" is connected between two steps of this pipeline. Remove one of those connections first.`,
+                );
+                return;
+            }
+
+            const collapsed = collapsePipelines(serializeNodes(nodes), edges, { only: instanceId });
+            const saved = collapsed.nodes.find((n) => n.id === instanceId);
+            if (!saved?.isPipeline || saved.pipelineMember) {
+                showError('Pipeline steps not found for collapse.');
+                return;
+            }
+            // The steps are only kept on the node once they differ from the
+            // pipeline's own definition.
+            const edited = !sameSteps(definedSteps(saved), saved.pipelineGraph);
+            const base = deserializeNode(edited ? saved : { ...saved, pipelineGraph: null });
+            const { handlePipelineExpand, handlePipelineOpenOptions } = handlersRef.current;
+            const pipelineNode = {
+                ...base,
+                data: {
+                    ...base.data,
+                    onExpand: () => handlePipelineExpand?.(instanceId),
+                    onOpenOptions: () => handlePipelineOpenOptions?.(instanceId),
+                },
+            };
+
+            const canvasNodes = new Map(nodes.map((n) => [n.id, n]));
+            setNodes(collapsed.nodes.map((n) => (n.id === instanceId ? pipelineNode : canvasNodes.get(n.id))));
+            setEdges(collapsed.edges);
+            markForSync();
+
+            // The node returns where the steps began, which can be far from
+            // the step that was clicked: pan to it when it is out of view.
+            const wrapper = reactFlowWrapper.current;
+            if (reactFlowInstance && wrapper) {
+                const { x, y, zoom } = reactFlowInstance.getViewport();
+                const left = pipelineNode.position.x * zoom + x;
+                const top = pipelineNode.position.y * zoom + y;
+                const inView =
+                    left >= 0 &&
+                    top >= 0 &&
+                    left + NODE_SIZE * zoom <= wrapper.clientWidth &&
+                    top + NODE_SIZE * zoom <= wrapper.clientHeight;
+                if (!inView) {
+                    reactFlowInstance.setCenter(
+                        pipelineNode.position.x + NODE_SIZE / 2,
+                        pipelineNode.position.y + NODE_SIZE / 2,
+                        { zoom, duration: 300 },
+                    );
+                }
+            }
+        },
+        [reactFlowInstance, reactFlowWrapper, nodesRef, edgesRef, setNodes, setEdges, markForSync, showError],
     );
 
     // Workflow expansion drop: takes a saved workflow (kind='workflow') and
@@ -311,6 +318,9 @@ export function useCanvasDrop({
                 const d = base.data;
                 const data = {
                     ...d,
+                    // A step of an expanded pipeline arrives as a plain step:
+                    // its new id is not one its pipeline could collapse to.
+                    pipelineMember: null,
                     // An Output node's selection names nodes by their saved ids.
                     selectedOutputs: remapSelectedOutputs(d.selectedOutputs, idMap),
                     ...(d.isBIDS ? { onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(newId, updates) } : {}),
@@ -416,5 +426,5 @@ export function useCanvasDrop({
         [reactFlowInstance, reactFlowWrapper, createNodeAt, buildNodeOverrides],
     );
 
-    return { onDragOver, onDrop, addNodeAtCenter, expandPipelineNode };
+    return { onDragOver, onDrop, addNodeAtCenter, expandPipelineNode, collapsePipeline };
 }

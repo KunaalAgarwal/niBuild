@@ -19,7 +19,7 @@ import { WorkflowMetaProvider } from '../context/WorkflowMetaContext.jsx';
 import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
 import { useCustomWorkflowsContext } from '../context/CustomWorkflowsContext.jsx';
-import { useToast } from '../context/ToastContext.jsx';
+import { useLog } from '../context/LogContext.jsx';
 import { layoutGraph } from '../utils/layoutGraph.js';
 
 // Define node types.
@@ -141,7 +141,7 @@ function WorkflowCanvas({
     }, [nodes]);
 
     const [toolsHidden, setToolsHidden] = useState(false);
-    const { showError, showWarning, showInfo } = useToast();
+    const { showError, showWarning, showInfo } = useLog();
 
     // Aux-tab context: opens tabs (BIDS / params / custom-workflow params) and registers
     // save handlers so saved data from those tabs flows back into the canvas nodes.
@@ -362,16 +362,19 @@ function WorkflowCanvas({
         setEdges(next);
     };
 
-    // Keep latest nodes accessible to expandPipelineNode (which needs to
-    // read the wrapper's current position + pipelineOptions at click time).
+    // Keep the latest nodes and edges accessible to expandPipelineNode and
+    // collapsePipeline, which read the canvas as it is at click time.
     const nodesRef = useRef(nodes);
     nodesRef.current = nodes;
+    const edgesRef = useRef(edges);
+    edgesRef.current = edges;
 
     const {
         onDragOver: handleDragOver,
         onDrop: handleDrop,
         addNodeAtCenter,
         expandPipelineNode,
+        collapsePipeline,
     } = useCanvasDrop({
         reactFlowInstance,
         reactFlowWrapper,
@@ -390,6 +393,7 @@ function WorkflowCanvas({
         },
         triggerBIDSDirectoryPicker,
         nodesRef,
+        edgesRef,
     });
     handlePipelineExpandRef.current = expandPipelineNode;
 
@@ -479,6 +483,9 @@ function WorkflowCanvas({
             const d = savedNode.data || {};
             const data = {
                 ...structuredClone(d),
+                // A copy of a pipeline's step is a plain step: its new id is
+                // not one the pipeline could collapse to.
+                pipelineMember: null,
                 ...(d.isBIDS ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(newId, updates) } : {}),
                 ...(d.isCustomWorkflow
                     ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(newId, updates) }
@@ -563,7 +570,7 @@ function WorkflowCanvas({
     }, [addNodeAtCenter, onSetAddNode]);
 
     return (
-        <WorkflowMetaProvider workspaceId={workspaceId}>
+        <WorkflowMetaProvider workspaceId={workspaceId} collapsePipeline={collapsePipeline}>
             <div className="workflow-canvas">
                 <div
                     ref={reactFlowWrapper}

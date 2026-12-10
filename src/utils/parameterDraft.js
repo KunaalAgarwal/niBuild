@@ -154,8 +154,14 @@ export function applyParameterEdits(node, edits) {
                 else next[key] = value;
                 data[field] = next;
             };
-            if (kind === 'value') assign(data.isPipeline ? 'pipelineOptions' : 'parameters', parameterValues(data));
-            else if (kind === 'expr') assign('expressions', data.expressions);
+            if (kind === 'value') {
+                assign(data.isPipeline ? 'pipelineOptions' : 'parameters', parameterValues(data));
+                // An option decides which steps a pipeline has, so the steps
+                // edited while it was expanded, and where they were placed,
+                // no longer apply (see utils/pipelineGraph.js).
+                if (data.isPipeline && data.pipelineGraph) data.pipelineGraph = null;
+                if (data.isPipeline && data.pipelineLayout) data.pipelineLayout = null;
+            } else if (kind === 'expr') assign('expressions', data.expressions);
             else if (kind === 'merge') assign('linkMergeOverrides', data.linkMergeOverrides);
             else if (kind === 'scatter') {
                 const s = new Set(data.scatterInputs);

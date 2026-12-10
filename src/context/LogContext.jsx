@@ -1,10 +1,10 @@
 import { createContext, useContext, useState, useCallback } from 'react';
 
-const ToastContext = createContext(null);
+const LogContext = createContext(null);
 
 let nextLogId = 0;
 
-export function ToastProvider({ children }) {
+export function LogProvider({ children }) {
     const [logEntries, setLogEntries] = useState([]);
 
     const clearLog = useCallback(() => setLogEntries([]), []);
@@ -19,16 +19,16 @@ export function ToastProvider({ children }) {
     const showInfo = useCallback((message) => addLog(message, 'info'), [addLog]);
 
     return (
-        <ToastContext.Provider value={{ showError, showWarning, showSuccess, showInfo, logEntries, clearLog }}>
+        <LogContext.Provider value={{ showError, showWarning, showSuccess, showInfo, logEntries, clearLog }}>
             {children}
-        </ToastContext.Provider>
+        </LogContext.Provider>
     );
 }
 
-export function useToast() {
-    const context = useContext(ToastContext);
+export function useLog() {
+    const context = useContext(LogContext);
     if (!context) {
-        throw new Error('useToast must be used within a ToastProvider');
+        throw new Error('useLog must be used within a LogProvider');
     }
     return context;
 }

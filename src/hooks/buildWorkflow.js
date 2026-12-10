@@ -3,90 +3,44 @@ import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPropagation.js';
 import { takesArray } from '../utils/parameterSchema.js';
 import { topoSort } from '../utils/topoSort.js';
-import { deserializeNode } from '../utils/workflowDiff.js';
-import { getPipelineDefinition, filterPipelineByOptions } from '../data/pipelineDefinitions.js';
+import { serializeNodes, deserializeNode } from '../utils/workflowDiff.js';
+import { expandPipeline } from '../utils/pipelineGraph.js';
 import { getTemplateById } from '../data/standardTemplates.js';
 
 /**
- * Inline any unexpanded `isPipeline` wrapper nodes by replacing each with
- * its constituent graph from PIPELINE_DEFINITIONS, filtered by the wrapper's
- * pipelineOptions. External edges attached to the wrapper are re-routed to
- * the boundary nodes of the expanded graph.
+ * Inline any collapsed `isPipeline` wrapper nodes: each becomes its steps
+ * (the ones its definition gives under its options, or its own once a step
+ * was edited), and the edges attached to it move to the steps they belong
+ * to. The Expand button on the canvas does the same through the same
+ * function (`expandPipeline`, utils/pipelineGraph.js), except that steps
+ * with no CWL wrapper (`_gap`) are left out here.
  *
- * This is the CWL-time analog of `expandPipelineNode` in useCanvasDrop.js,
- * used when a user attempts to generate CWL with a collapsed PipelineNode
- * still on the canvas. Returns a flat graph with no isPipeline wrappers.
+ * Returns a flat graph with no isPipeline wrappers. A wrapper that has no
+ * step to run is dropped with its edges.
  */
 export function expandPipelineWrapperNodes(graph) {
-    const { nodes, edges } = graph;
-    const wrapperNodes = nodes.filter((n) => n.data?.isPipeline);
+    const wrapperNodes = graph.nodes.filter((n) => n.data?.isPipeline);
     if (wrapperNodes.length === 0) return graph;
 
     const wrapperIds = new Set(wrapperNodes.map((n) => n.id));
     const expandedNodes = [];
     const expandedEdges = [];
-    const boundaryMap = new Map(); // wrapperId → { firstId, lastId }
+    let outerEdges = graph.edges;
 
     for (const wrapper of wrapperNodes) {
-        const def = getPipelineDefinition(wrapper.data.pipelineId);
-        if (!def) continue;
-        const { nodes: pNodes, edges: pEdges } = filterPipelineByOptions(def, wrapper.data.pipelineOptions || {});
-        if (pNodes.length === 0) continue;
-
-        // Skip _gap nodes during CWL generation — they have no CWL wrapper.
-        const cliNodes = pNodes.filter((n) => !n._gap);
-        const cliIds = new Set(cliNodes.map((n) => n.id));
-        const cliEdges = pEdges.filter((e) => cliIds.has(e.source) && cliIds.has(e.target));
-
-        for (const pNode of cliNodes) {
-            const deserialized = deserializeNode(pNode);
-            deserialized.id = `${wrapper.id}__${pNode.id}`;
-            expandedNodes.push(deserialized);
-        }
-        for (const pEdge of cliEdges) {
-            expandedEdges.push({
-                id: `${wrapper.id}__${pEdge.id}`,
-                source: `${wrapper.id}__${pEdge.source}`,
-                target: `${wrapper.id}__${pEdge.target}`,
-                data: pEdge.data ? structuredClone(pEdge.data) : {},
-            });
-        }
-
-        // Resolve boundary IDs for external-edge re-routing.
-        // Boundary refs in pipeline definitions are node IDs.
-        const firstId =
-            def.boundaryNodes?.firstNonDummy && cliIds.has(def.boundaryNodes.firstNonDummy)
-                ? `${wrapper.id}__${def.boundaryNodes.firstNonDummy}`
-                : `${wrapper.id}__${cliNodes[0].id}`;
-        const lastId =
-            def.boundaryNodes?.lastNonDummy && cliIds.has(def.boundaryNodes.lastNonDummy)
-                ? `${wrapper.id}__${def.boundaryNodes.lastNonDummy}`
-                : `${wrapper.id}__${cliNodes[cliNodes.length - 1].id}`;
-        boundaryMap.set(wrapper.id, { firstId, lastId });
-    }
-
-    const regularNodes = nodes.filter((n) => !wrapperIds.has(n.id));
-    const rewrittenEdges = [];
-    for (const edge of edges) {
-        const srcIsWrapper = wrapperIds.has(edge.source);
-        const tgtIsWrapper = wrapperIds.has(edge.target);
-        if (!srcIsWrapper && !tgtIsWrapper) {
-            rewrittenEdges.push(edge);
+        const expanded = expandPipeline(serializeNodes([wrapper])[0], outerEdges, { skipGaps: true });
+        if (!expanded) {
+            outerEdges = outerEdges.filter((e) => e.source !== wrapper.id && e.target !== wrapper.id);
             continue;
         }
-        const newSource = srcIsWrapper ? boundaryMap.get(edge.source)?.lastId : edge.source;
-        const newTarget = tgtIsWrapper ? boundaryMap.get(edge.target)?.firstId : edge.target;
-        if (!newSource || !newTarget) continue;
-        rewrittenEdges.push({
-            ...edge,
-            source: newSource,
-            target: newTarget,
-        });
+        expandedNodes.push(...expanded.nodes.map(deserializeNode));
+        expandedEdges.push(...expanded.innerEdges);
+        outerEdges = expanded.edges;
     }
 
     return {
-        nodes: [...regularNodes, ...expandedNodes],
-        edges: [...rewrittenEdges, ...expandedEdges],
+        nodes: [...graph.nodes.filter((n) => !wrapperIds.has(n.id)), ...expandedNodes],
+        edges: [...outerEdges, ...expandedEdges],
     };
 }
 

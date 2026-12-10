@@ -11,15 +11,13 @@ import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { FIXED_POSITION_PARAMS } from '../utils/toolAnnotations.js';
 import { buildROCrateMetadata } from '../utils/buildROCrateMetadata.js';
 import { serializeNodes } from '../utils/workflowDiff.js';
-import { useToast } from '../context/ToastContext.jsx';
+import { useLog } from '../context/LogContext.jsx';
 import { getTemplateById } from '../data/standardTemplates.js';
 import {
-    generateDockerfile,
-    generateRunSh,
     generatePrefetchSh,
-    generateSingularityDef,
-    generateRunSingularitySh,
     generatePrefetchSingularitySh,
+    generateRunSingularitySh,
+    generateSlurmSh,
     generateReadme,
 } from '../utils/workflowTemplates.js';
 import { buildWorkflowSummary } from '../utils/buildWorkflowSummary.js';
@@ -118,7 +116,7 @@ const collectUniqueDockerImages = (dockerVersionMap) => {
 };
 
 export function useGenerateWorkflow() {
-    const { showError, showWarning } = useToast();
+    const { showError, showWarning } = useLog();
     /**
      * Sanitize workflow name for safe use as a filename.
      * Security: Prevents path traversal, code injection, and special characters.
@@ -358,15 +356,17 @@ export function useGenerateWorkflow() {
             }
         }
 
-        /* ---------- generate Docker support files ---------- */
-        zip.file('Dockerfile', generateDockerfile(safeWorkflowName, hasBIDS));
-        zip.file('run.sh', generateRunSh(safeWorkflowName, runtimeInputs, hasBIDS));
+        /* ---------- generate Docker support file ---------- */
         zip.file('prefetch_images.sh', generatePrefetchSh(dockerImages));
 
         /* ---------- generate Singularity/Apptainer support files ---------- */
-        zip.file('Singularity.def', generateSingularityDef(safeWorkflowName));
-        zip.file('run_singularity.sh', generateRunSingularitySh(safeWorkflowName, runtimeInputs));
-        zip.file('prefetch_images_singularity.sh', generatePrefetchSingularitySh(dockerImages));
+        // One list for the zip and for the metadata, so the two cannot drift apart.
+        const singularityFiles = {
+            'prefetch_images_singularity.sh': generatePrefetchSingularitySh(dockerImages),
+            'run_singularity.sh': generateRunSingularitySh(safeWorkflowName, runtimeInputs),
+            'submit_slurm.sh': generateSlurmSh(safeWorkflowName),
+        };
+        for (const [name, text] of Object.entries(singularityFiles)) zip.file(name, text);
 
         /* ---------- generate README ---------- */
         zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, dockerImages, hasBIDS));
@@ -396,7 +396,7 @@ export function useGenerateWorkflow() {
                 toolMetadata: toolMeta,
                 hasBIDS,
                 dockerImages,
-                singularityFiles: ['Singularity.def', 'run_singularity.sh', 'prefetch_images_singularity.sh'],
+                singularityFiles: Object.keys(singularityFiles),
                 standardTemplates: stagedTemplates,
             }),
         );

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { buildArrayTypedInputs, computeScatteredNodes } from '../utils/scatterPropagation.js';
 import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
-import { useToast } from '../context/ToastContext.jsx';
+import { useLog } from '../context/LogContext.jsx';
 
 /**
  * Shared per-node context computations used by both AuxTabRenderer (when a
@@ -87,7 +87,7 @@ export function useToolParamContext(workspace, nodeId) {
  */
 export function useToolParamWrite(nodeId, nodeLabel) {
     const { invokeSaveHandler } = useAuxTabsContext();
-    const { showWarning } = useToast();
+    const { showWarning } = useLog();
     // Node whose writes are failing, so the Log gets one entry and not one per keystroke.
     const failingNodeRef = useRef(null);
 
