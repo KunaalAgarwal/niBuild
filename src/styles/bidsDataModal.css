@@ -1,452 +1,438 @@
-/* ============================================
-   BIDS DATA PANEL
-   ============================================ */
-
-/* BIDSDataPanel — header + body + footer, shown as a full aux tab: slim chrome
-   bars on bg-canvas, no card feel. Flex layout (column, height:100%; body flex
-   1 1 auto + overflow-y:auto; footer flex-shrink: 0) pins the footer at the
-   bottom naturally — no position:sticky needed. */
+/* Dataset editor: shared surface, control scale and typography with Parameters. */
 .bids-data-panel {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    background-color: var(--bg-canvas);
+    min-width: 0;
+    overflow: hidden;
+    background: var(--bg-surface);
     color: var(--text-primary);
+    font: 400 14px/1.45 var(--font-ui);
+    color-scheme: dark;
+    text-align: left;
 }
-
-.bids-data-panel-body {
-    padding: 16px 24px;
-    flex: 1 1 auto;
-    overflow-y: auto;
-    min-height: 0;
-}
-
-.bids-data-panel-footer {
-    border-top: 1px solid var(--border-subtle);
-    padding: 12px 24px;
-    background-color: var(--bg-canvas);
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    flex-shrink: 0;
-}
-
-.bids-data-panel-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 24px;
-    background-color: transparent;
-    border-bottom: 1px solid var(--border-subtle);
-}
-
-.bids-data-panel-header-text {
-    display: flex;
-    flex-direction: column;
+.bids-data-panel * {
+    box-sizing: border-box;
     min-width: 0;
 }
-
-.bids-data-panel-title {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    font-size: clamp(0.9rem, 0.7rem + 0.7vw, 1.05rem);
-    color: var(--text-primary);
+.bids-data-panel :is(button, input, select) {
+    font: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+    margin: 0;
+    box-shadow: none;
 }
-
-.bids-data-panel-subtitle {
-    font-size: clamp(0.72rem, 0.55rem + 0.55vw, 0.82rem);
-    color: var(--text-muted);
-    margin-top: 2px;
-}
-
-/* ---- Layout: 2-panel grid ---- */
-.bids-panels {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 12px;
-    min-height: clamp(240px, 40vh, 360px);
-}
-
-/* ---- Subject Panel (left) ---- */
-.bids-subject-panel {
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 8px;
-    display: flex;
-    flex-direction: column;
-    max-height: clamp(280px, 50vh, 420px);
-    overflow-x: auto;
-}
-
-.bids-subject-header {
-    display: flex;
+.bids-data-panel button {
+    display: inline-flex;
+    justify-content: center;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 6px;
     gap: 6px;
-}
-
-.bids-subject-count {
-    font-family: var(--font-mono);
-    font-size: clamp(0.65rem, 0.5rem + 0.5vw, 0.75rem);
-    color: var(--text-muted);
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-.bids-select-btns {
-    display: flex;
-    gap: 4px;
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-}
-
-.bids-select-all-btn {
-    font-family: var(--font-mono);
-    font-size: clamp(0.62rem, 0.48rem + 0.5vw, 0.72rem);
-    color: var(--color-accent);
-    background: none;
-    border: 1px solid var(--color-accent-border);
-    border-radius: var(--radius-sm);
-    padding: 1px 6px;
+    min-height: 30px;
+    padding: 5px 10px;
+    border: 1px solid var(--border-medium);
+    border-radius: 5px;
+    background: var(--bg-interactive);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.3;
     cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
 }
-
-.bids-select-all-btn:hover {
-    background-color: var(--color-accent-muted);
-}
-
-.bids-search-input {
-    background-color: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+.bids-data-panel button:hover:not(:disabled) {
+    background: var(--bg-hover);
     color: var(--text-primary);
-    font-family: var(--font-mono);
-    font-size: clamp(0.68rem, 0.52rem + 0.55vw, 0.78rem);
-    padding: 3px 6px;
-    margin-bottom: 6px;
+    transform: none;
+    box-shadow: none;
+}
+.bids-data-panel button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.bids-data-panel :is(button, input, select):focus-visible {
+    outline: 2px solid #87bde4;
+    outline-offset: 2px;
+}
+.bids-data-panel :is(input:not([type='checkbox']), select) {
     width: 100%;
-}
-
-.bids-search-input::placeholder {
-    color: var(--text-secondary);
-}
-
-.bids-subject-list {
-    flex: 1;
-    overflow-y: auto;
-}
-
-.bids-subject-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 4px;
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: clamp(0.68rem, 0.52rem + 0.55vw, 0.78rem);
-    cursor: pointer;
-}
-
-.bids-subject-row:hover {
-    background-color: var(--bg-hover);
-}
-
-.bids-subject-row input[type='checkbox'] {
-    accent-color: var(--color-accent);
-    cursor: pointer;
-}
-
-.bids-subject-id {
+    min-height: 34px;
+    padding: 6px 9px;
+    border: 1px solid var(--border-medium);
+    border-radius: 5px;
+    background: var(--bg-input);
     color: var(--text-primary);
-    flex-shrink: 0;
 }
-
-.bids-subject-demo {
+.bids-data-panel input::placeholder {
     color: var(--text-muted);
-    font-size: clamp(0.6rem, 0.46rem + 0.5vw, 0.7rem);
-    white-space: nowrap;
 }
-
-/* ---- Right panel (data types + files) ---- */
-.bids-right-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-/* ---- Data Type Selection ---- */
-.bids-datatype-section {
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 8px;
-}
-
-.bids-section-label {
-    font-family: var(--font-mono);
-    font-weight: 500;
-    font-size: clamp(0.7rem, 0.54rem + 0.55vw, 0.8rem);
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-bottom: 6px;
-}
-
-.bids-datatype-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.bids-datatype-chip {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    background-color: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 3px 8px;
-    font-family: var(--font-mono);
-    font-size: clamp(0.68rem, 0.52rem + 0.55vw, 0.78rem);
+.bids-data-panel input[type='checkbox'] {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    accent-color: #87bde4;
     cursor: pointer;
-    user-select: none;
 }
-
-.bids-datatype-chip-top {
+.bids-data-panel code {
+    font: 12px/1.5 var(--font-mono);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+.bids-editor-header {
+    flex: none;
+    padding: 18px 20px 16px;
+    border-bottom: 1px solid var(--border-default);
+}
+.bids-eyebrow {
     display: flex;
     align-items: center;
-    gap: 4px;
-}
-
-.bids-datatype-desc {
-    font-size: clamp(0.55rem, 0.42rem + 0.5vw, 0.65rem);
+    gap: 7px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: var(--text-secondary);
-    line-height: 1.2;
 }
-
-.bids-datatype-chip.selected {
-    border-color: var(--color-accent);
-    background-color: var(--color-accent-muted);
+.bids-eyebrow i {
+    height: 7px;
+    width: 7px;
+    border-radius: 50%;
+    background: #a4cebd;
 }
-
-.bids-datatype-chip.unavailable {
-    opacity: 0.4;
-    cursor: not-allowed;
+.bids-editor-header h2 {
+    font: 600 20px/1.25 var(--font-ui);
+    margin: 7px 0 5px;
+    overflow-wrap: anywhere;
 }
-
-.bids-datatype-chip input[type='checkbox'] {
-    accent-color: var(--color-accent);
+.bids-editor-header p,
+.bids-section-heading p {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin: 0;
+    line-height: 1.5;
+}
+.bids-editor-nav {
+    display: flex;
+    gap: 4px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border-default);
+    flex: none;
+}
+.bids-editor-nav button {
+    border-color: transparent;
+    background: transparent;
+    padding: 7px 11px;
+    gap: 9px;
+}
+.bids-editor-nav button[aria-current] {
+    color: #edf6ff;
+    background: #2a4356;
+    border-color: #57758d;
+    box-shadow: inset 0 -2px #87bde4;
+}
+.bids-editor-nav button span {
+    font: 11px var(--font-mono);
+    opacity: 0.8;
+}
+.bids-editor-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.bids-editor-content {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 20px;
+}
+.bids-section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.bids-section-heading h3 {
+    margin: 0 0 4px;
+    font: 600 15px/1.4 var(--font-ui);
+}
+.bids-section-heading > button,
+.bids-count {
+    flex: none;
+}
+.bids-count {
+    color: var(--text-secondary);
+    font-size: 12px;
+    padding-top: 3px;
+}
+.bids-datatypes {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+}
+.bids-datatypes > span {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-right: 3px;
+}
+.bids-datatype-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 9px;
+    border: 1px solid var(--border-medium);
+    border-radius: 5px;
     cursor: pointer;
 }
-
-.bids-availability-badge {
-    font-size: clamp(0.58rem, 0.44rem + 0.5vw, 0.68rem);
-    color: var(--text-muted);
-    margin-left: 2px;
+.bids-datatype-chip.selected {
+    background: #25312e;
+    border-color: #486257;
 }
-
-.bids-outputs-subtitle {
-    font-family: var(--font-mono);
-    font-size: clamp(0.6rem, 0.46rem + 0.5vw, 0.7rem);
+.bids-datatype-chip:has(input:disabled) {
+    opacity: 0.5;
+}
+.bids-datatype-chip small {
     color: var(--text-secondary);
-    margin-bottom: 8px;
-    font-style: italic;
+    font-size: 11px;
 }
-
-/* ---- Output Groups / File Selection ---- */
-.bids-outputs-section {
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 8px;
-    flex: 1;
-    overflow-y: auto;
-    max-height: clamp(200px, 38vh, 320px);
-    scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+.bids-image-section {
+    border-top: 1px solid var(--border-default);
+    padding: 20px 0 24px;
+    margin: 0;
 }
-
-.bids-output-group {
-    margin-bottom: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--border-subtle);
-}
-
-.bids-output-group:last-child {
-    margin-bottom: 0;
-    padding-bottom: 0;
-    border-bottom: none;
-}
-
 .bids-output-header {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: 6px;
+    margin-bottom: 14px;
 }
-
-.bids-output-label-input {
-    background-color: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    font-size: clamp(0.76rem, 0.58rem + 0.55vw, 0.88rem);
-    padding: 2px 6px;
+.bids-output-name {
     flex: 1;
-    max-width: 220px;
+    display: grid;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
 }
-
-.bids-output-label-input:focus {
-    border-color: var(--color-accent);
-    outline: none;
+.bids-output-name input {
+    font: 500 13px/1.45 var(--font-mono);
 }
-
-.bids-output-type-badge {
-    font-family: var(--font-mono);
-    font-size: clamp(0.68rem, 0.52rem + 0.55vw, 0.8rem);
-    color: var(--color-info);
-    background-color: var(--color-info-muted);
-    border: 1px solid var(--color-info-border);
-    border-radius: 2px;
-    padding: 1px 4px;
-}
-
-.bids-output-count-badge {
-    font-family: var(--font-mono);
-    font-size: clamp(0.66rem, 0.5rem + 0.55vw, 0.78rem);
-    color: var(--text-muted);
-    background-color: var(--border-subtle);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-xs);
-    padding: 1px 4px;
-}
-
-.bids-remove-group-btn {
-    font-size: clamp(0.7rem, 0.54rem + 0.55vw, 0.82rem);
-    color: var(--color-danger);
-    background: none;
-    border: 1px solid var(--color-danger-border);
-    border-radius: var(--radius-sm);
-    padding: 1px 6px;
-    cursor: pointer;
-}
-
-.bids-remove-group-btn:hover {
-    background-color: var(--color-danger-muted);
-}
-
-.bids-output-filters {
+.bids-output-meta {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    align-items: center;
+    padding-top: 22px;
+    font-size: 12px;
+    color: var(--text-secondary);
 }
-
-.bids-output-filters + .bids-output-filters {
-    margin-top: 6px;
+.bids-output-meta code {
+    color: #a4cebd;
+    font-size: 11px;
 }
-
-.bids-filter-label {
-    font-family: var(--font-mono);
-    font-size: clamp(0.7rem, 0.54rem + 0.55vw, 0.82rem);
-    color: var(--text-muted);
+.bids-data-panel .bids-remove-output {
+    flex: none;
+    padding: 0;
+    width: 28px;
+    min-height: 28px;
+    margin-top: 22px;
+    border-color: transparent;
+    background: transparent;
+    font-size: 20px;
 }
-
-.bids-filter-select {
-    background-color: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    font-size: clamp(0.73rem, 0.56rem + 0.55vw, 0.85rem);
-    padding: 3px 6px;
+.bids-data-panel .bids-remove-output:hover {
+    color: var(--color-danger-text);
+    background: var(--color-danger-muted);
 }
-
-.bids-filter-check {
+.bids-output-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.bids-output-filters label {
+    display: grid;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.bids-output-filters select {
+    font: 13px/1.4 var(--font-mono);
+}
+.bids-suffix-description {
+    margin: 10px 0 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.bids-events-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 13px;
+    cursor: pointer;
+}
+.bids-events-toggle input[type='checkbox'] {
+    margin-top: 3px;
+}
+.bids-events-toggle small {
+    display: block;
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 3px;
+}
+.bids-subject-toolbar {
     display: flex;
     align-items: center;
-    gap: 3px;
-    font-family: var(--font-mono);
-    font-size: clamp(0.7rem, 0.54rem + 0.55vw, 0.82rem);
-    color: var(--text-muted);
-}
-
-.bids-filter-check input[type='checkbox'] {
-    accent-color: var(--color-accent);
-}
-
-.bids-suffix-desc {
-    font-size: clamp(0.66rem, 0.5rem + 0.55vw, 0.78rem);
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0;
     color: var(--text-secondary);
-    font-style: italic;
-    margin-left: 4px;
+    font-size: 12px;
 }
-
-.bids-add-group-btn {
-    font-family: var(--font-mono);
-    font-size: clamp(0.72rem, 0.56rem + 0.55vw, 0.84rem);
-    color: var(--color-success);
-    background: none;
-    border: 1px solid var(--color-success-border);
-    border-radius: var(--radius-sm);
-    padding: 3px 8px;
+.bids-subject-toolbar > div {
+    display: flex;
+    gap: 4px;
+}
+.bids-subject-toolbar button {
+    border-color: transparent;
+    background: transparent;
+}
+.bids-subject-row {
+    display: grid;
+    grid-template-columns: 14px minmax(70px, 0.4fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--border-subtle);
     cursor: pointer;
-    margin-top: 4px;
 }
-
-.bids-add-group-btn:hover {
-    background-color: var(--color-success-muted);
+.bids-subject-row:hover {
+    background: var(--bg-hover);
 }
-
-/* ---- Path Preview ---- */
-.bids-path-preview {
-    margin-top: 8px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+.bids-subject-row.selected {
+    border-left: 2px solid #486257;
+    padding-left: 8px;
 }
-
-.bids-preview-header {
-    padding: 4px 8px;
-    font-family: var(--font-mono);
-    font-size: clamp(0.65rem, 0.5rem + 0.5vw, 0.75rem);
-    color: var(--text-muted);
+.bids-subject-id {
+    font: 13px/1.5 var(--font-mono);
+}
+.bids-subject-details {
+    font-size: 12px;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+.bids-file-row {
+    display: grid;
+    grid-template-columns: minmax(65px, 0.25fr) minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 0;
     border-bottom: 1px solid var(--border-subtle);
 }
-
-.bids-preview-list {
-    max-height: clamp(80px, 15vh, 120px);
-    overflow-y: auto;
-    padding: 4px 8px 8px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+.bids-file-row .bids-file-output {
+    color: #a4cebd;
 }
-
-.bids-preview-path {
-    font-family: var(--font-mono);
-    font-size: clamp(0.6rem, 0.46rem + 0.5vw, 0.7rem);
-    color: var(--text-muted);
-    line-height: 1.5;
-    word-break: break-all;
+.bids-load-more {
+    margin-top: 14px !important;
 }
-
-.bids-preview-more {
-    font-family: var(--font-mono);
-    font-size: clamp(0.6rem, 0.46rem + 0.5vw, 0.7rem);
+.bids-empty-state {
+    padding: 32px 16px;
+    text-align: center;
     color: var(--text-secondary);
-    font-style: italic;
+    font-size: 13px;
+}
+.bids-notice,
+.bids-match-warning,
+.bids-field-error {
+    font-size: 12px;
+    color: #dfbd85;
+    margin: 12px 0;
+}
+.bids-field-error {
+    color: var(--color-danger-text);
+}
+.bids-data-panel [aria-invalid='true'] {
+    border-color: var(--color-danger);
+}
+.bids-editor-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex: none;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border-default);
+    background: var(--bg-surface);
+}
+.bids-footer-summary {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+.bids-editor-footer > div {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+.bids-data-panel .bids-save {
+    background: #285e83;
+    border-color: #477eaa;
+    color: #f1f7fb;
+}
+.bids-data-panel .bids-save:hover:not(:disabled) {
+    background: #316e98;
+}
+@container (min-width: 720px) {
+    .bids-output-filters {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .bids-output-name {
+        max-width: 340px;
+    }
+    .bids-output-meta {
+        margin-left: auto;
+    }
+}
+@container (max-width: 400px) {
+    .bids-editor-header,
+    .bids-editor-content {
+        padding: 14px 12px;
+    }
+    .bids-editor-header h2 {
+        font-size: 18px;
+    }
+    .bids-editor-nav {
+        padding: 8px;
+        gap: 2px;
+    }
+    .bids-editor-nav button {
+        flex: 1;
+        padding: 6px;
+        gap: 5px;
+    }
+    .bids-section-heading {
+        flex-wrap: wrap;
+    }
+    .bids-image-section {
+        padding: 16px 0;
+    }
+    .bids-output-meta {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+    }
+    .bids-subject-row {
+        grid-template-columns: 14px 1fr;
+        gap: 4px 10px;
+    }
+    .bids-subject-details {
+        grid-column: 2;
+    }
 }
 
-/* ---- Panel footer buttons ---- */
-/* Scoped to the panel wrappers. The Param panel uses the same selectors after
-   CustomWorkflowParamPanel.jsx switches its <Button variant=...> usage to
-   className="btn-save"/"btn-cancel". */
-.bids-data-panel .btn-save,
+/* Preserve the legacy custom-workflow editor's shared action styles. */
 .custom-workflow-param-panel .btn-save {
     background-color: var(--color-accent);
     border-color: var(--color-accent);
@@ -455,12 +441,10 @@
     padding: 4px 14px;
 }
 
-.bids-data-panel .btn-save:hover,
 .custom-workflow-param-panel .btn-save:hover {
     background-color: var(--color-accent-hover);
 }
 
-.bids-data-panel .btn-cancel,
 .custom-workflow-param-panel .btn-cancel {
     background-color: transparent;
     border: 1px solid var(--border-medium);
@@ -470,30 +454,24 @@
     padding: 4px 14px;
 }
 
-.bids-data-panel .btn-cancel:hover,
 .custom-workflow-param-panel .btn-cancel:hover {
     background-color: var(--bg-hover);
     color: var(--text-primary);
 }
 
-/* ---- Empty / loading states ---- */
-.bids-empty-state {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 160px;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    font-size: clamp(0.72rem, 0.55rem + 0.55vw, 0.82rem);
-    font-style: italic;
+.bids-dataset-start h3 {
+    font: 600 16px/1.4 var(--font-ui);
+    margin: 8px 0;
 }
-
-/* ---- Responsive: stack on small screens ---- */
-@media (max-width: 600px) {
-    .bids-panels {
-        grid-template-columns: 1fr;
-    }
-    .bids-subject-panel {
-        max-height: clamp(150px, 30vh, 250px);
-    }
+.bids-dataset-start p,
+.bids-dataset-start small {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+.bids-dataset-start small {
+    display: block;
+    margin-top: 16px;
+}
+.bids-editor-nav {
+    flex-wrap: wrap;
 }

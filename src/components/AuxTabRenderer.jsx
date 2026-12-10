@@ -72,6 +72,11 @@ function AuxTabRenderer({ tab, workspace }) {
                     key={tab.id}
                     bidsStructure={node.data?.bidsStructure}
                     savedSelections={node.data?.bidsSelections}
+                    onChooseDirectory={() => {
+                        if (!invokeSaveHandler('bids-directory', tab.nodeId)) {
+                            showWarning('This BIDS node is no longer available. Reopen Data from the canvas.');
+                        }
+                    }}
                     onDirtyChange={handleDirtyChange}
                     onSave={(data) => {
                         const ok = invokeSaveHandler('bids-modal', tab.nodeId, data);

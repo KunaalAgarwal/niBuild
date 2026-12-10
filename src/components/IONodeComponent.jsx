@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import IONodeModal from './IONodeModal.jsx';
+import { useState, useRef } from 'react';
+import IONodePanel from './IONodePanel.jsx';
 import OutputConfigModal from './OutputConfigModal.jsx';
 import RadialNode from './radial/RadialNode.jsx';
 
@@ -7,7 +7,8 @@ import RadialNode from './radial/RadialNode.jsx';
  * Renders I/O dummy nodes (Input/Output) with the shared radial layout.
  */
 const IONodeComponent = ({ data, id, isScatterInherited, isGatherNode, propagatedIds }) => {
-    const [showIOModal, setShowIOModal] = useState(false);
+    const nodeRef = useRef(null);
+    const [showIOPanel, setShowIOPanel] = useState(false);
     const [showOutputConfigModal, setShowOutputConfigModal] = useState(false);
 
     const isOutputNode = data.isOutputNode === true || data.label === 'Output';
@@ -17,9 +18,10 @@ const IONodeComponent = ({ data, id, isScatterInherited, isGatherNode, propagate
     return (
         <>
             <RadialNode
+                nodeRef={nodeRef}
                 data={data}
                 className="node-io"
-                onDoubleClick={() => setShowIOModal(true)}
+                onDoubleClick={() => setShowIOPanel(true)}
                 flags={{
                     scatter: isScatterInherited,
                     gather: isGatherNode,
@@ -41,9 +43,10 @@ const IONodeComponent = ({ data, id, isScatterInherited, isGatherNode, propagate
                     )
                 }
             />
-            <IONodeModal
-                show={showIOModal}
-                onHide={() => setShowIOModal(false)}
+            <IONodePanel
+                anchorRef={nodeRef}
+                show={showIOPanel}
+                onHide={() => setShowIOPanel(false)}
                 label={data.label}
                 notes={data.notes || ''}
                 onSave={(updated) => data.onSaveIO?.(updated)}
