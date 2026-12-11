@@ -206,25 +206,51 @@ export function computeWorkflowIO(nodes, edges) {
         }
     }
 
+    const outputNodes = nodes.filter((n) => n.data?.isOutputNode);
     const outputs = [];
-    for (const node of nodes) {
-        const hasOutgoing = (outgoingEdges.get(node.id) || []).length > 0;
-        if (hasOutgoing) continue;
-        if (node.data?.isDummy && !node.data?.isBIDS) continue;
 
-        const io = getToolIO(node.data);
-        if (!io || io.isGeneric) continue;
+    if (outputNodes.length > 0) {
+        for (const outNode of outputNodes) {
+            const selected = outNode.data?.selectedOutputs;
+            if (!selected) continue;
+            for (const [key, isSelected] of Object.entries(selected)) {
+                if (!isSelected) continue;
+                const [srcNodeId, outputName] = key.split('/');
+                const srcNode = nodeMap.get(srcNodeId);
+                if (!srcNode) continue;
+                const io = getToolIO(srcNode.data);
+                if (!io) continue;
+                const outDef = io.outputs.find((o) => o.name === outputName);
+                outputs.push({
+                    nodeId: srcNodeId,
+                    nodeLabel: srcNode.data.displayLabel || srcNode.data.label,
+                    name: outputName,
+                    label: outDef?.label || outputName,
+                    type: outDef?.type || 'File',
+                    extensions: outDef?.extensions || [],
+                });
+            }
+        }
+    } else {
+        for (const node of nodes) {
+            const hasOutgoing = (outgoingEdges.get(node.id) || []).length > 0;
+            if (hasOutgoing) continue;
+            if (node.data?.isDummy && !node.data?.isBIDS) continue;
 
-        for (const out of io.outputs) {
-            if (out.type === 'any') continue;
-            outputs.push({
-                nodeId: node.id,
-                nodeLabel: node.data.displayLabel || node.data.label,
-                name: out.name,
-                label: out.label || out.name,
-                type: out.type,
-                extensions: out.extensions || [],
-            });
+            const io = getToolIO(node.data);
+            if (!io || io.isGeneric) continue;
+
+            for (const out of io.outputs) {
+                if (out.type === 'any') continue;
+                outputs.push({
+                    nodeId: node.id,
+                    nodeLabel: node.data.displayLabel || node.data.label,
+                    name: out.name,
+                    label: out.label || out.name,
+                    type: out.type,
+                    extensions: out.extensions || [],
+                });
+            }
         }
     }
 

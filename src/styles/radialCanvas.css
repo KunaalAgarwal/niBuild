@@ -137,7 +137,7 @@
 .radial-tool-actions {
     visibility: hidden;
 }
-.react-flow__node:is(:focus-visible, :has(:focus-visible), [data-touch-reveal])
+.react-flow__node:is(:focus-visible, :has(:focus-visible), [data-touch-reveal], [data-nearby])
     :is(.radial-version, .radial-tool-actions) {
     visibility: visible;
 }
@@ -310,12 +310,22 @@
     transform: none;
 }
 .radial-tool-actions button:hover,
-.radial-layer .radial-add:hover {
+.radial-layer .radial-add:hover,
+.radial-disconnect:hover {
     color: var(--text-primary);
     background: var(--bg-hover);
 }
 .radial-disconnect {
-    font-size: 10px;
+    box-sizing: border-box;
+    min-width: 64px;
+    width: max-content;
+    height: 22px;
+    padding: 0 4px;
+    display: grid;
+    place-items: center;
+    font: 500 11px/1 var(--font-mono);
+    border-radius: var(--radius-full);
+    background: var(--bg-overlay);
     cursor: pointer;
 }
 .radial-dot,
@@ -483,11 +493,6 @@ button.radial-label:hover {
     font: 11px var(--font-ui);
 }
 
-@media (hover: hover) {
-    .react-flow__node:hover :is(.radial-version, .radial-tool-actions) {
-        visibility: visible;
-    }
-}
 
 .radial-tool-info,
 .radial-confirm {

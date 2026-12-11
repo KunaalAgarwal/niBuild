@@ -24,7 +24,7 @@ import { layoutGraph } from '../utils/layoutGraph.js';
 
 // Define node types.
 const nodeTypes = { default: NodeComponent };
-// React Flow retains the saved edges for graph consumers such as OutputConfigModal.
+// React Flow retains the saved edges for graph consumers.
 // RadialCanvas paints the directed groups and their per-port strands.
 const HiddenEdge = () => null;
 const edgeTypes = {
@@ -176,6 +176,7 @@ function WorkflowCanvas({
     handleBIDSNodeUpdateRef.current = handleBIDSNodeUpdate;
     const bidsDirectoryPickerRef = useRef(triggerBIDSDirectoryPicker);
     bidsDirectoryPickerRef.current = triggerBIDSDirectoryPicker;
+    const handleOutputNodeUpdateRef = useRef(null);
 
     // --- INITIALIZATION & Synchronization ---
     // This effect watches for changes in the persistent workspace.
@@ -221,11 +222,6 @@ function WorkflowCanvas({
                             : {}),
                         // Reattach I/O edit callback for dummy nodes
                         onSaveIO: node.data.isDummy ? (data) => handleIONodeUpdate(node.id, data) : null,
-                        // Reattach output config callback for Output nodes (fallback to label for legacy nodes)
-                        onSaveOutputConfig:
-                            node.data.isOutputNode || (node.data.isDummy && node.data.label === 'Output')
-                                ? (data) => handleOutputNodeUpdate(node.id, data)
-                                : null,
                     };
 
                     // Sync custom workflow nodes with latest saved workflow data
@@ -338,6 +334,26 @@ function WorkflowCanvas({
         ]);
         return () => cleanups.forEach((c) => c && c());
     }, [bidsNodeIdsKey, registerSaveHandler]);
+
+    const outputNodeIdsKey = useMemo(
+        () =>
+            nodes
+                .filter((n) => n.data?.isOutputNode || (n.data?.isDummy && n.data?.label === 'Output'))
+                .map((n) => n.id)
+                .sort()
+                .join(','),
+        [nodes],
+    );
+    useEffect(() => {
+        const ids = outputNodeIdsKey ? outputNodeIdsKey.split(',') : [];
+        const cleanups = ids.map((nid) =>
+            registerSaveHandler('output-config', nid, (u) => {
+                handleOutputNodeUpdateRef.current(nid, u);
+            }),
+        );
+        return () => cleanups.forEach((c) => c && c());
+    }, [outputNodeIdsKey, registerSaveHandler]);
+
     const handleIONodeUpdate = (nodeId, u) =>
         updateNodeData(nodeId, (d) => ({
             ...d,
@@ -350,6 +366,7 @@ function WorkflowCanvas({
             ...d,
             selectedOutputs: u.selectedOutputs,
         }));
+    handleOutputNodeUpdateRef.current = handleOutputNodeUpdate;
 
     // Forward declaration: filled in after `expandPipelineNode` is returned
     // from useCanvasDrop below. Used by the pipeline wrapper's Expand button.
@@ -390,7 +407,6 @@ function WorkflowCanvas({
             handleBIDSNodeUpdate,
             handleInternalBIDSUpdate,
             handleIONodeUpdate,
-            handleOutputNodeUpdate,
             handlePipelineExpand,
             handlePipelineOpenOptions,
         },
@@ -494,10 +510,6 @@ function WorkflowCanvas({
                     ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(newId, updates) }
                     : {}),
                 onSaveIO: d.isDummy ? (data2) => handleIONodeUpdate(newId, data2) : null,
-                onSaveOutputConfig:
-                    d.isOutputNode || (d.isDummy && d.label === 'Output')
-                        ? (data2) => handleOutputNodeUpdate(newId, data2)
-                        : null,
             };
             return {
                 id: newId,

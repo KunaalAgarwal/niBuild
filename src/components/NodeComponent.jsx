@@ -49,15 +49,7 @@ const NodeComponent = ({ data, id }) => {
 
     // I/O dummy nodes (Input/Output)
     if (isDummy && !data.isBIDS) {
-        return (
-            <IONodeComponent
-                data={data}
-                id={id}
-                isScatterInherited={isScatterInherited}
-                isGatherNode={isGatherNode}
-                propagatedIds={propagatedIds}
-            />
-        );
+        return <IONodeComponent data={data} isScatterInherited={isScatterInherited} isGatherNode={isGatherNode} />;
     }
 
     // BIDS dataset nodes

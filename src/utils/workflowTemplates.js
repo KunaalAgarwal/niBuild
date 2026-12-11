@@ -4,29 +4,6 @@
  */
 
 /* ====================================================================
- *  Docker templates
- * ==================================================================== */
-
-export const generatePrefetchSh = (dockerImages) => {
-    const pullLines = dockerImages.map((img) => `docker pull $PLATFORM_FLAG ${img}`).join('\n');
-    return `#!/usr/bin/env bash
-set -euo pipefail
-# Pre-download all tool container images used by this workflow.
-# Run this before the workflow to speed up its first execution.
-
-# Optional: set DOCKER_PLATFORM=linux/amd64 on Apple Silicon Macs
-PLATFORM_FLAG=""
-if [ -n "\${DOCKER_PLATFORM:-}" ]; then
-  PLATFORM_FLAG="--platform \${DOCKER_PLATFORM}"
-fi
-
-echo "Pulling neuroimaging tool images..."
-${pullLines}
-echo "All images pulled successfully."
-`;
-};
-
-/* ====================================================================
  *  Singularity/Apptainer templates
  * ==================================================================== */
 
@@ -46,9 +23,17 @@ const SAFE_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:-]*$/;
  */
 const sifFileName = (image) => `${(image.includes(':') ? image : `${image}_latest`).replace(/\//g, '_')}.sif`;
 
-export const generatePrefetchSingularitySh = (dockerImages) => {
-    // An image name that is not valid cannot be downloaded, and the step that needs it would
-    // fail later. The script then stops with a message before downloading anything.
+export const generateRunSingularitySh = (safeWorkflowName, runtimeInputs, dockerImages) => {
+    const jobFile = `workflows/${safeWorkflowName}_job.yml`;
+    const inputLines =
+        runtimeInputs.length > 0
+            ? [
+                  `File inputs (set them in ${jobFile} before running):`,
+                  ...runtimeInputs.map(({ name, type, isArray }) => `  ${name}  (${isArray ? `${type}[]` : type})`),
+              ]
+            : ['All inputs are pre-configured. No file inputs need to be set.'];
+    const inputSection = inputLines.map((line) => `  echo ${shQuote(line)}`).join('\n');
+
     const invalid = dockerImages.filter((img) => !SAFE_IMAGE_REFERENCE.test(img));
     const fetchLines = (
         invalid.length > 0
@@ -60,19 +45,38 @@ export const generatePrefetchSingularitySh = (dockerImages) => {
               ]
             : dockerImages.map((img) => `fetch ${shQuote(sifFileName(img))} ${shQuote(img)}`)
     ).join('\n');
+
     return `#!/usr/bin/env bash
-# Download the software this workflow needs, as Singularity/Apptainer image files (.sif).
+# Run this workflow with cwltool, using Singularity/Apptainer for the tools.
 #
-# Run it once on a machine with internet access. On a cluster that is the login node:
-#     bash prefetch_images_singularity.sh
-# Running it again is safe: images that are already there are skipped.
+#     bash run_singularity.sh
+#     bash run_singularity.sh --prefetch   (download images only)
 #
-# Images are saved in ./singularity_images. To share one image folder between several
-# workflows, set CWL_SINGULARITY_CACHE to that folder before running this script.
+# Needs the "singularity" command and cwltool (pip install cwltool).
+# Inputs and parameters:  ${jobFile}
+# Results:                ./results
+# Extra arguments are passed on to cwltool, for example:  bash run_singularity.sh --parallel
 set -euo pipefail
 
 BUNDLE_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
-IMAGE_DIR="\${CWL_SINGULARITY_CACHE:-$BUNDLE_DIR/singularity_images}"
+cd "$BUNDLE_DIR"
+
+if [ "\${1:-}" = "--help" ] || [ "\${1:-}" = "-h" ]; then
+  echo "=== niBuild Workflow Runner (Singularity/Apptainer) ==="
+  echo ""
+  echo "Usage:  bash run_singularity.sh [cwltool options]"
+  echo "        bash run_singularity.sh --prefetch   (download images only)"
+  echo ""
+  echo "Scheduler scripts:  sbatch slurm.sh | qsub pbs.sh | qsub sge.sh"
+  echo ""
+${inputSection}
+  echo ""
+  echo "Parameters and file paths are set in ${jobFile}."
+  echo "Results are written to ./results."
+  echo ""
+  echo "Extra arguments are passed to cwltool (e.g. --parallel, --verbose)."
+  exit 0
+fi
 
 if ! command -v singularity >/dev/null 2>&1; then
   echo 'Error: the "singularity" command was not found.' >&2
@@ -86,10 +90,10 @@ if ! command -v singularity >/dev/null 2>&1; then
   exit 1
 fi
 
+# ── Ensure all container images are available as SIF files ──
+IMAGE_DIR="\${CWL_SINGULARITY_CACHE:-$BUNDLE_DIR/singularity_images}"
 mkdir -p "$IMAGE_DIR"
 
-# fetch <file name> <image>
-# The file name is the one cwltool looks for: the image name with "/" replaced by "_".
 fetch() {
   local name="$1" image="$2" partial
   if [ -f "$IMAGE_DIR/$name" ]; then
@@ -97,8 +101,6 @@ fetch() {
     return 0
   fi
   echo "Downloading $image ..."
-  # Download under a temporary name and rename when complete, so an interrupted
-  # download is never mistaken for a finished image.
   partial="$IMAGE_DIR/.partial-$$-$name"
   if ! singularity pull "$partial" "docker://$image"; then
     rm -f "$partial"
@@ -115,56 +117,17 @@ fetch() {
 
 ${fetchLines}
 
-# Some steps use small JavaScript expressions. cwltool evaluates them with Node.js, and
-# where Node.js is not installed it uses this small image instead.
 if grep -rqs "InlineJavascriptRequirement" "$BUNDLE_DIR/workflows" "$BUNDLE_DIR/cwl"; then
   fetch 'node_alpine.sif' 'docker.io/node:alpine'
 fi
 
 echo "All images are in: $IMAGE_DIR"
-`;
-};
 
-export const generateRunSingularitySh = (safeWorkflowName, runtimeInputs) => {
-    const jobFile = `workflows/${safeWorkflowName}_job.yml`;
-    const inputLines =
-        runtimeInputs.length > 0
-            ? [
-                  `File inputs (set them in ${jobFile} before running):`,
-                  ...runtimeInputs.map(({ name, type, isArray }) => `  ${name}  (${isArray ? `${type}[]` : type})`),
-              ]
-            : ['All inputs are pre-configured. No file inputs need to be set.'];
-    const inputSection = inputLines.map((line) => `  echo ${shQuote(line)}`).join('\n');
-
-    return `#!/usr/bin/env bash
-# Run this workflow with cwltool, using Singularity/Apptainer for the tools.
-#
-#     bash run_singularity.sh
-#
-# Needs the "singularity" command and cwltool (pip install cwltool).
-# Inputs and parameters:  ${jobFile}
-# Results:                ./results
-# Extra arguments are passed on to cwltool, for example:  bash run_singularity.sh --parallel
-set -euo pipefail
-
-BUNDLE_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
-cd "$BUNDLE_DIR"
-
-if [ "\${1:-}" = "--help" ] || [ "\${1:-}" = "-h" ]; then
-  echo "=== niBuild Workflow Runner (Singularity/Apptainer) ==="
-  echo ""
-  echo "Usage:  bash run_singularity.sh [cwltool options]"
-  echo "   or:  sbatch submit_slurm.sh        (on a SLURM cluster)"
-  echo ""
-${inputSection}
-  echo ""
-  echo "Parameters and file paths are set in ${jobFile}."
-  echo "Results are written to ./results."
-  echo ""
-  echo "Extra arguments are passed to cwltool (e.g. --parallel, --verbose)."
+if [ "\${1:-}" = "--prefetch" ]; then
   exit 0
 fi
 
+# ── Run the workflow ──
 if ! command -v cwltool >/dev/null 2>&1; then
   echo 'Error: cwltool was not found.' >&2
   echo 'Install it once with:' >&2
@@ -174,12 +137,7 @@ if ! command -v cwltool >/dev/null 2>&1; then
   exit 1
 fi
 
-# Make sure every image is there. Only missing images are downloaded, so this needs
-# no network once prefetch_images_singularity.sh has been run.
-bash "$BUNDLE_DIR/prefetch_images_singularity.sh"
-
-# Tell cwltool where the images are.
-export CWL_SINGULARITY_CACHE="\${CWL_SINGULARITY_CACHE:-$BUNDLE_DIR/singularity_images}"
+export CWL_SINGULARITY_CACHE="$IMAGE_DIR"
 
 # cwltool keeps its working files in .cwl_tmp inside this folder, because /tmp on
 # cluster nodes is often small. To use another place, pass for example:
@@ -192,7 +150,6 @@ cwltool --singularity \\
   "workflows/${safeWorkflowName}.cwl" \\
   "${jobFile}" || status=$?
 
-# Remove the working folders cwltool left empty.
 if [ -d "$BUNDLE_DIR/.cwl_tmp" ]; then
   find "$BUNDLE_DIR/.cwl_tmp" -depth -type d -empty -delete 2>/dev/null || true
 fi
@@ -209,14 +166,14 @@ export const generateSlurmSh = (safeWorkflowName) => `#!/usr/bin/env bash
 ##SBATCH --partition=CHANGE_ME
 ##SBATCH --account=CHANGE_ME
 #
-# SLURM job file for this workflow. Submit it from inside the unzipped bundle folder:
-#     sbatch submit_slurm.sh
+# SLURM job script. Submit from inside the unzipped bundle folder:
+#     sbatch slurm.sh
 #
 # Before the first submission:
 #   1. Set the time, CPU and memory lines above for your data. They are placeholders.
 #      Lines that start with "##SBATCH" are switched off; remove one "#" to use them.
 #   2. Edit the two lines below so that "singularity" and "cwltool" are available.
-#   3. Run  bash prefetch_images_singularity.sh  on the login node. Compute nodes
+#   3. Run  bash run_singularity.sh --prefetch  on the login node. Compute nodes
 #      often have no internet access.
 
 # module load apptainer              # or: module load singularity
@@ -225,6 +182,76 @@ export const generateSlurmSh = (safeWorkflowName) => `#!/usr/bin/env bash
 set -euo pipefail
 
 cd "\${SLURM_SUBMIT_DIR:-$PWD}"
+if [ ! -f run_singularity.sh ]; then
+  echo "Error: run_singularity.sh is not in $PWD." >&2
+  echo "Submit this job from inside the unzipped bundle folder." >&2
+  exit 1
+fi
+
+bash run_singularity.sh "$@"
+`;
+
+export const generatePbs = (safeWorkflowName) => `#!/usr/bin/env bash
+#PBS -N ${safeWorkflowName}
+#PBS -o pbs-output.log
+#PBS -j oe
+#PBS -l walltime=04:00:00
+#PBS -l nodes=1:ppn=4
+#PBS -l mem=16gb
+##PBS -q CHANGE_ME
+##PBS -A CHANGE_ME
+#
+# PBS/Torque job script. Submit from inside the unzipped bundle folder:
+#     qsub pbs.sh
+#
+# Before the first submission:
+#   1. Set the walltime, CPU and memory lines above for your data. They are placeholders.
+#      Lines that start with "##PBS" are switched off; remove one "#" to use them.
+#   2. Edit the two lines below so that "singularity" and "cwltool" are available.
+#   3. Run  bash run_singularity.sh --prefetch  on the login node. Compute nodes
+#      often have no internet access.
+
+# module load apptainer              # or: module load singularity
+# source ~/cwl-env/bin/activate      # the Python environment where cwltool is installed
+
+set -euo pipefail
+
+cd "\${PBS_O_WORKDIR:-$PWD}"
+if [ ! -f run_singularity.sh ]; then
+  echo "Error: run_singularity.sh is not in $PWD." >&2
+  echo "Submit this job from inside the unzipped bundle folder." >&2
+  exit 1
+fi
+
+bash run_singularity.sh "$@"
+`;
+
+export const generateSge = (safeWorkflowName) => `#!/usr/bin/env bash
+#$ -N ${safeWorkflowName}
+#$ -o sge-output.log
+#$ -j y
+#$ -cwd
+#$ -l h_rt=04:00:00
+#$ -pe smp 4
+#$ -l h_vmem=4G
+##$ -q CHANGE_ME
+##$ -P CHANGE_ME
+#
+# SGE/UGE job script. Submit from inside the unzipped bundle folder:
+#     qsub sge.sh
+#
+# Before the first submission:
+#   1. Set the runtime, CPU and memory lines above for your data. They are placeholders.
+#      Lines that start with "##$" are switched off; remove one "#" to use them.
+#   2. Edit the two lines below so that "singularity" and "cwltool" are available.
+#   3. Run  bash run_singularity.sh --prefetch  on the login node. Compute nodes
+#      often have no internet access.
+
+# module load apptainer              # or: module load singularity
+# source ~/cwl-env/bin/activate      # the Python environment where cwltool is installed
+
+set -euo pipefail
+
 if [ ! -f run_singularity.sh ]; then
   echo "Error: run_singularity.sh is not in $PWD." >&2
   echo "Submit this job from inside the unzipped bundle folder." >&2

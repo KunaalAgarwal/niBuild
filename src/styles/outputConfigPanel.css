@@ -1,0 +1,162 @@
+.output-config-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow-y: auto;
+    padding: 12px;
+    font-family: var(--font-ui);
+    color: var(--text-primary);
+}
+
+.output-config-panel-header {
+    font-family: var(--font-mono);
+    font-size: clamp(0.72rem, 0.55rem + 0.45vw, 0.88rem);
+    font-weight: 600;
+    color: var(--text-primary);
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border-panel);
+}
+
+/* Toolbar with count and select all/none */
+.output-config-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.output-config-count {
+    font-family: var(--font-mono);
+    font-size: clamp(0.6rem, 0.45rem + 0.4vw, 0.75rem);
+    color: var(--text-muted);
+}
+
+.output-config-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.output-config-action-btn {
+    font-family: var(--font-mono);
+    font-size: clamp(0.55rem, 0.4rem + 0.4vw, 0.68rem);
+    color: var(--text-muted);
+    text-decoration: none;
+    padding: 2px 6px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background-color: rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.output-config-action-btn:hover {
+    color: var(--text-primary);
+    background-color: rgba(255, 255, 255, 0.06);
+    border-color: var(--border-input-hover);
+}
+
+/* Group of outputs per upstream tool node */
+.output-config-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.output-config-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.output-config-group-header {
+    font-family: var(--font-mono);
+    font-size: clamp(0.55rem, 0.4rem + 0.45vw, 0.72rem);
+    font-weight: 600;
+    color: var(--color-accent);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 5px 8px 3px;
+    border-left: 2px solid var(--color-accent);
+    background-color: var(--color-accent-muted);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.output-config-custom-badge {
+    font-size: clamp(0.5rem, 0.35rem + 0.4vw, 0.62rem);
+    background-color: var(--bg-interactive);
+    color: var(--text-secondary);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 500;
+    text-transform: lowercase;
+}
+
+.output-config-scatter-badge {
+    font-size: clamp(0.5rem, 0.35rem + 0.4vw, 0.62rem);
+    color: var(--color-info);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 500;
+    text-transform: lowercase;
+    background-color: var(--color-info-muted);
+}
+
+/* Individual output item (checkbox row) */
+.output-config-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: clamp(5px, 0.25rem + 0.25vw, 10px) clamp(8px, 0.4rem + 0.4vw, 14px);
+    background-color: var(--bg-overlay);
+    border: 1px solid var(--border-panel);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.output-config-item:hover {
+    border-color: var(--border-medium);
+}
+
+.output-config-item.selected {
+    border-color: var(--color-success);
+    background-color: rgba(61, 139, 64, 0.1);
+}
+
+.output-config-item.selected .io-name {
+    color: var(--color-success);
+}
+
+.output-config-item .io-item-main {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+}
+
+.output-config-item .io-name {
+    font-family: var(--font-mono);
+    font-size: clamp(0.6rem, 0.45rem + 0.4vw, 0.78rem);
+    color: var(--text-primary);
+}
+
+.output-config-item .io-type {
+    font-family: var(--font-mono);
+    font-size: clamp(0.5rem, 0.38rem + 0.35vw, 0.65rem);
+    color: var(--text-muted);
+}
+
+/* Empty state */
+.output-config-empty {
+    text-align: center;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: clamp(0.65rem, 0.5rem + 0.4vw, 0.8rem);
+    padding: 24px 16px;
+}

@@ -16,6 +16,14 @@
 | Merkel, D. "Docker." *Linux Journal*, 2014(239), 2. | 2014 | Docker containerization |
 | Kurtzer, G.M. et al. "Singularity." *PLoS ONE*, 12(5), e0177459. | 2017 | HPC containerization |
 
+### 2. AI Agents for Neuroimaging
+| Citation | Year | Purpose |
+|----------|------|---------|
+| Chen, Z. et al. "Bringing analytic rigor to agentic AI for science: The Brain Researcher platform for neuroimaging data analysis." *arXiv preprint*, arXiv:2608.19902. | 2026 | Agent platform with analytic-rigor constraints for neuroimaging |
+| Zhong, L. et al. "NIBench: benchmarking autonomous AI agents for execution, skill evolution and scientific judgment in neuroimaging." *arXiv preprint*, arXiv:2611.15831. | 2026 | Benchmark for AI agents across structural, diffusion, and functional MRI tasks |
+| Wang, K. et al. "MRFoundry: Knowledge-guided agent loops for end-to-end MRI research." *arXiv preprint*, arXiv:2611.13289. | 2026 | Knowledge-guided agent framework for MRI research workflows |
+| Sanz-Robinson, J. et al. "Open-source platforms to investigate analytical flexibility in neuroimaging." *Imaging Neuroscience*, 3. | 2025 | Review of platforms addressing analytical flexibility in neuroimaging |
+
 ### 3. Similar & Competing Tools
 | Citation | Year | Tool |
 |----------|------|------|

@@ -25,12 +25,10 @@ export function useCanvasClipboard() {
             .filter((n) => idSet.has(n.id))
             .map((n) => {
                 // Strip non-cloneable callback closures before structuredClone.
-                const { onSaveIO, onUpdateBIDS, onUpdateInternalBIDS, onSaveOutputConfig, ...data } = n.data || {};
-                // Suppress unused-var warnings; this destructure exists to discard the callbacks.
+                const { onSaveIO, onUpdateBIDS, onUpdateInternalBIDS, ...data } = n.data || {};
                 void onSaveIO;
                 void onUpdateBIDS;
                 void onUpdateInternalBIDS;
-                void onSaveOutputConfig;
                 return {
                     id: n.id,
                     type: n.type,

@@ -603,11 +603,6 @@
     font-family: var(--font-mono);
     font-size: var(--size-2xs);
     cursor: default;
-    transition: background-color var(--transition-fast);
-}
-
-.ide-problem-item:hover {
-    background-color: var(--bg-hover);
 }
 
 .ide-problem-icon {
@@ -691,11 +686,6 @@
     font-family: var(--font-mono);
     font-size: var(--size-2xs);
     cursor: default;
-    transition: background-color var(--transition-fast);
-}
-
-.ide-io-item:hover {
-    background-color: var(--bg-hover);
 }
 
 .ide-io-node {
@@ -772,11 +762,6 @@
     font-family: var(--font-mono);
     font-size: var(--size-2xs);
     cursor: default;
-    transition: background-color var(--transition-fast);
-}
-
-.ide-log-item:hover {
-    background-color: var(--bg-hover);
 }
 
 .ide-log-time {

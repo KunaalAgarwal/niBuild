@@ -31,6 +31,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
     const width = useStore((s) => s.width),
         height = useStore((s) => s.height),
         view = { w: width, h: height };
+    const zoom = Math.max(transform[2], 0.5);
     const bounds = useMemo(
         () =>
             new Map(
@@ -96,8 +97,9 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
         clear,
         release,
         deleteSelected: () => {
-            if (!chosen) return false;
-            disconnect(chosen);
+            const target = chosen || hovered;
+            if (!target) return false;
+            disconnect(target);
             return true;
         },
         cancelDrag: () => {
@@ -121,6 +123,25 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
             return () => delete el.dataset.touchReveal;
         }
     }, [touchBody]);
+    const nearbyRef = useRef(new Set());
+    useEffect(() => {
+        const container = root.current?.parentElement;
+        if (!container) return;
+        const prev = nearbyRef.current;
+        for (const id of prev) {
+            if (!nearby.has(id)) {
+                const el = container.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
+                if (el) delete el.dataset.nearby;
+            }
+        }
+        for (const id of nearby) {
+            if (!prev.has(id)) {
+                const el = container.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
+                if (el) el.dataset.nearby = '';
+            }
+        }
+        nearbyRef.current = new Set(nearby);
+    });
     const info = (p) => catalog.get(p.node)?.[p.side]?.find((port) => port.name === p.name);
     const caption = (p, full = false) => {
         const meta = info(p);
@@ -128,6 +149,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
     };
     const pinned = pins.filter((id) => groups.has(id));
     const chosen = groups.get(selected?.group)?.strands.get(selected?.key);
+    const hovered = !chosen && hover.key ? groups.get(hover.group)?.strands.get(hover.key) : null;
     const direct = hover.name ? hover : focus.name ? focus : null;
     const nearby = new Set(
         [hover.node, focus.node, touch, picker?.node, wire?.node, replacement?.add.to.node].filter(Boolean),
@@ -392,12 +414,17 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
     const anchor = wire && spot(wire);
     const candidate = direct && spot(direct);
     const cursor = wire && (candidate && candidate.node !== wire.node ? candidate : tip);
-    const actionA = chosen && spot(chosen.from),
-        actionB = chosen && spot(chosen.to);
+    const disconnectTarget = chosen || hovered;
+    const actionA = disconnectTarget && spot(disconnectTarget.from),
+        actionB = disconnectTarget && spot(disconnectTarget.to);
     const action =
         actionA &&
         actionB &&
-        midpoint(actionA, actionB, Math.max(bounds.get(chosen.from.node).ry, bounds.get(chosen.to.node).ry) + 18);
+        midpoint(
+            actionA,
+            actionB,
+            Math.max(bounds.get(disconnectTarget.from.node).ry, bounds.get(disconnectTarget.to.node).ry) + 18,
+        );
     return (
         <div className="radial-layer" ref={root}>
             <svg className="radial-wires" aria-label="Workflow connections">
@@ -438,7 +465,7 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                         key={node}
                         className="radial-add-row"
                         data-rnode={node}
-                        style={{ left: b.x, top: b.y + b.ry + 8 }}
+                        style={{ left: b.x, top: b.y + b.ry + 8, transform: `translateX(-50%) scale(${zoom})` }}
                     >
                         {available.map((side) => (
                             <button
@@ -534,17 +561,18 @@ export default function RadialCanvas({ nodes, edges, commit, scattered }) {
                     </Tag>
                 );
             })}
-            {chosen && actionA && actionB && (
+            {disconnectTarget && actionA && actionB && (
                 <button
                     className="radial-disconnect"
-                    data-rgroup={chosen.group}
-                    data-strand={chosen.key}
+                    data-rgroup={disconnectTarget.group}
+                    data-strand={disconnectTarget.key}
                     style={{
                         left: clamp(action.x, 50, width - 50),
                         top: clamp(action.y + 14, 10, height - 16),
+                        transform: `translate(-50%, -50%) scale(${zoom})`,
                     }}
-                    aria-label={`Disconnect ${caption(chosen.from, true)} from ${caption(chosen.to, true)}`}
-                    onClick={() => disconnect(chosen)}
+                    aria-label={`Disconnect ${caption(disconnectTarget.from, true)} from ${caption(disconnectTarget.to, true)}`}
+                    onClick={() => disconnect(disconnectTarget)}
                 >
                     Disconnect
                 </button>

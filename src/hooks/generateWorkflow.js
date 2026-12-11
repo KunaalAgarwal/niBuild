@@ -14,10 +14,10 @@ import { serializeNodes } from '../utils/workflowDiff.js';
 import { useLog } from '../context/LogContext.jsx';
 import { getTemplateById } from '../data/standardTemplates.js';
 import {
-    generatePrefetchSh,
-    generatePrefetchSingularitySh,
     generateRunSingularitySh,
     generateSlurmSh,
+    generatePbs,
+    generateSge,
     generateReadme,
 } from '../utils/workflowTemplates.js';
 import { buildWorkflowSummary } from '../utils/buildWorkflowSummary.js';
@@ -356,15 +356,13 @@ export function useGenerateWorkflow() {
             }
         }
 
-        /* ---------- generate Docker support file ---------- */
-        zip.file('prefetch_images.sh', generatePrefetchSh(dockerImages));
-
         /* ---------- generate Singularity/Apptainer support files ---------- */
         // One list for the zip and for the metadata, so the two cannot drift apart.
         const singularityFiles = {
-            'prefetch_images_singularity.sh': generatePrefetchSingularitySh(dockerImages),
-            'run_singularity.sh': generateRunSingularitySh(safeWorkflowName, runtimeInputs),
-            'submit_slurm.sh': generateSlurmSh(safeWorkflowName),
+            'run_singularity.sh': generateRunSingularitySh(safeWorkflowName, runtimeInputs, dockerImages),
+            'slurm.sh': generateSlurmSh(safeWorkflowName),
+            'pbs.sh': generatePbs(safeWorkflowName),
+            'sge.sh': generateSge(safeWorkflowName),
         };
         for (const [name, text] of Object.entries(singularityFiles)) zip.file(name, text);
 

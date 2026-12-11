@@ -97,17 +97,21 @@ function buildDockerEntities(dockerImages) {
 
 /** Names and descriptions of the Singularity/Apptainer support files, by file name. */
 const SINGULARITY_FILE_INFO = {
-    'prefetch_images_singularity.sh': {
-        name: 'Singularity image prefetch script',
-        description: 'Download each tool container image as a Singularity/Apptainer SIF file for cwltool',
-    },
     'run_singularity.sh': {
         name: 'Singularity run script',
         description: 'Run the workflow from the unpacked crate using cwltool with the --singularity flag',
     },
-    'submit_slurm.sh': {
+    'slurm.sh': {
         name: 'SLURM job script',
         description: 'Job script template that runs run_singularity.sh under the SLURM scheduler',
+    },
+    'pbs.sh': {
+        name: 'PBS/Torque job script',
+        description: 'Job script template that runs run_singularity.sh under the PBS/Torque scheduler',
+    },
+    'sge.sh': {
+        name: 'SGE/UGE job script',
+        description: 'Job script template that runs run_singularity.sh under the SGE/UGE scheduler',
     },
 };
 
@@ -126,12 +130,6 @@ function buildSupportEntities(singularityFiles) {
             name: 'Workflow summary',
             description: 'Human-readable summary of workflow nodes, parameters, and edges',
             encodingFormat: 'text/markdown',
-        },
-        {
-            '@id': 'prefetch_images.sh',
-            '@type': 'File',
-            name: 'Image prefetch script',
-            description: 'Pre-pull tool Docker images',
         },
     ];
 
@@ -222,7 +220,6 @@ export function buildROCrateMetadata({
         { '@id': jobTemplatePath },
         { '@id': 'README.md' },
         { '@id': 'workflow_summary.md' },
-        { '@id': 'prefetch_images.sh' },
         ...singularityFiles.map((f) => ({ '@id': f })),
         ...toolCWLPaths.map((p) => ({ '@id': p })),
         { '@id': 'additional_inputs/' },

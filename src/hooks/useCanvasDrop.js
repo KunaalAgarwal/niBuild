@@ -154,7 +154,6 @@ export function useCanvasDrop({
                     isOutputNode: isOutputNode || undefined,
                     selectedOutputs: isOutputNode ? null : undefined,
                     onSaveIO: isDummy ? (data) => handlers.handleIONodeUpdate(id, data) : null,
-                    onSaveOutputConfig: isOutputNode ? (data) => handlers.handleOutputNodeUpdate(id, data) : null,
                 }),
             };
         },
@@ -325,10 +324,6 @@ export function useCanvasDrop({
                     selectedOutputs: remapSelectedOutputs(d.selectedOutputs, idMap),
                     ...(d.isBIDS ? { onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(newId, updates) } : {}),
                     onSaveIO: d.isDummy ? (data2) => handlers.handleIONodeUpdate(newId, data2) : null,
-                    onSaveOutputConfig:
-                        d.isOutputNode || (d.isDummy && d.label === 'Output')
-                            ? (data2) => handlers.handleOutputNodeUpdate(newId, data2)
-                            : null,
                 };
                 return {
                     id: newId,

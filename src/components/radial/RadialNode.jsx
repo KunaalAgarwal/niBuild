@@ -76,7 +76,7 @@ export default function RadialNode({
             onMouseEnter={() => setRevealTitle(labelRef.current.scrollWidth > labelRef.current.clientWidth)}
             onMouseLeave={() => setRevealTitle(false)}
             style={{
-                '--radial-inverse-zoom': 1 / zoom,
+                '--radial-inverse-zoom': Math.max(1, 0.5 / zoom),
                 '--radial-actions-offset': `${11 + 8 / zoom}px`,
                 '--radial-actions-bridge': `${11 * zoom + 9}px`,
             }}

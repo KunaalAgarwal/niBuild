@@ -224,7 +224,9 @@ function IDELayout({
         if (!activeWorkspace) return null;
         const qualifies = (nodeId) => {
             const node = nodeId ? (activeWorkspace.nodes || []).find((n) => n.id === nodeId) : null;
-            return !!node && !node.data?.isDummy; // IO and BIDS nodes both have isDummy
+            if (!node) return false;
+            if (node.data?.isOutputNode || (node.data?.isDummy && node.data?.label === 'Output')) return true;
+            return !node.data?.isDummy;
         };
         const selectedId = getSelectedNode(activeWorkspace.id);
         if (qualifies(selectedId)) return selectedId;
@@ -941,12 +943,6 @@ function IDELayout({
                                                 </span>
                                             )}
                                         </span>
-                                        <span
-                                            className={`ide-utility-tab${activeUtilityTab === 'server' ? ' active' : ''}`}
-                                            onClick={() => handleUtilityTabClick('server')}
-                                        >
-                                            Server
-                                        </span>
                                         {!isManagerActive && (
                                             <button
                                                 className="ide-utility-collapse-btn"
@@ -1031,7 +1027,6 @@ function IDELayout({
                                                                     className="ide-io-item"
                                                                 >
                                                                     <span className="ide-problem-icon info" />
-                                                                    <span className="ide-io-node">{out.nodeLabel}</span>
                                                                     <span className="ide-io-name">{out.label}</span>
                                                                     <span className="ide-io-type">
                                                                         {out.type}
@@ -1073,9 +1068,6 @@ function IDELayout({
                                                     ))}
                                                 </div>
                                             ))}
-                                        {!isManagerActive && activeUtilityTab === 'server' && (
-                                            <span className="ide-placeholder-text">No server connected.</span>
-                                        )}
                                     </div>
                                 </div>
                             </Panel>

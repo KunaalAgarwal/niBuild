@@ -515,13 +515,15 @@ export function buildCWLWorkflowObject(graph) {
     graph = expandPipelineWrapperNodes(graph);
     graph = expandCustomWorkflowNodes(graph);
 
-    // Extract Output node configuration before filtering out dummies.
-    // If an Output node exists with selectedOutputs, use those selections
-    // instead of the default "all terminal outputs" behavior.
-    const outputConfigNode = graph.nodes.find(
+    // Extract Output node configurations before filtering out dummies.
+    // Multiple Output nodes are supported — their selections are unioned.
+    const outputConfigNodes = graph.nodes.filter(
         (n) => n.data?.isDummy && (n.data?.isOutputNode || n.data?.label === 'Output') && n.data?.selectedOutputs,
     );
-    const outputSelections = outputConfigNode?.data?.selectedOutputs || null;
+    const outputSelections =
+        outputConfigNodes.length > 0
+            ? Object.assign({}, ...outputConfigNodes.map((n) => n.data.selectedOutputs))
+            : null;
 
     // Extract BIDS nodes before filtering (they generate workflow-level inputs)
     const bidsNodes = graph.nodes.filter((n) => n.data?.isBIDS && n.data?.bidsSelections);
