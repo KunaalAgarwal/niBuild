@@ -66,6 +66,9 @@ function migrateWorkspace(ws, kindById) {
         boundCustomNodeId,
         viewport: ws.viewport || null,
         syncVersion: ws.syncVersion || 0,
+        authoringKind: ws.authoringKind,
+        authoringNotes: ws.authoringNotes,
+        authoringVersions: ws.authoringVersions,
     };
 }
 
@@ -244,6 +247,30 @@ function restoreStructure(ws, snapshot) {
 
 function workspaceReducer(state, action) {
     switch (action.type) {
+        case 'INSTALL_AUTHORING_SNAPSHOT': {
+            const { workflow, canvas, create } = action;
+            const index = state.workspaces.findIndex((w) => w.id === workflow.workflowId);
+            if (index < 0 && !create) return state;
+            const previous = state.workspaces[index];
+            const ws = {
+                ...previous,
+                ...canvas,
+                id: workflow.workflowId,
+                name: workflow.name,
+                authoringKind: workflow.kind,
+                authoringNotes: workflow.notes,
+                authoringVersions: { catalogVersion: workflow.catalogVersion, builderVersion: workflow.builderVersion },
+                ...(create && { [bindingFieldForKind(workflow.kind)]: workflow.workflowId }),
+                syncVersion: (previous?.syncVersion || 0) + 1,
+            };
+            if (index < 0) return { ...state, workspaces: [...state.workspaces, ws] };
+            const workspaces = [...state.workspaces];
+            workspaces[index] = ws;
+            // Old undo/redo snapshots may predate edits from another writer.
+            const history = { ...state.history };
+            delete history[ws.id];
+            return { ...state, workspaces, history };
+        }
         case 'ADD_WORKSPACE': {
             const newWs = {
                 id: action.id || crypto.randomUUID(),
@@ -273,6 +300,7 @@ function workspaceReducer(state, action) {
                 name,
                 boundWorkflowId: data.boundWorkflowId || null,
                 boundCustomNodeId: data.boundCustomNodeId || null,
+                authoringVersions: data.authoringVersions,
                 viewport: null,
                 syncVersion: 0,
             };
@@ -283,6 +311,7 @@ function workspaceReducer(state, action) {
             const ws = state.workspaces[state.currentIndex];
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
+                ...ws,
                 id: ws?.id || crypto.randomUUID(),
                 nodes: [],
                 edges: [],
@@ -321,10 +350,13 @@ function workspaceReducer(state, action) {
             };
         }
         case 'UPDATE_CURRENT_ITEMS': {
-            const { newItems } = action;
-            const ws = state.workspaces[state.currentIndex];
+            const { newItems, workspaceId, syncVersion } = action;
+            const index = workspaceId ? state.workspaces.findIndex((w) => w.id === workspaceId) : state.currentIndex;
+            const ws = state.workspaces[index];
+            if (!ws || (syncVersion !== undefined && (ws.syncVersion || 0) !== syncVersion)) return state;
             const updated = [...state.workspaces];
-            updated[state.currentIndex] = {
+            updated[index] = {
+                ...ws,
                 ...newItems,
                 id: ws?.id || crypto.randomUUID(),
                 name: ws?.name || '',
@@ -390,7 +422,11 @@ function workspaceReducer(state, action) {
             const updated = state.workspaces.map((ws) => {
                 const removedIds = new Set();
                 const filteredNodes = ws.nodes.filter((n) => {
-                    if (n.data?.isCustomWorkflow && n.data?.customWorkflowId === workflowId) {
+                    if (
+                        n.data?.isCustomWorkflow &&
+                        !n.data.authoringDefinition &&
+                        n.data?.customWorkflowId === workflowId
+                    ) {
                         removedIds.add(n.id);
                         return false;
                     }
@@ -553,15 +589,19 @@ export function useWorkspaces() {
     const addNewWorkspaceWithData = useCallback((data) => {
         // Same pattern: id generated outside the reducer so the caller can
         // open the right aux tab / activate the right key immediately.
-        const newId = crypto.randomUUID();
+        const newId = data.id || crypto.randomUUID();
         dispatch({ type: 'ADD_WORKSPACE_WITH_DATA', data, id: newId });
         return newId;
     }, []);
     const clearCurrentWorkspace = useCallback(() => dispatch({ type: 'CLEAR_CURRENT' }), []);
     const updateCurrentWorkspaceItems = useCallback(
-        (newItems) => dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems }),
+        (newItems, workspaceId, syncVersion) =>
+            dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems, workspaceId, syncVersion }),
         [],
     );
+    const installAuthoringSnapshot = useCallback((workflow, canvas, create) => {
+        flushSync(() => dispatch({ type: 'INSTALL_AUTHORING_SNAPSHOT', workflow, canvas, create }));
+    }, []);
     const removeCurrentWorkspace = useCallback(() => dispatch({ type: 'REMOVE_CURRENT' }), []);
     const removeWorkspace = useCallback((index) => dispatch({ type: 'REMOVE_AT', index }), []);
     const renameWorkspace = useCallback((index, name) => dispatch({ type: 'RENAME_AT', index, name }), []);
@@ -595,6 +635,7 @@ export function useWorkspaces() {
     const canRedo = !!currentHistory && currentHistory.future.length > 0;
 
     return {
+        installAuthoringSnapshot,
         commitParameters,
         workspaces: state.workspaces,
         currentWorkspace: state.currentIndex,

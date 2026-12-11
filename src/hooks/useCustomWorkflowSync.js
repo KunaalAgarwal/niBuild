@@ -32,7 +32,8 @@ export function useCustomWorkflowSync(nodes, customWorkflows, setNodes, setEdges
         const removedIds = new Set();
         const updatedNodes = nodes
             .map((node) => {
-                if (!node.data?.isCustomWorkflow || !node.data?.customWorkflowId) return node;
+                if (!node.data?.isCustomWorkflow || !node.data?.customWorkflowId || node.data.authoringDefinition)
+                    return node;
                 const saved = customWorkflows.find((w) => w.id === node.data.customWorkflowId);
                 if (!saved) {
                     changed = true;

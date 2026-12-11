@@ -123,6 +123,7 @@ function mergeToolData(toolName, parsed, annotation) {
             label: outputDef.label,
             description: outputDef.description,
             glob: outputDef.glob,
+            schema: outputDef.schema,
         };
         if (annotation.requires?.[outputName]) {
             outputs[outputName].requires = annotation.requires[outputName];

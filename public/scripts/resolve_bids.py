@@ -78,6 +78,8 @@ def extract_sidecar_params(sidecar_path, param_names):
     try:
         with open(sidecar_path) as f:
             data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError('Expected a JSON object in sidecar ' + str(sidecar_path))
         return {k: data[k] for k in param_names if k in data}
     except (json.JSONDecodeError, IOError):
         return {}
@@ -118,9 +120,19 @@ def find_matching_files(bids_dir, selection):
     Returns list of dicts with 'path', 'entities', 'suffix', 'sidecar_path'.
     """
     bids_dir = Path(bids_dir)
+    def safe_component(name):
+        return isinstance(name, str) and name not in ('', '.', '..') and '/' not in name and '\\' not in name
+
     datatype = selection.get('datatype')
     if not datatype:
         return [], ['Selection missing required "datatype" field.']
+
+    if not safe_component(datatype):
+        return [], ['Datatype must be a directory name.']
+    for field in ('subjects', 'sessions'):
+        values = selection.get(field, 'all')
+        if values != 'all' and (not isinstance(values, list) or not all(safe_component(x) for x in values)):
+            return [], [f'Invalid {field} filter.']
 
     # Determine which subjects to scan
     subjects_spec = selection.get('subjects', 'all')
@@ -151,19 +163,16 @@ def find_matching_files(bids_dir, selection):
                 d for d in sub_dir.iterdir()
                 if d.is_dir() and d.name.startswith('ses-')
             ])
-            if not ses_dirs:
-                ses_dirs = [sub_dir]  # No sessions — datatype is directly under subject
+            ses_dirs.insert(0, sub_dir)  # Include directly stored images as well.
         else:
             ses_dirs = []
             for ses_id in sessions_spec:
-                ses_dir = sub_dir / ses_id
+                ses_dir = sub_dir if ses_id == '_nosession' else sub_dir / ses_id
                 if ses_dir.is_dir():
                     ses_dirs.append(ses_dir)
 
         for ses_dir in ses_dirs:
-            dt_dir = ses_dir / datatype if ses_dir != sub_dir else sub_dir / datatype
-            if ses_dir != sub_dir:
-                dt_dir = ses_dir / datatype
+            dt_dir = ses_dir / datatype
             if not dt_dir.is_dir():
                 continue
 
@@ -206,6 +215,8 @@ def make_relative_path(filepath, relative_to):
 
 def find_events_file(nifti_path):
     """Find the events TSV paired with a BOLD NIfTI file."""
+    if not re.search(r'_bold\.(nii\.gz|nii)$', str(nifti_path)):
+        return None
     events_path = re.sub(r'_bold\.(nii\.gz|nii)$', '_events.tsv', str(nifti_path))
     if os.path.isfile(events_path):
         return events_path
@@ -219,11 +230,36 @@ def resolve_queries(bids_dir, query, relative_to=None):
     Returns (resolved_dict, errors, warnings).
     """
     selections = query.get('selections', {})
+    image_bindings = query.get('input_bindings')
+    declared = query.get('declared_inputs')
     resolved = {}
     all_errors = []
     all_warnings = []
 
+    def put(name, value):
+        if name is None or (declared is not None and name not in declared):
+            return
+        if name in resolved and resolved[name] != value:
+            all_errors.append(f'Conflicting BIDS assignments to CWL input "{name}".')
+        else:
+            resolved[name] = value
+
+    def snake(key):
+        return re.sub(r'(?<!^)(?=[A-Z])', '_', key).lower()
+
+    root = os.path.abspath(bids_dir)
+    put(query.get('directory_input'), {
+        'class': 'Directory', 'path': make_relative_path(root, relative_to) if relative_to else root
+    })
     for key, selection in selections.items():
+        target = key if image_bindings is None else image_bindings.get(key)
+        event_target = (target or key) + '_events'
+        # Resolve unwired selections only when they can populate a declared companion input.
+        if target is None and declared is not None and not (
+            (selection.get('include_events') and event_target in declared)
+            or any(snake(k) in declared for k in selection.get('extract_sidecar_params', []))
+        ):
+            continue
         matched, errors = find_matching_files(bids_dir, selection)
         all_errors.extend(errors)
 
@@ -241,10 +277,10 @@ def resolve_queries(bids_dir, query, relative_to=None):
             path = make_relative_path(m['path'], relative_to) if relative_to else m['path']
             file_entries.append({'class': 'File', 'path': path})
 
-        resolved[key] = file_entries
+        put(target, file_entries)
 
         # Handle events file pairing
-        if selection.get('include_events'):
+        if selection.get('include_events') and (declared is None or event_target in declared):
             events_entries = []
             for m in matched:
                 events_path = find_events_file(m['path'])
@@ -256,186 +292,55 @@ def resolve_queries(bids_dir, query, relative_to=None):
                         f'No events TSV found for {os.path.basename(m["path"])}'
                     )
             if events_entries:
-                resolved[f'{key}_events'] = events_entries
+                put(event_target, events_entries)
 
         # Handle sidecar parameter extraction
         extract_params = selection.get('extract_sidecar_params', [])
         if extract_params and matched:
             # Use the first file's sidecar as representative
             first_sidecar = matched[0].get('sidecar_path')
-            params = extract_sidecar_params(first_sidecar, extract_params)
+            try:
+                params = extract_sidecar_params(first_sidecar, extract_params)
+            except ValueError as exc:
+                all_errors.append(str(exc))
+                continue
             for param_name, param_value in params.items():
-                # Convert camelCase to snake_case for CWL
-                snake_name = re.sub(r'(?<!^)(?=[A-Z])', '_', param_name).lower()
-                resolved[snake_name] = param_value
+                put(snake(param_name), param_value)
 
     return resolved, all_errors, all_warnings
 
 
-def parse_existing_job(job_path):
-    """Parse an existing CWL job YAML file into an OrderedDict.
-
-    Handles the simple YAML subset that niBuild generates:
-    - Top-level scalar keys (string, int, float, bool)
-    - Top-level lists of scalars or {class: File, path: ...} entries
-    - Top-level dict values (e.g., class: File / path: ...)
-    - Comments (# tool default) are stripped
-
-    Returns an OrderedDict preserving key order.
-    """
-    from collections import OrderedDict
-
-    if not os.path.isfile(job_path):
-        return OrderedDict()
-
-    with open(job_path) as f:
-        raw_lines = f.readlines()
-
-    result = OrderedDict()
-    current_key = None
-    current_list = None    # accumulates list items (- value)
-    current_dict = None    # accumulates dict key-value pairs
-
-    for line in raw_lines:
-        stripped = line.rstrip()
-
-        # Strip inline comments (but not inside quoted strings)
-        comment_idx = stripped.find('  #')
-        if comment_idx >= 0:
-            stripped = stripped[:comment_idx].rstrip()
-
-        # Skip blank lines and full-line comments
-        if not stripped or stripped.lstrip().startswith('#'):
-            continue
-
-        indent = len(line) - len(line.lstrip())
-
-        # Top-level key (no indentation)
-        if indent == 0 and ':' in stripped:
-            # Flush previous accumulator
-            if current_key is not None:
-                if current_dict is not None:
-                    result[current_key] = current_dict
-                elif current_list is not None:
-                    result[current_key] = current_list
-
-            colon_idx = stripped.index(':')
-            key = stripped[:colon_idx].strip()
-            value_part = stripped[colon_idx + 1:].strip()
-
-            if value_part == '' or value_part == '[]':
-                # Start of a block value (list or dict — determined by first indented line)
-                current_key = key
-                current_list = [] if value_part == '[]' else None
-                current_dict = None
-            else:
-                current_key = None
-                current_list = None
-                current_dict = None
-                result[key] = _parse_yaml_scalar(value_part)
-
-        # Indented line — part of a list or nested map
-        elif indent > 0 and current_key is not None:
-            content = stripped.lstrip()
-            if content.startswith('- '):
-                # List item — switch to list mode if not already
-                if current_list is None:
-                    current_list = []
-                    current_dict = None
-                item_val = content[2:].strip()
-                if item_val.startswith('class:'):
-                    # Start of a {class: File, path: ...} entry
-                    entry = {'class': item_val.split(':', 1)[1].strip()}
-                    current_list.append(entry)
-                else:
-                    current_list.append(_parse_yaml_scalar(item_val))
-            elif ':' in content and current_list and isinstance(current_list[-1], dict):
-                # Continuation of a dict entry in a list (e.g., "path: /some/path")
-                k, v = content.split(':', 1)
-                current_list[-1][k.strip()] = v.strip()
-            elif ':' in content and current_list is None:
-                # Dict value (e.g., "class: File" under a top-level key)
-                if current_dict is None:
-                    current_dict = {}
-                k, v = content.split(':', 1)
-                current_dict[k.strip()] = v.strip()
-
-    # Flush last key
-    if current_key is not None:
-        if current_dict is not None:
-            result[current_key] = current_dict
-        elif current_list is not None:
-            result[current_key] = current_list
-
-    return result
-
-
-def _parse_yaml_scalar(s):
-    """Parse a YAML scalar string into a Python value."""
-    if s in ('true', 'True'):
-        return True
-    if s in ('false', 'False'):
-        return False
-    if s in ('null', 'Null', '~', ''):
-        return None
-    # Remove surrounding quotes
-    if (s.startswith('"') and s.endswith('"')) or \
-       (s.startswith("'") and s.endswith("'")):
-        return s[1:-1]
-    # Try int
-    try:
-        return int(s)
-    except ValueError:
-        pass
-    # Try float
-    try:
-        return float(s)
-    except ValueError:
-        pass
-    return s
-
-
-def write_job_yml(resolved, output_path):
-    """Write resolved file paths as CWL job YAML using only stdlib.
-
-    Produces simple YAML without requiring PyYAML.
-    """
-    lines = []
-    for key, value in resolved.items():
-        if isinstance(value, list):
-            lines.append(f'{key}:')
-            for item in value:
-                if isinstance(item, dict) and item.get('class') == 'File':
-                    lines.append(f'  - class: File')
-                    lines.append(f'    path: {item["path"]}')
-                else:
-                    lines.append(f'  - {_yaml_scalar(item)}')
-        elif isinstance(value, dict):
-            lines.append(f'{key}:')
-            for k, v in value.items():
-                lines.append(f'  {k}: {_yaml_scalar(v)}')
-        else:
-            lines.append(f'{key}: {_yaml_scalar(value)}')
-
+def write_job_yml(resolved, output_path, job_path=None):
+    """Preserve unrelated YAML blocks in the exported job, including nested values and comments."""
+    existing = ''
+    if job_path and os.path.isfile(job_path):
+        with open(job_path) as f:
+            existing = f.read()
+    kept = []
+    if existing.lstrip().startswith('{'):
+        # A JSON object (including a previous JSON job) is also valid CWL job YAML.
+        doc = json.loads(existing)
+        doc.update(resolved)
+        content = json.dumps(doc, indent=2, ensure_ascii=False) + '\n'
+    else:
+        skip = False
+        for line in existing.splitlines(keepends=True):
+            if line.startswith('...') and line.strip() == '...':
+                continue
+            # niBuild's compiler emits a block mapping with one identifier per top-level key.
+            match = re.match(r"^(['\"]?)([a-zA-Z_][a-zA-Z_0-9.-]*)\1:(?:\s|$)", line)
+            if match:
+                skip = match.group(2) in resolved
+            if not skip:
+                kept.append(line)
+        content = ''.join(kept).rstrip('\n')
+        if content:
+            content += '\n'
+        # JSON flow-style values are valid YAML and quote paths and sidecar strings losslessly.
+        for key, value in resolved.items():
+            content += json.dumps(key, ensure_ascii=False) + ': ' + json.dumps(value, ensure_ascii=False) + '\n'
     with open(output_path, 'w') as f:
-        f.write('\n'.join(lines) + '\n')
-
-
-def _yaml_scalar(value):
-    """Format a scalar value for YAML output."""
-    if value is None:
-        return 'null'
-    if isinstance(value, bool):
-        return 'true' if value else 'false'
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, list):
-        return '[' + ', '.join(_yaml_scalar(v) for v in value) + ']'
-    # String — quote if it contains special characters
-    s = str(value)
-    if any(c in s for c in ':{}[],"\'|>&*!%#`@'):
-        return f'"{s}"'
-    return s
+        f.write(content)
 
 
 def main():
@@ -443,8 +348,8 @@ def main():
         description='Resolve BIDS queries to CWL job inputs'
     )
     parser.add_argument(
-        '--bids-dir', required=True,
-        help='Path to BIDS dataset root directory'
+        '--bids-dir', required=True, action='append',
+        help='Dataset root. For a manifest, repeat --bids-dir slot=/path for each slot.'
     )
     parser.add_argument(
         '--query', required=True,
@@ -471,20 +376,6 @@ def main():
         print('Error: --output or --job is required', file=sys.stderr)
         sys.exit(1)
 
-    # Validate BIDS directory
-    if not os.path.isdir(args.bids_dir):
-        print(f'Error: BIDS directory not found: {args.bids_dir}', file=sys.stderr)
-        sys.exit(1)
-
-    # Validate dataset_description.json
-    desc_path = os.path.join(args.bids_dir, 'dataset_description.json')
-    if not os.path.isfile(desc_path):
-        print(
-            f'Warning: No dataset_description.json found at {args.bids_dir}. '
-            f'This may not be a valid BIDS dataset.',
-            file=sys.stderr
-        )
-
     # Read query
     try:
         with open(args.query) as f:
@@ -494,8 +385,49 @@ def main():
         sys.exit(1)
 
     # Resolve (relative_to makes paths relative to a base directory for portability)
-    relative_to = os.path.abspath(args.relative_to) if args.relative_to else None
-    resolved, errors, warnings = resolve_queries(args.bids_dir, query, relative_to)
+    relative_to = os.path.realpath(args.relative_to) if args.relative_to else None
+    resolved, errors, warnings = {}, [], []
+    try:
+        if 'datasets' in query:
+            if query.get('version') != 1:
+                raise ValueError('Unsupported BIDS manifest version.')
+            roots = {}
+            for item in args.bids_dir:
+                slot, sep, root = item.partition('=')
+                if not sep or not root or slot in roots:
+                    raise ValueError('Use --bids-dir slot=/path exactly once per manifest slot.')
+                roots[slot] = root
+            wanted = [entry['slot'] for entry in query['datasets']]
+            if sorted(roots) != sorted(wanted):
+                raise ValueError('Supply these BIDS slots: ' + ', '.join(wanted))
+            tasks = []
+            base = os.path.dirname(os.path.abspath(args.query))
+            for entry in query['datasets']:
+                qpath = os.path.realpath(os.path.join(base, entry['queryFile']))
+                if os.path.commonpath([os.path.realpath(base), qpath]) != os.path.realpath(base):
+                    raise ValueError('BIDS query file must be inside the manifest directory.')
+                with open(qpath) as f:
+                    tasks.append((roots[entry['slot']], json.load(f)))
+        else:
+            if len(args.bids_dir) != 1:
+                raise ValueError('A single-node query takes one --bids-dir directory.')
+            tasks = [(args.bids_dir[0], query)]
+
+        for root, task in tasks:
+            if not os.path.isdir(root):
+                raise ValueError('BIDS directory not found: ' + root)
+            if not os.path.isfile(os.path.join(root, 'dataset_description.json')):
+                warnings.append('No dataset_description.json found at ' + root)
+            values, task_errors, task_warnings = resolve_queries(os.path.realpath(root), task, relative_to)
+            errors.extend(task_errors)
+            warnings.extend(task_warnings)
+            for key, value in values.items():
+                if key in resolved and resolved[key] != value:
+                    errors.append(f'Conflicting BIDS assignments to CWL input "{key}".')
+                else:
+                    resolved[key] = value
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        errors.append(str(exc))
 
     for w in warnings:
         print(f'Warning: {w}', file=sys.stderr)
@@ -505,14 +437,12 @@ def main():
             print(f'Error: {e}', file=sys.stderr)
         sys.exit(1)
 
-    # Merge with existing job file if provided
-    if args.job:
-        existing = parse_existing_job(args.job)
-        existing.update(resolved)
-        resolved = existing
-
-    # Write output
-    write_job_yml(resolved, output_path)
+    # Preserve non-BIDS values in the template, even for a same-file update.
+    try:
+        write_job_yml(resolved, output_path, args.job)
+    except (OSError, ValueError) as exc:
+        print(f'Error writing job: {exc}', file=sys.stderr)
+        sys.exit(1)
 
     total_files = sum(
         len(v) for v in resolved.values() if isinstance(v, list)

@@ -42,6 +42,20 @@ export function computeBoundaryNodes(nodes, edges) {
  * Serialize workspace nodes for saving as a custom workflow.
  * Strips non-serializable data (callbacks) and normalizes shape.
  */
+function instanceMetadata(data) {
+    const keys = ['authoringDefinition', 'authoringLabel', 'datasetId', 'stage', '_gap', 'gapStepId'];
+    const fields = Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+    if (data.isCustomWorkflow) {
+        fields.isCustomWorkflow = true;
+        fields.customWorkflowId = data.customWorkflowId;
+        fields.internalNodes = serializeNodes(data.internalNodes || []);
+        fields.internalEdges = serializeEdges(data.internalEdges || []);
+        fields.boundaryNodes = data.boundaryNodes;
+        fields.hasValidationWarnings = data.hasValidationWarnings;
+    }
+    return fields;
+}
+
 export function serializeNodes(nodes) {
     return nodes.map((n) => ({
         id: n.id,
@@ -80,6 +94,7 @@ export function serializeNodes(nodes) {
         expressions: n.data?.expressions || n.expressions || {},
         operationOrder: n.data?.operationOrder || n.operationOrder || [],
         position: n.position || { x: 0, y: 0 },
+        ...instanceMetadata(n.data || n),
     }));
 }
 
@@ -118,6 +133,7 @@ export function deserializeNode(n) {
             whenExpression: n.whenExpression || '',
             expressions: n.expressions || {},
             operationOrder: n.operationOrder || [],
+            ...instanceMetadata(n),
         },
         position: n.position || { x: 0, y: 0 },
     };
@@ -128,7 +144,10 @@ export function serializeEdges(edges) {
         id: e.id,
         source: e.source,
         target: e.target,
-        data: { mappings: e.data?.mappings || [] },
+        data: {
+            mappings: e.data?.mappings || [],
+            ...(e.data?.pipelineOrigin ? { pipelineOrigin: e.data.pipelineOrigin } : {}),
+        },
     }));
 }
 
