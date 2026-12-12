@@ -1,37 +1,31 @@
 .agent-pairing {
-    position: fixed;
-    bottom: 12px;
-    right: 12px;
-    z-index: 50;
-    font:
-        13px/1.45 system-ui,
-        sans-serif;
-    color: #25344a;
+    position: relative;
 }
-.agent-pairing button,
 .agent-panel a {
     cursor: pointer;
-    font: inherit;
 }
-.agent-toggle,
-.agent-panel {
-    border: 1px solid #adbccb;
-    border-radius: 8px;
-    background: white;
-    box-shadow: 0 2px 8px #1b304520;
-}
-.agent-toggle {
-    padding: 4px 10px;
-    color: #294b67;
+.agent-toggle[aria-expanded='true'] {
+    background-color: rgba(0, 120, 212, 0.08);
+    border-color: rgba(0, 120, 212, 0.25);
+    color: var(--text-primary);
 }
 .agent-panel {
     position: absolute;
-    right: 0;
-    bottom: 34px;
+    left: 0;
+    bottom: calc(100% + 8px);
     width: min(350px, 90vw);
     max-height: 75vh;
     overflow: auto;
     padding: 14px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--bg-overlay);
+    backdrop-filter: blur(4px);
+    box-shadow: 0 2px 8px #1b304520;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    z-index: 10;
 }
 .agent-panel header {
     display: flex;
@@ -42,6 +36,7 @@
     background: transparent;
     border: 0;
     font-size: 20px;
+    color: var(--text-secondary);
 }
 .agent-panel p,
 .agent-panel details {
@@ -55,15 +50,37 @@
     display: block;
 }
 .agent-panel a {
-    color: #075699;
+    color: var(--color-accent);
+}
+.agent-panel button {
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    padding: 4px 8px;
+    background-color: var(--bg-overlay);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.agent-panel button:hover {
+    background-color: rgba(0, 120, 212, 0.08);
+    border-color: rgba(0, 120, 212, 0.25);
+    color: var(--text-primary);
 }
 .agent-version-notice {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
     max-width: 280px;
-    margin-bottom: 6px;
     padding: 10px;
-    border: 1px solid #adbccb;
-    border-radius: 8px;
-    background: white;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--bg-overlay);
+    backdrop-filter: blur(4px);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    z-index: 10;
 }
 .agent-version-notice p {
     margin: 0 0 6px;

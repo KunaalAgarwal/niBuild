@@ -443,6 +443,18 @@ function declareTerminalOutputs(ctx, terminalNodes, conditionalStepIds) {
 }
 
 /**
+ * The outputs every configured Output node selects, as one map. An Output
+ * node is configured once it holds a selectedOutputs map, even an empty one.
+ * A key that several nodes hold takes the value of the last of them.
+ *
+ * The authoring API's compiler (authoring/compilation.js) combines Output
+ * nodes through this same function.
+ */
+export function mergeOutputSelections(maps) {
+    return Object.assign({}, ...maps);
+}
+
+/**
  * Declare workflow-level outputs based on user selections from the Output node.
  *
  * The selectedOutputs map uses keys like "canvasNodeId/outputName".
@@ -457,8 +469,16 @@ function declareSelectedOutputs(ctx, selectedOutputs, conditionalStepIds) {
         if (!isSelected) continue;
         const slashIdx = key.indexOf('/');
         if (slashIdx === -1) continue;
-        const canvasNodeId = key.substring(0, slashIdx);
-        const outputName = key.substring(slashIdx + 1);
+        let canvasNodeId = key.substring(0, slashIdx);
+        let outputName = key.substring(slashIdx + 1);
+        // An output of a step inside a custom workflow node is selected as
+        // "<node id>/<step id>/<output>". By now the step is in the graph
+        // under "<node id>__<step id>" (see expandCustomWorkflowNodes).
+        const innerIdx = outputName.indexOf('/');
+        if (innerIdx > 0 && !ctx.nodeMap.has(canvasNodeId)) {
+            canvasNodeId = `${canvasNodeId}__${outputName.substring(0, innerIdx)}`;
+            outputName = outputName.substring(innerIdx + 1);
+        }
 
         if (!selectedByNode.has(canvasNodeId)) {
             selectedByNode.set(canvasNodeId, []);
@@ -522,7 +542,7 @@ export function buildCWLWorkflowObject(graph) {
     );
     const outputSelections =
         outputConfigNodes.length > 0
-            ? Object.assign({}, ...outputConfigNodes.map((n) => n.data.selectedOutputs))
+            ? mergeOutputSelections(outputConfigNodes.map((n) => n.data.selectedOutputs))
             : null;
 
     // Extract BIDS nodes before filtering (they generate workflow-level inputs)

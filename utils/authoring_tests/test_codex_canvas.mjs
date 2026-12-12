@@ -158,7 +158,7 @@ async function run() {
             .first()
             .click();
     await frac.fill('0.62');
-    await editor.getByRole('button', { name: 'Save to workflow', exact: true }).click();
+    await frac.press('Tab');
     let changed;
     for (let i = 0; i < 20; i++) {
         changed = await call('get_workflow', { workflowId });

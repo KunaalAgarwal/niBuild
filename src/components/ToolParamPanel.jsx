@@ -1,10 +1,9 @@
-import { flushSync } from 'react-dom';
-import { useEffect, useRef, useLayoutEffect, useMemo, useState, useCallback } from 'react';
+import { useRef, useLayoutEffect, useMemo, useState, useCallback } from 'react';
 import { useParameterDraft, useParameterService, sessionKey } from '../context/ParameterEditorContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
 import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
 import { useToolParamContext } from '../hooks/useNodeParamContext.js';
-import { buildCWLWorkflowObject, buildJobTemplate, expandCustomWorkflowNodes } from '../hooks/buildWorkflow.js';
+import { expandCustomWorkflowNodes } from '../hooks/buildWorkflow.js';
 import { applyParameterEdits, editKey, normalizeEdit, readSetting, setEdit, toolFor } from '../utils/parameterDraft.js';
 import { getToolDefinition } from '../utils/cwlParser.js';
 import { invalidateMergeCache } from '../utils/toolRegistry.js';
@@ -20,9 +19,9 @@ import '../styles/parameterEditor.css';
 
 const groupNames = ['Required', 'Optional', 'Execution', 'Runtime'];
 const uniqueCount = (edits) => new Set(edits.map(({ id, kind, key }) => JSON.stringify([id, key || kind]))).size;
-export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }) {
-    const { commit, ready } = useParameterService();
-    const { openAuxTab, closeAuxTab, setActiveTabKey } = useAuxTabsContext();
+export default function ToolParamPanel({ workspace, nodeId, tab }) {
+    const { ready } = useParameterService();
+    const { openAuxTab, closeAuxTab, setActiveTabKey, invokeSaveHandler } = useAuxTabsContext();
     const { setSelectedNode, setActiveTab } = useSidebar();
     const [draft, update, position] = useParameterDraft(sessionKey(workspace.id, nodeId));
     const { edits, ui, error } = draft,
@@ -79,14 +78,53 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
         return e ? e.value : readSetting(step, k, n);
     }
     function edit(k, n, v) {
-        if (draft.saving) return;
         update((d) => ({
             ...d,
-            baseSyncVersion: Object.keys(d.edits).length ? d.baseSyncVersion : workspace.syncVersion || 0,
             edits: setEdit(d.edits, step, id, k, n, v),
             error: null,
-            saved: false,
         }));
+    }
+    function commitField(kind, key) {
+        const path = editKey(id, kind, key);
+        const e = edits[path];
+        if (!e) return;
+        try {
+            normalizeEdit(e, step);
+            if (
+                e.kind === 'expr' &&
+                e.value &&
+                String(e.value).includes('self') &&
+                !String(e.value).includes('self.flat(')
+            ) {
+                const target = custom ? nodeId + '__' + e.id : nodeId;
+                const needsFlatten = graph.edges.some(
+                    (edge) =>
+                        edge.target === target &&
+                        ctx.scatteredNodeIds.has(edge.source) &&
+                        edge.data?.mappings?.some(
+                            (m) =>
+                                m.targetInput === e.key &&
+                                toolFor(graph.nodes.find((gn) => gn.id === edge.source)?.data || {})
+                                    ?.outputs?.[m.sourceOutput]?.type?.replace(/\?$/, '')
+                                    .endsWith('[]'),
+                        ),
+                );
+                if (needsFlatten)
+                    throw Error(
+                        'This source produces nested arrays. Apply self.flat() before transforming the incoming list.',
+                    );
+            }
+            invokeSaveHandler('tool-params', nodeId, (currentData) =>
+                applyParameterEdits({ id: nodeId, data: currentData }, { [path]: e }),
+            );
+            update((d) => {
+                const next = { ...d.edits };
+                delete next[path];
+                return { ...d, edits: next, error: null };
+            });
+        } catch (err) {
+            update((d) => ({ ...d, error: { message: err.message, edit: e } }));
+        }
     }
     const focusField = (name) =>
         requestAnimationFrame(() => {
@@ -101,9 +139,6 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
     const navigate = (idx) => {
         if (steps[idx]) changeUi({ step: steps[idx].id, options: null });
     };
-    useEffect(() => {
-        onDirtyChange?.(count > 0);
-    }, [count, onDirtyChange]);
     useLayoutEffect(() => {
         if (body.current) {
             body.current.scrollTop = position.scroll || 0;
@@ -151,118 +186,15 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
             openAuxTab({ workspaceId: workspace.id, nodeId, type: custom ? 'param-modal' : 'tool-param-modal' });
         }
     }
-    function close() {
-        if (tab) closeAuxTab(tab.id);
-        requestAnimationFrame(() =>
-            window.dispatchEvent(
-                new CustomEvent('parameter-locate', { detail: { workspaceId: workspace.id, id: nodeId } }),
-            ),
-        );
-    }
-    const savePending = useRef(false);
-    async function save(afterClose = false) {
-        if (!count || draft.saving || savePending.current) return;
-        savePending.current = true;
-        flushSync(() => update((d) => ({ ...d, saving: true })));
-        try {
-            if (draft.baseSyncVersion !== (workspace.syncVersion || 0)) {
-                update((d) => ({ ...d, baseSyncVersion: workspace.syncVersion || 0 }));
-                throw Error(
-                    'The canvas changed while these settings were open. Review the latest values before saving again.',
-                );
-            }
-            const invalid = [];
-            for (const edit of allEdits) {
-                const target = custom ? steps.find((s) => s.id === edit.id) : root;
-                if (!target) continue;
-                try {
-                    normalizeEdit(edit, target);
-                } catch (e) {
-                    e.edit = edit;
-                    invalid.push(e);
-                }
-            }
-            if (invalid.length) {
-                invalid[0].fields = uniqueCount(invalid.map((e) => e.edit));
-                throw invalid[0];
-            }
-            for (const e of allEdits) {
-                if (
-                    e.kind !== 'expr' ||
-                    !e.value ||
-                    !String(e.value).includes('self') ||
-                    String(e.value).includes('self.flat(')
-                )
-                    continue;
-                const target = custom ? nodeId + '__' + e.id : nodeId;
-                const arrays = graph.edges.some(
-                    (edge) =>
-                        edge.target === target &&
-                        ctx.scatteredNodeIds.has(edge.source) &&
-                        edge.data?.mappings?.some(
-                            (m) =>
-                                m.targetInput === e.key &&
-                                toolFor(graph.nodes.find((n) => n.id === edge.source)?.data || {})
-                                    ?.outputs?.[m.sourceOutput]?.type?.replace(/\?$/, '')
-                                    .endsWith('[]'),
-                        ),
-                );
-                if (arrays) {
-                    const err = Error(
-                        'This source produces nested arrays. Apply self.flat() before transforming the incoming list.',
-                    );
-                    err.edit = e;
-                    throw err;
-                }
-            }
-            const data = applyParameterEdits(node, edits);
-            const candidate = {
-                nodes: workspace.nodes.map((n) => (n.id === nodeId ? { ...n, data } : n)),
-                edges: workspace.edges,
-            };
-            const { wf, jobDefaults, cwlDefaultKeys } = buildCWLWorkflowObject(candidate);
-            buildJobTemplate(wf, jobDefaults, cwlDefaultKeys);
-            await commit(workspace, node, data);
-            const savedFields = stepEdits.map((e) => e.key || e.kind);
-            update((d) => ({ ...d, edits: {}, error: null, saved: true, saving: false, savedFields, closing: false }));
-            if (afterClose) close();
-        } catch (e) {
-            const bad = e.edit;
-            update((d) => ({
-                ...d,
-                error: { message: e.message, edit: bad, fields: e.fields },
-                saving: false,
-                closing: false,
-                ui: {
-                    ...d.ui,
-                    ...(bad
-                        ? {
-                              step: bad.id,
-                              query: '',
-                              changed: false,
-                              open: { Required: true, Optional: true, Execution: true, Runtime: true },
-                          }
-                        : {}),
-                },
-            }));
-            if (bad) focusField(bad.key || bad.kind);
-        } finally {
-            savePending.current = false;
-        }
-    }
-    function discard() {
-        update((d) => ({ ...d, edits: {}, closing: false, saved: false, error: null }));
-        close();
-    }
     function blurCheck(name, e) {
         if (e.currentTarget.contains(e.relatedTarget)) return;
         const changed = stepEdits.filter((x) => x.key === name);
         for (const x of changed) {
-            try {
-                normalizeEdit(x, step);
-            } catch (err) {
-                update((d) => ({ ...d, error: { message: err.message, edit: x } }));
-                break;
+            commitField(x.kind, x.key);
+        }
+        for (const x of stepEdits.filter((x) => !x.key && ['when', 'docker', 'order', 'method'].includes(x.kind))) {
+            if (x.kind === name || (name === 'scatter' && ['method', 'scatter'].includes(x.kind))) {
+                commitField(x.kind, x.key);
             }
         }
     }
@@ -399,13 +331,6 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                 const name = e.target.getAttribute('aria-label');
                 if (name && !e.target.closest('.pe-header,.pe-footer')) position.focus = name;
             }}
-            onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    save();
-                }
-            }}
         >
             <header className="pe-header">
                 <div>
@@ -423,9 +348,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                         {tool?.cwlPath ? ' · ' + tool.cwlPath.split('/')[1].toUpperCase() : ''}
                     </span>
                 </div>
-                <button disabled={draft.saving} onClick={move}>
-                    {tab ? 'Return to sidebar' : pipeline ? 'Open in tab' : 'Expand'}
-                </button>
+                <button onClick={move}>{tab ? 'Return to sidebar' : pipeline ? 'Open in tab' : 'Expand'}</button>
             </header>
             {custom && (
                 <div className="pe-step">
@@ -559,7 +482,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                                     const open = ui.open[g] || filtered;
                                     const n = visible[g].filter(changedField).length;
                                     const hint = n
-                                        ? n + ' edited'
+                                        ? n + ' editing'
                                         : g === 'Runtime'
                                           ? tool.dockerImage + ':' + (read('docker') || 'latest')
                                           : g === 'Execution'
@@ -591,11 +514,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                                 })}
                             {noResults && (
                                 <div className="pe-empty">
-                                    {ui.changed && !query
-                                        ? count
-                                            ? 'No edits on this step'
-                                            : 'All changes saved'
-                                        : 'No matching settings'}
+                                    {ui.changed && !query ? 'No edits in progress' : 'No matching settings'}
                                     <button onClick={() => changeUi({ query: '', changed: false })}>
                                         {query ? 'Clear search' : 'Show all settings'}
                                     </button>
@@ -605,14 +524,9 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                     </div>
                 </div>
             )}
-            <footer className="pe-footer">
-                {error && (
+            {error && (
+                <footer className="pe-footer">
                     <div className="pe-error" role="alert">
-                        {error.fields
-                            ? error.fields === 1
-                                ? '1 setting needs attention. '
-                                : error.fields + ' settings need attention. '
-                            : ''}
                         {error.message}
                         {error.edit && (
                             <button
@@ -624,44 +538,12 @@ export default function ToolParamPanel({ workspace, nodeId, tab, onDirtyChange }
                                     })
                                 }
                             >
-                                Discard this field edit
+                                Revert this field
                             </button>
                         )}
                     </div>
-                )}
-                {draft.closing ? (
-                    <div className="pe-close">
-                        <strong>Save your changes before closing?</strong>
-                        <div className="pe-actions">
-                            <button disabled={draft.saving} onClick={() => save(true)}>
-                                Save and close
-                            </button>
-                            <button onClick={discard}>Discard changes</button>
-                            <button onClick={() => update((d) => ({ ...d, closing: false }))}>Keep editing</button>
-                        </div>
-                    </div>
-                ) : (
-                    <>
-                        <div role="status">
-                            <strong>
-                                {draft.saving
-                                    ? 'Saving…'
-                                    : count
-                                      ? count + ' unsaved change' + (count === 1 ? '' : 's')
-                                      : 'Up to date'}
-                            </strong>
-                            {count > 0 && <small>Preview shows saved values</small>}
-                        </div>
-                        <button
-                            className="pe-save"
-                            disabled={!count || unavailable || draft.saving}
-                            onClick={() => save()}
-                        >
-                            Save to workflow
-                        </button>
-                    </>
-                )}
-            </footer>
+                </footer>
+            )}
         </section>
     );
 }

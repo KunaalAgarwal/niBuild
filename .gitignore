@@ -86,3 +86,5 @@ paper/*.synctex*
 paper/*.fls
 paper/*.fdb_latexmk
 paper/*-converted-to.pdf
+
+docs/

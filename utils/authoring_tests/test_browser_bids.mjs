@@ -121,10 +121,23 @@ try {
                 compiled.inputBindings.filter((b) => b.nodePath === entry.nodePath).map((b) => [b.port, b.inputName]),
             ),
         );
-        args.push('--bids', entry.slot + '=' + dataset);
+        args.push('--bids-dir', entry.slot + '=' + dataset);
     }
-    // Exercise the shipped shell option parser, Python resolver, job generation and bundled CWL as a single unit.
-    execFileSync('bash', ['run.sh', ...args, '--validate'], { cwd: dir, stdio: 'pipe' });
+    // The crate has no wrapper that takes dataset roots. Run its Python resolver,
+    // then validate the bundled CWL against the job the resolver wrote.
+    const main = Object.keys(zip.files).find((n) => /^workflows\/[^/]+\.cwl$/.test(n));
+    const resolver = [
+        '--query',
+        'bids_query.json',
+        '--job',
+        job,
+        '--output',
+        resolvedJob,
+        '--relative-to',
+        'workflows',
+    ];
+    execFileSync('python3', ['resolve_bids.py', ...args, ...resolver], { cwd: dir, stdio: 'pipe' });
+    execFileSync(process.env.CWLTOOL_BIN || 'cwltool', ['--validate', main, resolvedJob], { cwd: dir, stdio: 'pipe' });
     assert.equal(await readFile(path.join(dir, job), 'utf8'), originalJob);
     const resolved = YAML.load(await readFile(path.join(dir, resolvedJob), 'utf8'));
     const reference = compiled.inputBindings.find((b) => b.nodePath === 'reference');
@@ -150,7 +163,7 @@ try {
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr.toString(), /Supply these BIDS slots/);
     console.log(
-        'PASS: Multi-dataset crate preserved all original labels, exposed distinct ports, resolved directory and image bindings against separate roots, retained a staged MNI reference relative to the resolved job, and ran its shipped helper through cwltool --validate.',
+        'PASS: Multi-dataset crate preserved all original labels, exposed distinct ports, resolved directory and image bindings against separate roots, retained a staged MNI reference relative to the resolved job, and passed cwltool --validate on that job.',
     );
 } finally {
     await browser.close();

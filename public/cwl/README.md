@@ -8,18 +8,10 @@ This bundle contains a packed CWL (Common Workflow Language) workflow that is re
 
 ## Prerequisites
 
-You'll need a CWL runner installed. We recommend one of the following:
-
-### Option 1: cwltool (reference implementation)
+You'll need [Toil](https://toil.readthedocs.io/) with CWL support installed:
 
 ```bash
-pip install cwltool
-```
-
-### Option 2: Toil (for HPC/cloud execution)
-
-```bash
-pip install toil[cwl]
+pip install 'toil[cwl]'
 ```
 
 ## Running the Workflow
@@ -27,19 +19,19 @@ pip install toil[cwl]
 ### Basic execution
 
 ```bash
-cwltool <name>.cwl --input <your_input_file.nii.gz>
-```
-
-### With Docker (recommended)
-
-```bash
-cwltool --docker <name>.cwl --input <your_input_file.nii.gz>
+toil-cwl-runner <name>.cwl --input <your_input_file.nii.gz>
 ```
 
 ### With Singularity (for HPC environments)
 
 ```bash
-cwltool --singularity <name>.cwl --input <your_input_file.nii.gz>
+toil-cwl-runner --singularity <name>.cwl --input <your_input_file.nii.gz>
+```
+
+### With native SLURM batch integration
+
+```bash
+toil-cwl-runner --singularity --batchSystem slurm <name>.cwl --input <your_input_file.nii.gz>
 ```
 
 ## Viewing Workflow Inputs
@@ -47,7 +39,7 @@ cwltool --singularity <name>.cwl --input <your_input_file.nii.gz>
 To see all available inputs and their types:
 
 ```bash
-cwltool --make-template <name>.cwl
+toil-cwl-runner --make-template <name>.cwl
 ```
 
 This will generate a YAML template showing all inputs you can provide.
@@ -57,17 +49,17 @@ This will generate a YAML template showing all inputs you can provide.
 To validate the workflow without running it:
 
 ```bash
-cwltool --validate <name>.cwl
+toil-cwl-runner --validate <name>.cwl
 ```
 
 ## Troubleshooting
 
-- **Docker not found**: Ensure Docker is installed and running, or use `--singularity` for Singularity containers
-- **Permission denied**: You may need to run with `sudo` or add your user to the `docker` group
-- **Out of memory**: Use `--max-memory` flag to limit memory usage
+- **Singularity not found**: Load it with `module load singularity` (or `module load apptainer`), or use `--docker` for Docker containers
+- **Permission denied**: You may need to add your user to the `docker` group if using Docker
+- **Job store conflict**: Clean the job store with `toil clean <jobStore>` before retrying, or pass `--restart` to resume a failed run
 
 ## Learn More
 
 - [CWL User Guide](https://www.commonwl.org/user_guide/)
-- [cwltool Documentation](https://github.com/common-workflow-language/cwltool)
+- [Toil CWL Documentation](https://toil.readthedocs.io/en/latest/running/cwl.html)
 - [CWL Specification](https://www.commonwl.org/v1.2/)

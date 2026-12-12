@@ -309,8 +309,97 @@ try {
         assert.equal(step.in.bids_dir, b.inputName);
         assert.equal(step.scatter, undefined);
     }
+
+    // The editor keeps pipeline data on canvas nodes that the authoring graph does not hold.
+    // A canvas written back from a revision must keep it.
+    const { keepCanvasOnlyFields } = await load('authoring/browserWorkspaces');
+    const { canonicalJSON } = await load('authoring/revisionStore');
+    const { expandPipeline, collapsePipelines } = await load('utils/pipelineGraph');
+    const { serializeNodes, deserializeNode } = await load('utils/workflowDiff');
+    const { getPipelineDefinition, getDefaultPipelineOptions } = await load('data/pipelineDefinitions');
+    const definition = getPipelineDefinition('fmriprep');
+    const canvasNode = (id, data) => ({ id, type: 'default', position: { x: 0, y: 0 }, data });
+    const toolNode = (id, label, parameters = {}) =>
+        canvasNode(id, { label, isDummy: false, parameters, dockerVersion: 'latest' });
+    const wrapper = canvasNode('prep', {
+        label: definition.name,
+        isPipeline: true,
+        pipelineId: 'fmriprep',
+        pipelineOptions: getDefaultPipelineOptions(definition),
+        isDummy: false,
+        parameters: '',
+        dockerVersion: 'latest',
+    });
+    const opened = expandPipeline(serializeNodes([wrapper])[0], [], { after: null }); // the editor's Expand
+    const openCanvas = {
+        nodes: [...opened.nodes.map(deserializeNode), toolNode('other', 'bet')],
+        edges: [...opened.edges, ...opened.innerEdges],
+    };
+    const openGraph = d.fromCanvasGraph(openCanvas);
+    const gaps = openGraph.nodes.filter((n) => n.kind === 'pipeline_gap');
+    assert.equal(gaps.length, 13);
+    assert.ok(gaps.every((n) => n.id === 'prep__' + n.stepId)); // read by exact step id, not by label
+    const stepEdit = {
+        op: 'set_parameters',
+        nodeId: 'prep__anat_denoise_t1w',
+        values: { shrink_factor: 2 },
+        unset: [],
+    };
+    const otherEdit = { op: 'set_parameters', nodeId: 'other', values: { frac: 0.4 }, unset: [] };
+    const editedOpen = d.applyEdits(snapshot(openGraph), [otherEdit, stepEdit]).graph;
+    const keptOpen = keepCanvasOnlyFields(d.toCanvasGraph(editedOpen), editedOpen, openCanvas);
+    assert.equal(keptOpen.nodes.filter((n) => n.data.pipelineMember).length, opened.nodes.length);
+    assert.equal(canonicalJSON(d.fromCanvasGraph(keptOpen)), canonicalJSON(editedOpen));
+    // The editor's Collapse still gathers the steps, with the agent's edit inside the pipeline.
+    const closed = collapsePipelines(serializeNodes(keptOpen.nodes), keptOpen.edges, { only: 'prep' }).nodes;
+    assert.deepEqual(closed.map((n) => n.id).sort(), ['other', 'prep']);
+    const closedCanvas = { nodes: closed.map(deserializeNode), edges: [] };
+    const editedStep = (node) => node.data.pipelineGraph?.nodes.find((step) => step.id === 'anat_denoise_t1w');
+    assert.equal(editedStep(closedCanvas.nodes.find((n) => n.id === 'prep')).parameters.shrink_factor, 2);
+    const writtenBack = (operation) => {
+        const next = d.applyEdits(snapshot(d.fromCanvasGraph(closedCanvas)), [operation]).graph;
+        return keepCanvasOnlyFields(d.toCanvasGraph(next), next, closedCanvas).nodes.find((n) => n.id === 'prep');
+    };
+    assert.equal(editedStep(writtenBack({ ...otherEdit, values: { frac: 0.6 } })).parameters.shrink_factor, 2);
+    // Edited steps belong to the options they were made under.
+    const reoptioned = writtenBack({ op: 'set_parameters', nodeId: 'prep', values: { freesurfer: false }, unset: [] });
+    assert.equal(reoptioned.data.pipelineOptions.freesurfer, false);
+    assert.equal(editedStep(reoptioned), undefined);
+
+    // Every configured Output node counts, in the editor's compiler and in this one.
+    const sinkNode = (id, selectedOutputs) =>
+        canvasNode(id, { label: 'Output', isDummy: true, isOutputNode: true, selectedOutputs });
+    const twoSinks = {
+        nodes: [
+            toolNode('one', 'bet', { output: 'one' }),
+            toolNode('two', 'bet', { output: 'two', mask: true }),
+            sinkNode('first', { 'one/brain_extraction': true }),
+            sinkNode('second', { 'two/brain_mask': true }),
+        ],
+        edges: [],
+    };
+    const bothSinks = snapshot(d.fromCanvasGraph(twoSinks));
+    assert.equal(Object.keys(d.compileWorkflow(bothSinks).cwl.outputs).length, 2);
+    assert.deepEqual(d.compileWorkflow(bothSinks).cwl, buildCWLWorkflowObject(twoSinks).wf);
+    // select_outputs still exports exactly what it was given.
+    const request = { op: 'select_outputs', outputs: [address('two', 'brain_extraction')] };
+    const exact = snapshot(d.applyEdits(bothSinks, [request]).graph);
+    assert.deepEqual(
+        Object.values(d.compileWorkflow(exact).cwl.outputs).map((output) => output.outputSource),
+        ['bet_2/brain_extraction'],
+    );
+    assert.deepEqual(d.compileWorkflow(exact).cwl, buildCWLWorkflowObject(d.toCanvasGraph(exact.graph)).wf);
+    // The output of a step inside a custom node has one name in both compilers.
+    const nestedRequest = { op: 'select_outputs', outputs: [address('preprocess', 'register/registered_image')] };
+    const nested = d.applyEdits(viaCrate, [nestedRequest]).graph;
+    const nestedOutputs = buildCWLWorkflowObject(d.toCanvasGraph(nested)).wf.outputs;
+    assert.deepEqual(
+        Object.values(nestedOutputs).map((output) => output.outputSource),
+        ['flirt/registered_image'],
+    );
+    assert.deepEqual(nestedOutputs, d.compileWorkflow(snapshot(nested)).cwl.outputs);
     console.log(
-        'PASS: BET, transactional graph edits, GUI round trips, composite BIDS/template compilation and pipeline diagnostics.',
+        'PASS: BET, transactional graph edits, GUI round trips, composite BIDS/template compilation, pipeline diagnostics, pipeline steps kept on the canvas and combined Output nodes.',
     );
 } finally {
     await server.close();

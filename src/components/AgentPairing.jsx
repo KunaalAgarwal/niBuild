@@ -210,14 +210,19 @@ export default function AgentPairing({ authoring, workspaceId, workspaceName, re
         setCopying(true);
         try {
             const { workflow, graph } = await authoring.getWorkflow({ workflowId: workspaceId });
-            const copy = await authoring.createWorkflow({
-                workflowId: crypto.randomUUID(),
-                name: workflow.name + ' (copy)',
-                kind: workflow.kind,
-                notes: workflow.notes,
-                graph,
-                catalogVersion: CATALOG_VERSION,
-            });
+            // The copy holds the same graph, so its canvas keeps what this one
+            // holds beyond the graph (a pipeline's edited steps, for one).
+            const copy = await authoring.createWorkflow(
+                {
+                    workflowId: crypto.randomUUID(),
+                    name: workflow.name + ' (copy)',
+                    kind: workflow.kind,
+                    notes: workflow.notes,
+                    graph,
+                    catalogVersion: CATALOG_VERSION,
+                },
+                { canvasFrom: workspaceId },
+            );
             onOpenWorkspace(copy.workflowId);
         } catch (e) {
             setMessage(e.message);
@@ -240,7 +245,14 @@ export default function AgentPairing({ authoring, workspaceId, workspaceName, re
                     </button>
                 </section>
             )}
-            <button type="button" className="agent-toggle" onClick={toggle} aria-expanded={open} disabled={!ready}>
+            <button
+                type="button"
+                className="canvas-bottom-btn collapsible agent-toggle"
+                onClick={toggle}
+                aria-expanded={open}
+                disabled={!ready}
+                title="Pair an AI agent to this workspace"
+            >
                 {state.status === 'connected' ? 'Agent connected' : 'Pair agent'}
             </button>
             {open && (

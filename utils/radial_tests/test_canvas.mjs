@@ -298,7 +298,8 @@ try {
     const tag = p.getByRole('textbox', { name: 'Docker image tag' });
     const version = 'test-release-2026-with-a-long-tag';
     await tag.fill(version);
-    await p.getByRole('button', { name: 'Save to workflow', exact: true }).click();
+    await tag.press('Tab');
+    await p.waitForTimeout(200);
     await body('a').hover();
     const v = body('a').locator('.radial-version');
     assert.equal(await v.textContent(), ':' + version);

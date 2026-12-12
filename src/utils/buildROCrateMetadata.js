@@ -95,23 +95,23 @@ function buildDockerEntities(dockerImages) {
     });
 }
 
-/** Names and descriptions of the Singularity/Apptainer support files, by file name. */
+/** Names and descriptions of the execution support files, by file name. */
 const SINGULARITY_FILE_INFO = {
-    'run_singularity.sh': {
-        name: 'Singularity run script',
-        description: 'Run the workflow from the unpacked crate using cwltool with the --singularity flag',
+    'run_workflow.sh': {
+        name: 'Workflow run script',
+        description: 'Run the workflow using Toil (toil-cwl-runner) with Singularity/Apptainer containers',
     },
     'slurm.sh': {
         name: 'SLURM job script',
-        description: 'Job script template that runs run_singularity.sh under the SLURM scheduler',
+        description: 'Launch the Toil leader under SLURM with native per-step batch job distribution',
     },
     'pbs.sh': {
         name: 'PBS/Torque job script',
-        description: 'Job script template that runs run_singularity.sh under the PBS/Torque scheduler',
+        description: 'Launch the Toil leader under PBS/Torque with native per-step batch job distribution',
     },
     'sge.sh': {
         name: 'SGE/UGE job script',
-        description: 'Job script template that runs run_singularity.sh under the SGE/UGE scheduler',
+        description: 'Launch the Toil leader under SGE/UGE with native per-step batch job distribution',
     },
 };
 
@@ -200,7 +200,7 @@ function buildBIDSEntities() {
  * @param {string[]} params.toolCWLPaths    - e.g. ["cwl/fsl/bet.cwl", ...]
  * @param {Object}  params.toolMetadata     - { [cwlPath]: { fullName, docUrl } }
  * @param {string[]} params.dockerImages    - e.g. ["brainlife/fsl:6.0.5", ...]
- * @param {string[]} params.singularityFiles - e.g. ["run_singularity.sh", ...]
+ * @param {string[]} params.singularityFiles - e.g. ["run_workflow.sh", ...]
  * @param {boolean} params.hasBIDS          - Whether BIDS integration is enabled
  * @returns {string} JSON string for ro-crate-metadata.json
  */

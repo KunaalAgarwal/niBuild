@@ -31,6 +31,64 @@ function readCanvas(workspace) {
     };
 }
 
+// How a revision would record one canvas node, or null when it cannot be read.
+function readNode(node) {
+    try {
+        return canonicalJSON(fromCanvasGraph({ nodes: [node], edges: [] }).nodes[0]);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The canvas of a revision, with what only the editor holds.
+ *
+ * A revision does not record the steps of a pipeline that the user edited
+ * (pipelineGraph), where those steps were placed (pipelineLayout), or which
+ * pipeline an expanded step collapses back into (pipelineMember); see
+ * utils/pipelineGraph.js. `canvas` is toCanvasGraph(snapshotGraph), so it has
+ * none of them. `previous` is the canvas it replaces: canvas nodes, or saved
+ * nodes for a library entry.
+ *  - A canvas node the revision records exactly as it stands is kept as is.
+ *  - A pipeline that is the same pipeline under the same options keeps its
+ *    edited steps and their layout. Other options give other steps.
+ *  - A step that is still the same tool keeps its pipeline.
+ */
+export function keepCanvasOnlyFields(canvas, snapshotGraph, previous) {
+    if (!previous?.nodes?.length) return canvas;
+    const before = new Map(previous.nodes.map((n) => [n.id, n]));
+    const recorded = new Map(snapshotGraph.nodes.map((n) => [n.id, n]));
+    const nodes = canvas.nodes.map((node) => {
+        const old = before.get(node.id);
+        if (!old) return node;
+        const record = recorded.get(node.id);
+        if (old.data && record && readNode(old) === canonicalJSON(record)) return old;
+        const was = old.data ?? old;
+        const data = { ...node.data };
+        if (
+            data.isPipeline &&
+            was.isPipeline &&
+            was.pipelineId === data.pipelineId &&
+            canonicalJSON(was.pipelineOptions || {}) === canonicalJSON(data.pipelineOptions || {})
+        ) {
+            if (was.pipelineGraph) data.pipelineGraph = was.pipelineGraph;
+            if (was.pipelineLayout) data.pipelineLayout = was.pipelineLayout;
+        }
+        if (was.pipelineMember && !data.isPipeline && !data.isDummy && data.label === was.label) {
+            data.pipelineMember = was.pipelineMember;
+            // A step without a CWL wrapper is identified by pipelineMember alone, as
+            // the editor wrote it. The revision's own identifiers would make the
+            // step differ from its pipeline's definition when it collapses.
+            if (data._gap) {
+                delete data.gapStepId;
+                data.pipelineId = was.pipelineId ?? null;
+            }
+        }
+        return { ...node, data };
+    });
+    return { ...canvas, nodes };
+}
+
 // Each projected GUI state has a specific revision, including while its asynchronous
 // commit is pending. A later GUI edit builds on that promise, never on a newly read
 // head that the editor has not displayed.
@@ -44,19 +102,39 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
         return result;
     }
 
-    function project(slot, snapshot, create = false) {
-        const canvas = toCanvasGraph(snapshot.graph);
+    // The canvas that holds the slot's latest durable revision, or else the one on
+    // screen. An edit that was rejected is not in the first, so replacing the canvas
+    // from it brings back the pipeline data of a step that the edit removed.
+    const canvasOf = (slot) => slot?.durable?.canvas ?? slot?.workspace;
+
+    function project(slot, snapshot, create = false, previous = canvasOf(slot)) {
+        const canvas = keepCanvasOnlyFields(toCanvasGraph(snapshot.graph), snapshot.graph, previous);
         const { name, notes, revision } = snapshot.workflow;
         const view = slot.libraryOnly
             ? { nodes: serializeNodes(canvas.nodes), edges: serializeEdges(canvas.edges) }
             : canvas;
         slot.signature = canonicalJSON({ graph: fromCanvasGraph(view), name, notes });
+        slot.durable = { signature: slot.signature, canvas: view };
         slot.base = Promise.resolve(revision);
         install(snapshot.workflow, canvas, create, slot.libraryOnly);
     }
 
     function newSlot() {
-        return { pending: Promise.resolve(), epoch: 0, base: null, signature: null, workspace: null, closed: false };
+        return {
+            pending: Promise.resolve(),
+            epoch: 0,
+            base: null,
+            signature: null,
+            workspace: null,
+            durable: null,
+            closed: false,
+        };
+    }
+
+    // `workspace` was read as `signature` and a revision now holds that content.
+    // Prefer the canvas on screen when it still reads the same: it is the newer object.
+    function settle(slot, signature, workspace) {
+        slot.durable = { signature, canvas: slot.signature === signature ? slot.workspace : workspace };
     }
 
     function publish(snapshot) {
@@ -97,6 +175,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                 // Rehydrate from its durable head before accepting new changes.
                 slot.signature = null;
                 slot.base = null;
+                slot.durable = null;
             }
             slot.libraryOnly = Boolean(ws.libraryOnly);
             slot.workspace = ws;
@@ -118,7 +197,11 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                 continue;
             }
             const signature = canonicalJSON(content);
-            if (signature === slot.signature) continue;
+            if (signature === slot.signature) {
+                // Same content, newer canvas: the editor changed something a revision does not record.
+                if (slot.durable?.signature === signature) slot.durable.canvas = ws;
+                continue;
+            }
             const epoch = ++slot.epoch;
             const base = slot.base;
             slot.signature = signature;
@@ -143,7 +226,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                                 'The saved workflow changed while opening it.',
                                 409,
                             );
-                    }
+                    } else settle(slot, signature, ws);
                     return snapshot.workflow.revision;
                 }
                 const baseRevision = await base;
@@ -159,6 +242,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                         return applyEdits(current, edits);
                     },
                 );
+                settle(slot, signature, ws);
                 publish(snapshot);
                 return snapshot.workflow.revision;
             });
@@ -250,7 +334,9 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
         return slot ? enqueue(slot, apply) : apply();
     }
 
-    async function createWorkflow(args, { signal, owner, onCreated } = {}) {
+    // `canvasFrom` names an open workflow that holds the same graph, as when one is
+    // copied: the new canvas takes from it what a revision does not record.
+    async function createWorkflow(args, { signal, owner, onCreated, canvasFrom } = {}) {
         const snapshot = initialSnapshot(args);
         const existing = slots.get(args.workflowId);
         if (existing) {
@@ -263,7 +349,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
             const head = await store.get(args.workflowId);
             const slot = newSlot();
             slots.set(args.workflowId, slot);
-            project(slot, head, true);
+            project(slot, head, true, canvasOf(slots.get(canvasFrom)));
         }
         if (created && !signal?.aborted) onCreated?.(saved.workflow);
         return saved.workflow;

@@ -1,4 +1,4 @@
-import { buildCWLWorkflowObject, buildJobTemplate } from '../hooks/buildWorkflow.js';
+import { buildCWLWorkflowObject, buildJobTemplate, mergeOutputSelections } from '../hooks/buildWorkflow.js';
 import { getPipelineDefinition } from '../data/pipelineDefinitions.js';
 import { getTemplateById } from '../data/standardTemplates.js';
 import { takesArray } from '../utils/parameterSchema.js';
@@ -155,9 +155,10 @@ function flatten(graph, catalogVersion) {
             }
         }
         if (!prefix) {
-            const sink = g.nodes.find((n) => n.kind === 'output' && n.selectedOutputs != null);
-            const selected = sink
-                ? Object.entries(sink.selectedOutputs)
+            // Every configured Output node counts, combined as the editor's builder combines them.
+            const sinks = g.nodes.filter((n) => n.kind === 'output' && n.selectedOutputs != null);
+            const selected = sinks.length
+                ? Object.entries(mergeOutputSelections(sinks.map((n) => n.selectedOutputs)))
                       .filter(([, v]) => v)
                       .map(([k]) => {
                           const i = k.indexOf('/');

@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import JSZip from 'jszip';
 import YAML from 'js-yaml';
-import { pageFor, checkCrate, download, guiBetCrate } from './bet_crate_helpers.mjs';
+import { pageFor, checkCrate, download, guiBetCrate, openOutputPanel } from './bet_crate_helpers.mjs';
 
 export async function verifyMilestone2({ call, page, browser, home, original }) {
     const name = 'T1 brain extraction',
@@ -101,13 +101,10 @@ export async function verifyMilestone2({ call, page, browser, home, original }) 
     await page.locator('.react-flow__node[data-id="extract"] .radial-node-content').waitFor();
     const sink = page.locator('.react-flow__node[data-id="workflow_output"]');
     await sink.waitFor();
-    // Inspect the visual selection; reopening the editor must preserve a sparse selection.
-    await sink.hover();
-    await sink.getByRole('button', { name: 'Config (1)', exact: true }).click();
-    const modal = page.getByRole('dialog').filter({ hasText: 'Configure Workflow Outputs' });
-    assert.equal(await modal.locator('.output-config-item.selected').count(), 1);
-    assert.equal(await modal.locator('.output-config-item.selected .io-name').innerText(), 'brain_extraction');
-    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    // Inspect the visual selection; opening the panel must show a sparse selection and save nothing.
+    const panel = await openOutputPanel(page, sink);
+    assert.equal(await panel.locator('.output-config-item.selected').count(), 1);
+    assert.equal(await panel.locator('.output-config-item.selected .io-name').innerText(), 'brain_extraction');
     assert.deepEqual((await call('get_workflow', { workflowId, revision: 1 })).graph.nodes, []);
     // Advance the head. Each subsequent product must still describe revision 2.
     const advanced = await call('apply_edits', {

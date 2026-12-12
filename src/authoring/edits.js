@@ -264,8 +264,14 @@ export function applyEdits(snapshot, operations) {
                     }
                     const sinks = graph.nodes.filter((n) => n.kind === 'output'),
                         sink = sinks.find((n) => n.selectedOutputs != null) ?? sinks[0];
-                    if (sink) sink.selectedOutputs = selectionMap(op.outputs);
-                    else graph.outputs = op.outputs;
+                    if (sink) {
+                        // Compilation combines every configured Output node. Clear the
+                        // others so the workflow exports exactly the requested outputs.
+                        for (const other of sinks)
+                            if (other !== sink && other.selectedOutputs != null)
+                                other.selectedOutputs = op.outputs === null ? null : {};
+                        sink.selectedOutputs = selectionMap(op.outputs);
+                    } else graph.outputs = op.outputs;
                     break;
                 }
                 case 'expand_pipeline':

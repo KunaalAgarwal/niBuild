@@ -4,7 +4,7 @@
  */
 
 /* ====================================================================
- *  Singularity/Apptainer templates
+ *  Execution templates (Toil + Singularity/Apptainer)
  * ==================================================================== */
 
 /** Wrap text in single quotes for bash, so nothing inside it is interpreted. */
@@ -17,13 +17,13 @@ const printable = (text) => String(text).replace(/[^\x20-\x7e]/g, '?');
 const SAFE_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:-]*$/;
 
 /**
- * The file name cwltool looks for when a tool asks for `dockerPull: <image>` and
- * cwltool runs with --singularity: every "/" becomes "_" and the colon stays
- * (`_normalize_sif_id` in cwltool/singularity.py).
+ * The SIF file name that cwltool's Singularity layer (used internally by Toil)
+ * generates for a `dockerPull: <image>` hint: every "/" becomes "_" and the
+ * colon stays (`_normalize_sif_id` in cwltool/singularity.py).
  */
 const sifFileName = (image) => `${(image.includes(':') ? image : `${image}_latest`).replace(/\//g, '_')}.sif`;
 
-export const generateRunSingularitySh = (safeWorkflowName, runtimeInputs, dockerImages) => {
+export const generateRunWorkflowSh = (safeWorkflowName, runtimeInputs, dockerImages) => {
     const jobFile = `workflows/${safeWorkflowName}_job.yml`;
     const inputLines =
         runtimeInputs.length > 0
@@ -47,25 +47,28 @@ export const generateRunSingularitySh = (safeWorkflowName, runtimeInputs, docker
     ).join('\n');
 
     return `#!/usr/bin/env bash
-# Run this workflow with cwltool, using Singularity/Apptainer for the tools.
+# Run this workflow with Toil (toil-cwl-runner), using Singularity/Apptainer
+# for the tool containers.
 #
-#     bash run_singularity.sh
-#     bash run_singularity.sh --prefetch   (download images only)
+#     bash run_workflow.sh
+#     bash run_workflow.sh --prefetch              (download images only)
+#     bash run_workflow.sh --batchSystem slurm      (distribute steps as SLURM jobs)
 #
-# Needs the "singularity" command and cwltool (pip install cwltool).
+# Needs the "singularity" command and toil-cwl-runner (pip install 'toil[cwl]').
 # Inputs and parameters:  ${jobFile}
 # Results:                ./results
-# Extra arguments are passed on to cwltool, for example:  bash run_singularity.sh --parallel
+# Extra arguments are passed on to toil-cwl-runner.
 set -euo pipefail
 
 BUNDLE_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 cd "$BUNDLE_DIR"
 
 if [ "\${1:-}" = "--help" ] || [ "\${1:-}" = "-h" ]; then
-  echo "=== niBuild Workflow Runner (Singularity/Apptainer) ==="
+  echo "=== niBuild Workflow Runner (Toil + Singularity/Apptainer) ==="
   echo ""
-  echo "Usage:  bash run_singularity.sh [cwltool options]"
-  echo "        bash run_singularity.sh --prefetch   (download images only)"
+  echo "Usage:  bash run_workflow.sh [toil-cwl-runner options]"
+  echo "        bash run_workflow.sh --prefetch              (download images only)"
+  echo "        bash run_workflow.sh --batchSystem slurm     (per-step SLURM jobs)"
   echo ""
   echo "Scheduler scripts:  sbatch slurm.sh | qsub pbs.sh | qsub sge.sh"
   echo ""
@@ -74,14 +77,15 @@ ${inputSection}
   echo "Parameters and file paths are set in ${jobFile}."
   echo "Results are written to ./results."
   echo ""
-  echo "Extra arguments are passed to cwltool (e.g. --parallel, --verbose)."
+  echo "Extra arguments are passed to toil-cwl-runner."
+  echo "See: https://toil.readthedocs.io/en/latest/running/cwl.html"
   exit 0
 fi
 
 if ! command -v singularity >/dev/null 2>&1; then
   echo 'Error: the "singularity" command was not found.' >&2
   if command -v apptainer >/dev/null 2>&1; then
-    echo 'This system has "apptainer". cwltool only calls "singularity", so give it that name:' >&2
+    echo 'This system has "apptainer". Toil calls "singularity", so give it that name:' >&2
     echo '  mkdir -p "$HOME/bin" && ln -s "$(command -v apptainer)" "$HOME/bin/singularity"' >&2
     echo '  export PATH="$HOME/bin:$PATH"' >&2
   else
@@ -128,30 +132,42 @@ if [ "\${1:-}" = "--prefetch" ]; then
 fi
 
 # ── Run the workflow ──
-if ! command -v cwltool >/dev/null 2>&1; then
-  echo 'Error: cwltool was not found.' >&2
+if ! command -v toil-cwl-runner >/dev/null 2>&1; then
+  echo 'Error: toil-cwl-runner was not found.' >&2
   echo 'Install it once with:' >&2
-  echo '  python3 -m venv ~/cwl-env && ~/cwl-env/bin/pip install cwltool' >&2
+  echo "  python3 -m venv ~/toil-env && ~/toil-env/bin/pip install 'toil[cwl]'" >&2
   echo 'and make it available in this shell with:' >&2
-  echo '  source ~/cwl-env/bin/activate' >&2
+  echo '  source ~/toil-env/bin/activate' >&2
   exit 1
 fi
 
 export CWL_SINGULARITY_CACHE="$IMAGE_DIR"
 
-# cwltool keeps its working files in .cwl_tmp inside this folder, because /tmp on
-# cluster nodes is often small. To use another place, pass for example:
-#     bash run_singularity.sh --tmpdir-prefix /scratch/$USER/cwl_
+JOB_STORE="$BUNDLE_DIR/.toil_jobstore"
+WORK_DIR="$BUNDLE_DIR/.toil_work"
+mkdir -p "$WORK_DIR"
+
+# Toil keeps its job state in the job store. Clean it from a previous run so a
+# fresh execution starts cleanly. To restart a failed run instead, pass --restart.
+if [ -d "$JOB_STORE" ]; then
+  toil clean "$JOB_STORE" 2>/dev/null || rm -rf "$JOB_STORE"
+fi
+
 status=0
-cwltool --singularity \\
-  --tmpdir-prefix "$BUNDLE_DIR/.cwl_tmp/" \\
+toil-cwl-runner --singularity \\
+  --jobStore "$JOB_STORE" \\
+  --workDir "$WORK_DIR" \\
   --outdir "$BUNDLE_DIR/results" \\
   "$@" \\
   "workflows/${safeWorkflowName}.cwl" \\
   "${jobFile}" || status=$?
 
-if [ -d "$BUNDLE_DIR/.cwl_tmp" ]; then
-  find "$BUNDLE_DIR/.cwl_tmp" -depth -type d -empty -delete 2>/dev/null || true
+# Clean up the job store after a successful run
+if [ "$status" -eq 0 ] && [ -d "$JOB_STORE" ]; then
+  toil clean "$JOB_STORE" 2>/dev/null || true
+fi
+if [ -d "$WORK_DIR" ]; then
+  find "$WORK_DIR" -depth -type d -empty -delete 2>/dev/null || true
 fi
 exit "$status"
 `;
@@ -160,70 +176,82 @@ exit "$status"
 export const generateSlurmSh = (safeWorkflowName) => `#!/usr/bin/env bash
 #SBATCH --job-name=${safeWorkflowName}
 #SBATCH --output=slurm-%j.out
-#SBATCH --time=04:00:00
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
+#SBATCH --time=12:00:00
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=4G
 ##SBATCH --partition=CHANGE_ME
 ##SBATCH --account=CHANGE_ME
 #
-# SLURM job script. Submit from inside the unzipped bundle folder:
+# SLURM job script — Toil leader with native batch integration.
+# Submit from inside the unzipped bundle folder:
 #     sbatch slurm.sh
 #
+# This job runs the Toil leader, which submits each workflow step as its own
+# SLURM job with resources from the CWL ResourceRequirement hints. The leader
+# itself is lightweight (coordination only), so it needs minimal CPU and memory
+# but a long walltime since it waits for step jobs to complete.
+#
 # Before the first submission:
-#   1. Set the time, CPU and memory lines above for your data. They are placeholders.
+#   1. Adjust the walltime above if your workflow takes longer than 12 hours.
 #      Lines that start with "##SBATCH" are switched off; remove one "#" to use them.
-#   2. Edit the two lines below so that "singularity" and "cwltool" are available.
-#   3. Run  bash run_singularity.sh --prefetch  on the login node. Compute nodes
+#   2. Edit the two lines below so that "singularity" and "toil-cwl-runner" are available.
+#   3. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
 #      often have no internet access.
 
 # module load apptainer              # or: module load singularity
-# source ~/cwl-env/bin/activate      # the Python environment where cwltool is installed
+# source ~/toil-env/bin/activate     # the Python environment where toil[cwl] is installed
 
 set -euo pipefail
 
 cd "\${SLURM_SUBMIT_DIR:-$PWD}"
-if [ ! -f run_singularity.sh ]; then
-  echo "Error: run_singularity.sh is not in $PWD." >&2
+if [ ! -f run_workflow.sh ]; then
+  echo "Error: run_workflow.sh is not in $PWD." >&2
   echo "Submit this job from inside the unzipped bundle folder." >&2
   exit 1
 fi
 
-bash run_singularity.sh "$@"
+bash run_workflow.sh --batchSystem slurm "$@"
 `;
 
 export const generatePbs = (safeWorkflowName) => `#!/usr/bin/env bash
 #PBS -N ${safeWorkflowName}
 #PBS -o pbs-output.log
 #PBS -j oe
-#PBS -l walltime=04:00:00
-#PBS -l nodes=1:ppn=4
-#PBS -l mem=16gb
+#PBS -l walltime=12:00:00
+#PBS -l nodes=1:ppn=1
+#PBS -l mem=4gb
 ##PBS -q CHANGE_ME
 ##PBS -A CHANGE_ME
 #
-# PBS/Torque job script. Submit from inside the unzipped bundle folder:
+# PBS/Torque job script — Toil leader with native batch integration.
+# Submit from inside the unzipped bundle folder:
 #     qsub pbs.sh
 #
+# This job runs the Toil leader, which submits each workflow step as its own
+# PBS job with resources from the CWL ResourceRequirement hints. The leader
+# itself is lightweight (coordination only), so it needs minimal CPU and memory
+# but a long walltime since it waits for step jobs to complete.
+#
 # Before the first submission:
-#   1. Set the walltime, CPU and memory lines above for your data. They are placeholders.
+#   1. Adjust the walltime above if your workflow takes longer than 12 hours.
 #      Lines that start with "##PBS" are switched off; remove one "#" to use them.
-#   2. Edit the two lines below so that "singularity" and "cwltool" are available.
-#   3. Run  bash run_singularity.sh --prefetch  on the login node. Compute nodes
+#   2. Edit the two lines below so that "singularity" and "toil-cwl-runner" are available.
+#   3. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
 #      often have no internet access.
 
 # module load apptainer              # or: module load singularity
-# source ~/cwl-env/bin/activate      # the Python environment where cwltool is installed
+# source ~/toil-env/bin/activate     # the Python environment where toil[cwl] is installed
 
 set -euo pipefail
 
 cd "\${PBS_O_WORKDIR:-$PWD}"
-if [ ! -f run_singularity.sh ]; then
-  echo "Error: run_singularity.sh is not in $PWD." >&2
+if [ ! -f run_workflow.sh ]; then
+  echo "Error: run_workflow.sh is not in $PWD." >&2
   echo "Submit this job from inside the unzipped bundle folder." >&2
   exit 1
 fi
 
-bash run_singularity.sh "$@"
+bash run_workflow.sh --batchSystem torque "$@"
 `;
 
 export const generateSge = (safeWorkflowName) => `#!/usr/bin/env bash
@@ -231,34 +259,40 @@ export const generateSge = (safeWorkflowName) => `#!/usr/bin/env bash
 #$ -o sge-output.log
 #$ -j y
 #$ -cwd
-#$ -l h_rt=04:00:00
-#$ -pe smp 4
+#$ -l h_rt=12:00:00
+#$ -pe smp 1
 #$ -l h_vmem=4G
 ##$ -q CHANGE_ME
 ##$ -P CHANGE_ME
 #
-# SGE/UGE job script. Submit from inside the unzipped bundle folder:
+# SGE/UGE job script — Toil leader with native batch integration.
+# Submit from inside the unzipped bundle folder:
 #     qsub sge.sh
 #
+# This job runs the Toil leader, which submits each workflow step as its own
+# SGE job with resources from the CWL ResourceRequirement hints. The leader
+# itself is lightweight (coordination only), so it needs minimal CPU and memory
+# but a long walltime since it waits for step jobs to complete.
+#
 # Before the first submission:
-#   1. Set the runtime, CPU and memory lines above for your data. They are placeholders.
+#   1. Adjust the walltime above if your workflow takes longer than 12 hours.
 #      Lines that start with "##$" are switched off; remove one "#" to use them.
-#   2. Edit the two lines below so that "singularity" and "cwltool" are available.
-#   3. Run  bash run_singularity.sh --prefetch  on the login node. Compute nodes
+#   2. Edit the two lines below so that "singularity" and "toil-cwl-runner" are available.
+#   3. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
 #      often have no internet access.
 
 # module load apptainer              # or: module load singularity
-# source ~/cwl-env/bin/activate      # the Python environment where cwltool is installed
+# source ~/toil-env/bin/activate     # the Python environment where toil[cwl] is installed
 
 set -euo pipefail
 
-if [ ! -f run_singularity.sh ]; then
-  echo "Error: run_singularity.sh is not in $PWD." >&2
+if [ ! -f run_workflow.sh ]; then
+  echo "Error: run_workflow.sh is not in $PWD." >&2
   echo "Submit this job from inside the unzipped bundle folder." >&2
   exit 1
 fi
 
-bash run_singularity.sh "$@"
+bash run_workflow.sh --batchSystem grid_engine "$@"
 `;
 
 /* ====================================================================

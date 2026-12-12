@@ -21,7 +21,7 @@ const BIDSNodeComponent = ({ data, isScatterInherited, isGatherNode }) => {
                 nodeRef={nodeRef}
                 data={data}
                 className="node-io node-bids"
-                onDoubleClick={() => setShowIOPanel(true)}
+                onDoubleClick={() => data.onUpdateBIDS?.({ _openModal: true })}
                 flags={{ scatter: isScatterInherited, gather: isGatherNode, notes: data.notes, warning: !hasData }}
                 summary={
                     <span className="node-io-badge-text">
@@ -48,6 +48,9 @@ const BIDSNodeComponent = ({ data, isScatterInherited, isGatherNode }) => {
                             aria-expanded={infoTip.show}
                         >
                             Info
+                        </button>
+                        <button type="button" onClick={() => setShowIOPanel(true)}>
+                            Notes
                         </button>
                     </>
                 }

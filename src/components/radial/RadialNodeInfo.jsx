@@ -4,7 +4,7 @@ import { useStore } from 'reactflow';
 
 // The card is portaled out of the zoomed node, but stays anchored to it.
 export default function RadialNodeInfo({ tip, children }) {
-    const { iconRef, tooltipRef, updatePosition, pos, close } = tip;
+    const { iconRef, tooltipRef, updatePosition, pos } = tip;
     const viewport = useStore((state) => state.transform);
     useLayoutEffect(() => {
         const canvas = iconRef.current?.closest('.react-flow');
@@ -22,9 +22,6 @@ export default function RadialNodeInfo({ tip, children }) {
             className="workflow-tooltip radial-tool-info"
             style={{ ...pos, transform: pos.width ? undefined : 'translateY(-50%)' }}
         >
-            <button className="tooltip-close-btn" aria-label="Close tool information" onClick={close}>
-                &times;
-            </button>
             {children}
         </div>,
         document.body,

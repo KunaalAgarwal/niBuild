@@ -44,9 +44,10 @@ try {
     await page.locator('.react-flow__node[data-id="extract"] .radial-node-content').dblclick();
     const editor = page.locator('.pe-editor');
     await editor.getByRole('button', { name: /^›Optional|Optional.*11/ }).click();
-    await editor.getByRole('textbox', { name: 'frac', exact: true }).fill('0.42');
-    await editor.getByRole('button', { name: 'Save to workflow', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.pe-footer')?.textContent.includes('Saved to workflow'));
+    const fracInput = editor.getByRole('textbox', { name: 'frac', exact: true });
+    await fracInput.fill('0.42');
+    await fracInput.press('Tab');
+    await page.waitForTimeout(200);
     const changed = await call('nibuild_get_workflow', { workflowId: id });
     assert.equal(changed.graph.nodes.find((n) => n.id === 'extract').parameters.frac, 0.42);
     assert.equal(changed.workflow.revision, 3);
@@ -90,7 +91,8 @@ try {
             operations: [{ op: 'set_parameters', nodeId: 'extract', values: { frac: 0.66 }, unset: [] }],
         });
     }, id);
-    await editor.getByRole('button', { name: 'Save to workflow', exact: true }).click();
+    await frac.press('Tab');
+    await page.waitForTimeout(200);
     await peer.evaluate(() => window.releaseRevisionTestLock());
     const winningAgent = await peer.evaluate(() => window.racingEdit);
     assert.equal(winningAgent.revision, 4);

@@ -25,12 +25,21 @@ const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isG
                 nodeRef={nodeRef}
                 data={data}
                 className="node-io node-bids"
-                onDoubleClick={() => setShowIOPanel(true)}
                 flags={{ scatter: isScatterInherited, gather: isGatherNode, notes: data.notes }}
                 actions={
-                    <button type="button" ref={infoTip.iconRef} onClick={infoTip.onClick} aria-expanded={infoTip.show}>
-                        Info
-                    </button>
+                    <>
+                        <button
+                            type="button"
+                            ref={infoTip.iconRef}
+                            onClick={infoTip.onClick}
+                            aria-expanded={infoTip.show}
+                        >
+                            Info
+                        </button>
+                        <button type="button" onClick={() => setShowIOPanel(true)}>
+                            Notes
+                        </button>
+                    </>
                 }
             />
 

@@ -57,6 +57,7 @@ function WorkflowCanvas({
     onRedo,
     canUndo,
     canRedo,
+    agentPairing,
 }) {
     const { customWorkflows } = useCustomWorkflowsContext();
     const reactFlowWrapper = useRef(null);
@@ -317,10 +318,13 @@ function WorkflowCanvas({
     }, [reactFlowInstance]);
 
     // Generic node data updater — applies a transform function to a single node's data.
-    const updateNodeData = (nodeId, transform) => {
-        setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, data: transform(n.data) } : n)));
-        markForSync();
-    };
+    const updateNodeData = useCallback(
+        (nodeId, transform) => {
+            setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, data: transform(n.data) } : n)));
+            markForSync();
+        },
+        [setNodes, markForSync],
+    );
 
     // BIDS still saves through the canvas. Tool parameter saves go directly to the workspace.
     const bidsNodeIdsKey = useMemo(
@@ -377,6 +381,23 @@ function WorkflowCanvas({
             selectedOutputs: u.selectedOutputs,
         }));
     handleOutputNodeUpdateRef.current = handleOutputNodeUpdate;
+
+    const paramNodeIdsKey = useMemo(
+        () =>
+            nodes
+                .filter((n) => !n.data?.isDummy)
+                .map((n) => n.id)
+                .sort()
+                .join(','),
+        [nodes],
+    );
+    useEffect(() => {
+        const ids = paramNodeIdsKey ? paramNodeIdsKey.split(',') : [];
+        const cleanups = ids.map((nid) =>
+            registerSaveHandler('tool-params', nid, (transform) => updateNodeData(nid, transform)),
+        );
+        return () => cleanups.forEach((c) => c && c());
+    }, [paramNodeIdsKey, registerSaveHandler, updateNodeData]);
 
     // Forward declaration: filled in after `expandPipelineNode` is returned
     // from useCanvasDrop below. Used by the pipeline wrapper's Expand button.
@@ -699,6 +720,7 @@ function WorkflowCanvas({
                                     >
                                         Clear All
                                     </button>
+                                    {agentPairing}
                                 </div>
                             </ReactFlow>
                         </WiredInputsContext.Provider>

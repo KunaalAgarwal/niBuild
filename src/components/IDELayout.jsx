@@ -95,7 +95,6 @@ function IDELayout({
     // its slot to false on selected-node change or unmount. Tool nodes never
     // raise the Parameters marker (their edits are saved as they are made);
     // it is raised by the custom workflow panel, which still has a Save button.
-    const [sidebarParamsDirty, setSidebarParamsDirty] = useState(false);
     const [editingTab, setEditingTab] = useState(null);
     const [editingName, setEditingName] = useState('');
     // Drag-and-drop tab reordering — local UI state, doesn't persist.
@@ -583,13 +582,6 @@ function IDELayout({
                                             }
                                         >
                                             Parameters
-                                            {sidebarParamsDirty && !paramsDisabled && (
-                                                <span
-                                                    className="ide-sidebar-tab-dot"
-                                                    title="Unsaved changes"
-                                                    aria-label="Unsaved changes"
-                                                />
-                                            )}
                                         </span>
                                         <span
                                             className={`ide-sidebar-tab ide-sidebar-tab-staged${activeSidebarTab === 'staged' ? ' active' : ''}${stagedDisabled ? ' disabled' : ''}`}
@@ -610,11 +602,7 @@ function IDELayout({
                                     </div>
                                     <div className="ide-sidebar-content">
                                         {activeSidebarTab === 'params' && !paramsDisabled ? (
-                                            <SidebarParamContent
-                                                workspace={activeWorkspace}
-                                                nodeId={paramsNodeId}
-                                                onDirtyChange={setSidebarParamsDirty}
-                                            />
+                                            <SidebarParamContent workspace={activeWorkspace} nodeId={paramsNodeId} />
                                         ) : activeSidebarTab === 'staged' && !stagedDisabled ? (
                                             <SidebarStagedChangesContent
                                                 workspace={activeWorkspace}

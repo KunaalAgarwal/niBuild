@@ -79,14 +79,23 @@ function readCanvasNode(node, context) {
     }
     if (d.isPipeline) return { ...base, kind: 'pipeline', pipelineId: d.pipelineId, options: d.pipelineOptions || {} };
     if (d._gap) {
-        const def = Object.values(PIPELINE_DEFINITIONS).find((p) => p.nodes.some((s) => s._gap && s.label === d.label));
-        const step = def?.nodes.find((s) => s._gap && s.label === d.label && (!d.stage || s.stage === d.stage));
-        if (!step && !d.gapStepId) throw graphError('Could not identify the pipeline gap ' + d.label);
+        // A step of an expanded pipeline records which step and pipeline it is
+        // (pipelineMember, see utils/pipelineGraph.js). Without that record the
+        // label and stage have to identify it, though steps can share both.
+        const stepId = d.gapStepId ?? d.pipelineMember?.stepId;
+        const definitions = Object.values(PIPELINE_DEFINITIONS);
+        const labelled = (s) => s._gap && s.label === d.label;
+        const def =
+            (stepId && definitions.find((p) => p.nodes.some((s) => s._gap && s.id === stepId))) ||
+            definitions.find((p) => p.nodes.some(labelled));
+        const step = def?.nodes.find((s) => labelled(s) && (!d.stage || s.stage === d.stage));
+        const pipelineId = d.pipelineId ?? d.pipelineMember?.collapsed?.pipelineId ?? def?.id;
+        if (!pipelineId || !(stepId ?? step)) throw graphError('Could not identify the pipeline gap ' + d.label);
         return {
             ...base,
             kind: 'pipeline_gap',
-            pipelineId: d.pipelineId ?? def.id,
-            stepId: d.gapStepId ?? step.id,
+            pipelineId,
+            stepId: stepId ?? step.id,
             ...pick(d, ['parameters', 'scatterInputs', 'scatterMethod', 'stage']),
         };
     }

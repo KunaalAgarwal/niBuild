@@ -37,6 +37,21 @@ All nine requested tools were checked with the real Codex MCP client. The tests 
 | BIDS, templates, pipelines and saved custom nodes | Browser, domain, Python resolver and CWL tests | Scoped BIDS inventories returned metadata, including previews. Two dataset roots, directory inputs, escaped labels and a standard template resolved from one downloaded crate. A nested selected output survived export. Missing template assets failed explicitly. Pinned custom copies, collapsed/expanded pipeline data and diagnostics survived graph conversion. |
 | Compiler regression | Production compiler and the nine existing workflow fixtures | All nine matched the reference compiler output and all nine passed the repository's CWL validation suite. |
 
+## Re-run after merging the features branch
+
+The features branch removed Docker execution from the crate, moved the Output node's choices from a dialog to the sidebar, and added editing of pipeline steps. After that merge the editor compiles with its own compiler again, while the API and MCP keep the validating path. Both use one crate builder. The checks below ran on December 11, 2026 against a loopback development server and relay, with an installed Chrome driven through `playwright-core`.
+
+| Check | Result |
+| --- | --- |
+| `test_domain.mjs`, `test_arguments.mjs`, `test_bids_resolver.py` | Passed. `test_domain.mjs` gained cases for pipeline steps kept on a canvas written back from a revision, unwrapped steps read by exact ID, several Output nodes, exact `select_outputs`, and a custom instance's nested output in both compilers. |
+| `relay/test.mjs`, `relay/consent-browser.test.mjs` | Passed. The optional Python SDK and Claude Code cases in `relay/test.mjs` were skipped. |
+| `test_revisions.mjs`, `test_browser_scope.mjs`, `test_canvas_revisions.mjs`, `test_fault_recovery.mjs` | Passed. |
+| `test_browser_templates.mjs`, `test_browser_bids.mjs`, `test_browser_crates.mjs`, `test_browser_outputs.mjs` | Passed. The GUI crate from the editor's compiler and the API crate matched in CWL and job, and both passed `cwltool --validate`. |
+| `test_workflow_generation.sh` | All nine fixtures generated and passed `cwltool --validate`. |
+| `test_codex_canvas.mjs` with `milestone2_bet.mjs`, `relay/claude-consent.test.mjs` | Not re-run. `milestone2_bet.mjs` was updated for the sidebar Output panel without being executed. |
+
+The tests changed in three places. The Output node's choices are opened through the sidebar **Parameters** tab, where each click is saved at once. The BIDS test calls `resolve_bids.py` and `cwltool --validate` directly, because the crate no longer has `run.sh`. Waits for the Parameters editor's save look for **Up to date**, because the editor no longer shows **Saved to workflow**.
+
 ## Reproduce
 
 Use the [development relay instructions](../relay/README.md). The GUI defaults to `http://127.0.0.1:5173/niBuild/` for the tests and the relay to `http://127.0.0.1:7345`. Set `NIBUILD_URL` and `NIBUILD_TEST_RELAY` for other ports and update the server origin allowlist accordingly. Local verification requires Node, Playwright/Chromium, Python, and `cwltool`. The client checks additionally require the relevant installed CLI. These are developer test dependencies.
@@ -61,8 +76,8 @@ bash utils/workflow_tests/test_workflow_generation.sh
 
 Set `NIBUILD_SMOKE_ONLY=1` to run only the original Codex smoke check. Set `NIBUILD_TEST_EVIDENCE_DIR` to keep the downloaded Milestone 2 ZIP and its JSON receipt after the full Codex check.
 
-Set `PLAYWRIGHT_MODULE` to a Playwright installation outside the repository if needed. Set `MCP_TEST_CLAUDE` and `MCP_TEST_PYTHON` to the CLI and SDK-enabled interpreter to enable those optional relay tests. See the [relay test notes](../relay/README.md) for the consent test and Chrome executable options. For a local wire observation, start the relay with `node --require ./relay/trace-test-protocol.cjs relay/server.mjs`. Its test observer reports only the protocol revision of completed tool calls.
+Set `PLAYWRIGHT_MODULE` to a Playwright installation outside the repository if needed. Without a Playwright-managed Chromium, set `CHROME_BIN` to an installed Chrome for the tests that launch their own browser, and `CDP_URL` to a running Chrome's debugging address for the tests that use `utils/radial_tests/browser.mjs`. Set `MCP_TEST_CLAUDE` and `MCP_TEST_PYTHON` to the CLI and SDK-enabled interpreter to enable those optional relay tests. See the [relay test notes](../relay/README.md) for the consent test and Chrome executable options. For a local wire observation, start the relay with `node --require ./relay/trace-test-protocol.cjs relay/server.mjs`. Its test observer reports only the protocol revision of completed tool calls.
 
 ## Boundaries
 
-An incomplete catalog definition can be placed, saved and expanded. For example, the bundled fMRIPrep definition contains gaps and an `out_file` mapping that does not match the referenced wrapper. Validation identifies these in the graph and prevents exporting invalid CWL. The deployment currently serves grants from one relay process. A relay restart requires fresh pairing. A browser closing after commit can lose a reply, which is why mutations require stable request IDs.
+An incomplete catalog definition can be placed, saved and expanded. For example, the bundled fMRIPrep definition contains gaps and an `out_file` mapping that does not match the referenced wrapper. Validation identifies these in the graph and prevents exporting invalid CWL through the API and MCP. The editor's **Generate** button does not run that validation, so a canvas holding fMRIPrep exports CWL that `cwltool --validate` rejects. An agent reads a collapsed pipeline as its definition, without steps the researcher edited, and the editor cannot collapse steps that `expand_pipeline` produced. The deployment currently serves grants from one relay process. A relay restart requires fresh pairing. A browser closing after commit can lose a reply, which is why mutations require stable request IDs.

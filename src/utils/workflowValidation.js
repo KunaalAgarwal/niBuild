@@ -206,13 +206,12 @@ export function computeWorkflowIO(nodes, edges) {
         }
     }
 
-    const outputNodes = nodes.filter((n) => n.data?.isOutputNode);
+    const configuredOutputNodes = nodes.filter((n) => n.data?.isOutputNode && n.data?.selectedOutputs);
     const outputs = [];
 
-    if (outputNodes.length > 0) {
-        for (const outNode of outputNodes) {
-            const selected = outNode.data?.selectedOutputs;
-            if (!selected) continue;
+    if (configuredOutputNodes.length > 0) {
+        for (const outNode of configuredOutputNodes) {
+            const selected = outNode.data.selectedOutputs;
             for (const [key, isSelected] of Object.entries(selected)) {
                 if (!isSelected) continue;
                 const [srcNodeId, outputName] = key.split('/');
@@ -232,10 +231,11 @@ export function computeWorkflowIO(nodes, edges) {
             }
         }
     } else {
+        const dummyIds = new Set(nodes.filter((n) => n.data?.isDummy).map((n) => n.id));
         for (const node of nodes) {
-            const hasOutgoing = (outgoingEdges.get(node.id) || []).length > 0;
-            if (hasOutgoing) continue;
             if (node.data?.isDummy && !node.data?.isBIDS) continue;
+            const hasNonDummyOutgoing = (outgoingEdges.get(node.id) || []).some((e) => !dummyIds.has(e.target));
+            if (hasNonDummyOutgoing) continue;
 
             const io = getToolIO(node.data);
             if (!io || io.isGeneric) continue;

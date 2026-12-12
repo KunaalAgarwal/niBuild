@@ -82,7 +82,6 @@ function App() {
         addNewWorkspaceWithData,
         clearCurrentWorkspace,
         updateCurrentWorkspaceItems,
-        commitParameters,
         removeCurrentWorkspace,
         removeWorkspace,
         renameWorkspace,
@@ -204,16 +203,6 @@ function App() {
         if (cwlReady) authoring.observe(workspaces, customWorkflows);
     }, [authoring, cwlReady, workspaces, customWorkflows]);
     useEffect(() => authoring.listen(), [authoring]);
-    const commitCanvasParameters = useCallback(
-        (workspace, node, data) => {
-            // commitParameters flushes the GUI update and the layout effect that
-            // schedules its revision. Keep the parameter draft until that write wins.
-            commitParameters(workspace, node, data);
-            return authoring.whenPersisted(workspace.id);
-        },
-        [authoring, commitParameters],
-    );
-
     // Preload all CWL files on mount so getToolConfigSync() works synchronously
     useEffect(() => {
         const cwlPaths = Object.values(TOOL_ANNOTATIONS)
@@ -906,25 +895,7 @@ function App() {
     );
 
     return (
-        <ParameterProvider commit={commitCanvasParameters} ready={cwlReady} workspaces={workspaces}>
-            <AgentPairing
-                authoring={authoring}
-                workspaceId={pairingWorkspace?.id}
-                workspaceName={pairingWorkspace?.name || 'Untitled workflow'}
-                historical={
-                    !!pairingWorkspace?.authoringVersions && !currentVersions(pairingWorkspace.authoringVersions)
-                }
-                onOpenWorkspace={(id) => {
-                    // A historical copy is installed during an async request. Read the
-                    // latest workspace list before opening its newly created tab.
-                    const index = authoringBindings.current.workspaces.findIndex((ws) => ws.id === id);
-                    if (index === -1) return false;
-                    setCurrentWorkspace(index);
-                    setActiveTabKey('ws-' + id);
-                    return true;
-                }}
-                ready={cwlReady}
-            />
+        <ParameterProvider ready={cwlReady} workspaces={workspaces}>
             <IDELayout
                 onNewWorkspace={handleNewWorkspace}
                 onGenerateWorkflow={() => generateWorkflow(getWorkflowData, currentName)}
@@ -987,6 +958,27 @@ function App() {
                             onRedo={redo}
                             canUndo={canUndo}
                             canRedo={canRedo}
+                            agentPairing={
+                                <AgentPairing
+                                    authoring={authoring}
+                                    workspaceId={pairingWorkspace?.id}
+                                    workspaceName={pairingWorkspace?.name || 'Untitled workflow'}
+                                    historical={
+                                        !!pairingWorkspace?.authoringVersions &&
+                                        !currentVersions(pairingWorkspace.authoringVersions)
+                                    }
+                                    onOpenWorkspace={(id) => {
+                                        const index = authoringBindings.current.workspaces.findIndex(
+                                            (ws) => ws.id === id,
+                                        );
+                                        if (index === -1) return false;
+                                        setCurrentWorkspace(index);
+                                        setActiveTabKey('ws-' + id);
+                                        return true;
+                                    }}
+                                    ready={cwlReady}
+                                />
+                            }
                         />
                     ) : (
                         <div className="ide-loading-placeholder">Loading tool definitions…</div>

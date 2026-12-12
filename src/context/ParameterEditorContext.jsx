@@ -5,8 +5,6 @@ const fresh = () => ({
     edits: {},
     ui: { open: { Required: true }, query: '', changed: false },
     error: null,
-    saved: false,
-    closing: false,
 });
 function createDraftStore() {
     const entries = new Map();
@@ -21,25 +19,15 @@ function createDraftStore() {
     }
     return { entries, get, update };
 }
-export function ParameterProvider({ children, commit, ready, workspaces }) {
+export function ParameterProvider({ children, ready, workspaces }) {
     const [store] = useState(createDraftStore);
-    useEffect(() => {
-        const guard = (e) => {
-            if ([...store.entries.values()].some((v) => Object.keys(v.state.edits).length)) {
-                e.preventDefault();
-                e.returnValue = '';
-            }
-        };
-        window.addEventListener('beforeunload', guard);
-        return () => window.removeEventListener('beforeunload', guard);
-    }, [store]);
     useEffect(() => {
         for (const key of store.entries.keys()) {
             const [ws, id] = JSON.parse(key);
             if (!workspaces.find((w) => w.id === ws)?.nodes.some((n) => n.id === id)) store.entries.delete(key);
         }
     }, [store, workspaces]);
-    return <Context.Provider value={{ store, commit, ready }}>{children}</Context.Provider>;
+    return <Context.Provider value={{ store, ready }}>{children}</Context.Provider>;
 }
 export const useParameterService = () => useContext(Context);
 export function useParameterDraft(key) {

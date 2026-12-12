@@ -1,77 +1,26 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { getToolConfigSync } from '../utils/toolRegistry.js';
+import { outputChoices, initialOutputChoices } from '../authoring/outputChoices.js';
 import { useAuxTabsContext } from '../context/AuxTabContext.jsx';
 import '../styles/outputConfigPanel.css';
 
-function discoverUpstreamNodes(outputNodeId, allNodes, allEdges) {
-    const nodeMap = new Map(allNodes.map((n) => [n.id, n]));
-    const reverseAdj = new Map();
-    for (const edge of allEdges) {
-        if (!reverseAdj.has(edge.target)) reverseAdj.set(edge.target, []);
-        reverseAdj.get(edge.target).push(edge.source);
+/**
+ * The outputs a node offers, under the names the authoring API and CWL
+ * generation resolve (an output of a custom workflow's step is
+ * "<step id>/<output>"). Empty for a node that has no outputs to export.
+ */
+function nodeOutputChoices(node) {
+    try {
+        return outputChoices(node);
+    } catch {
+        return [];
     }
-    const visited = new Set();
-    const upstreamNodes = [];
-    const queue = [outputNodeId];
-    visited.add(outputNodeId);
-    while (queue.length > 0) {
-        const currentId = queue.shift();
-        const sourceIds = reverseAdj.get(currentId) || [];
-        for (const sourceId of sourceIds) {
-            if (visited.has(sourceId)) continue;
-            visited.add(sourceId);
-            const sourceNode = nodeMap.get(sourceId);
-            if (!sourceNode) continue;
-            if (!sourceNode.data?.isDummy) upstreamNodes.push(sourceNode);
-            queue.push(sourceId);
-        }
-    }
-    return upstreamNodes;
-}
-
-function getNodeOutputs(nodeData) {
-    if (nodeData.isCustomWorkflow && nodeData.internalNodes) {
-        const { internalNodes = [], internalEdges = [] } = nodeData;
-        const nonDummyNodes = internalNodes.filter((n) => !n.isDummy);
-        const consumedOutputs = new Set();
-        for (const edge of internalEdges) {
-            const srcNode = internalNodes.find((n) => n.id === edge.source);
-            const tgtNode = internalNodes.find((n) => n.id === edge.target);
-            if (srcNode && tgtNode && !srcNode.isDummy && !tgtNode.isDummy) {
-                for (const m of edge.data?.mappings || []) {
-                    consumedOutputs.add(`${edge.source}/${m.sourceOutput}`);
-                }
-            }
-        }
-        const outputs = [];
-        nonDummyNodes.forEach((node) => {
-            const tool = getToolConfigSync(node.label);
-            if (!tool) return;
-            Object.entries(tool.outputs).forEach(([name, def]) => {
-                const namespacedName = `${node.id}/${name}`;
-                if (consumedOutputs.has(namespacedName)) return;
-                outputs.push({ name, type: def.type || 'File', label: def.label || name, group: node.label });
-            });
-        });
-        return outputs;
-    }
-    const tool = getToolConfigSync(nodeData.label);
-    if (!tool) return [{ name: 'output', type: 'File', label: 'Output' }];
-    return Object.entries(tool.outputs).map(([name, def]) => ({
-        name,
-        type: def.type || 'File',
-        label: def.label || name,
-    }));
 }
 
 export default function OutputConfigPanel({ workspace, nodeId }) {
     const { invokeSaveHandler } = useAuxTabsContext();
     const [selections, setSelections] = useState({});
 
-    const node = useMemo(
-        () => (workspace?.nodes || []).find((n) => n.id === nodeId),
-        [workspace, nodeId],
-    );
+    const node = useMemo(() => (workspace?.nodes || []).find((n) => n.id === nodeId), [workspace, nodeId]);
     const allNodes = useMemo(() => workspace?.nodes || [], [workspace]);
     const allEdges = useMemo(() => workspace?.edges || [], [workspace]);
     const scatteredNodeIds = useMemo(() => {
@@ -82,29 +31,47 @@ export default function OutputConfigPanel({ workspace, nodeId }) {
         return ids;
     }, [allNodes]);
 
+    const existing = node?.data?.selectedOutputs;
+
+    const isWired = useMemo(() => allEdges.some((e) => e.target === nodeId), [allEdges, nodeId]);
+
+    const terminalNodeIds = useMemo(() => {
+        const dummyIds = new Set(allNodes.filter((n) => n.data?.isDummy).map((n) => n.id));
+        const hasNonDummyOutgoing = new Set();
+        for (const e of allEdges) {
+            if (!dummyIds.has(e.source) && !dummyIds.has(e.target)) hasNonDummyOutgoing.add(e.source);
+        }
+        return new Set(allNodes.filter((n) => !n.data?.isDummy && !hasNonDummyOutgoing.has(n.id)).map((n) => n.id));
+    }, [allNodes, allEdges]);
+
     const upstreamData = useMemo(() => {
         if (!nodeId) return [];
-        const upstreamNodes = discoverUpstreamNodes(nodeId, allNodes, allEdges);
-        return upstreamNodes.map((n) => ({
-            nodeId: n.id,
-            label: n.data.displayLabel || n.data.label,
-            isCustomWorkflow: n.data.isCustomWorkflow || false,
-            isScattered: scatteredNodeIds.has(n.id),
-            outputs: getNodeOutputs(n.data),
-        }));
-    }, [nodeId, allNodes, allEdges, scatteredNodeIds]);
+        if (!isWired && existing == null) return [];
+        return allNodes
+            .filter((n) => !n.data?.isDummy)
+            .map((n) => ({
+                nodeId: n.id,
+                label: n.data.displayLabel || n.data.label,
+                isCustomWorkflow: n.data.isCustomWorkflow || false,
+                isScattered: scatteredNodeIds.has(n.id),
+                outputs: nodeOutputChoices(n),
+            }));
+    }, [nodeId, allNodes, scatteredNodeIds, existing, isWired]);
 
     useEffect(() => {
-        const existing = node?.data?.selectedOutputs;
-        const next = {};
-        for (const group of upstreamData) {
-            for (const output of group.outputs) {
-                const key = `${group.nodeId}/${output.name}`;
-                next[key] = existing ? existing[key] !== false : true;
+        if (existing != null) {
+            setSelections(initialOutputChoices(upstreamData, existing));
+        } else {
+            const defaults = {};
+            for (const group of upstreamData) {
+                const isTerminal = terminalNodeIds.has(group.nodeId);
+                for (const output of group.outputs) {
+                    defaults[`${group.nodeId}/${output.name}`] = isTerminal;
+                }
             }
+            setSelections(defaults);
         }
-        setSelections(next);
-    }, [nodeId, upstreamData, node?.data?.selectedOutputs]);
+    }, [nodeId, upstreamData, existing, terminalNodeIds]);
 
     const persist = useCallback(
         (next) => {

@@ -170,9 +170,9 @@ const HISTORY_LIMIT = 50;
 // Snapshot a workspace's pre-change { nodes, edges } onto its undo stack and
 // clear the redo stack — a fresh canvas action invalidates any redo branch.
 // Keyed by workspace id so each tab keeps an independent history.
-function pushHistory(history, ws, parameterEdit) {
+function pushHistory(history, ws) {
     const prev = history[ws.id] || { past: [], future: [] };
-    const past = [...prev.past, { nodes: ws.nodes, edges: ws.edges, parameterEdit }].slice(-HISTORY_LIMIT);
+    const past = [...prev.past, { nodes: ws.nodes, edges: ws.edges }].slice(-HISTORY_LIMIT);
     return { ...history, [ws.id]: { past, future: [] } };
 }
 
@@ -212,22 +212,6 @@ function structureChanged(prevNodes, prevEdges, nextNodes, nextEdges) {
 // live data, so settings edited since the snapshot was taken are not rolled
 // back; a node or edge the snapshot brings back returns as it was when removed.
 function restoreStructure(ws, snapshot) {
-    if (snapshot.parameterEdit) {
-        const { id, keys } = snapshot.parameterEdit;
-        const saved = snapshot.nodes.find((n) => n.id === id)?.data;
-        return {
-            nodes: ws.nodes.map((n) => {
-                if (n.id !== id || !saved) return n;
-                const data = { ...n.data };
-                for (const key of keys) {
-                    if (Object.hasOwn(saved, key)) data[key] = saved[key];
-                    else delete data[key];
-                }
-                return { ...n, data };
-            }),
-            edges: ws.edges,
-        };
-    }
     const liveNodeById = new Map(ws.nodes.map((n) => [n.id, n]));
     const nodes = snapshot.nodes.map((snapNode) => {
         const live = liveNodeById.get(snapNode.id);
@@ -325,29 +309,6 @@ function workspaceReducer(state, action) {
             const history =
                 ws && (ws.nodes.length > 0 || ws.edges.length > 0) ? pushHistory(state.history, ws) : state.history;
             return { ...state, workspaces: updated, history };
-        }
-        case 'COMMIT_PARAMETERS': {
-            const { workspace, node, data } = action;
-            const ws = state.workspaces.find((w) => w.id === workspace.id);
-            if (!ws || ws.nodes !== workspace.nodes || ws.edges !== workspace.edges) return state;
-            return {
-                ...state,
-                history: pushHistory(state.history, ws, {
-                    id: node.id,
-                    keys: [...new Set([...Object.keys(node.data), ...Object.keys(data)])].filter(
-                        (k) => node.data[k] !== data[k],
-                    ),
-                }),
-                workspaces: state.workspaces.map((w) =>
-                    w === ws
-                        ? {
-                              ...ws,
-                              nodes: ws.nodes.map((n) => (n.id === node.id ? { ...n, data } : n)),
-                              syncVersion: (ws.syncVersion || 0) + 1,
-                          }
-                        : w,
-                ),
-            };
         }
         case 'UPDATE_CURRENT_ITEMS': {
             const { newItems, workspaceId, syncVersion } = action;
@@ -523,10 +484,7 @@ function workspaceReducer(state, action) {
             if (!wsHist || wsHist.past.length === 0) return state;
             const snapshot = wsHist.past[wsHist.past.length - 1];
             const past = wsHist.past.slice(0, -1);
-            const future = [
-                { nodes: ws.nodes, edges: ws.edges, parameterEdit: snapshot.parameterEdit },
-                ...wsHist.future,
-            ].slice(0, HISTORY_LIMIT);
+            const future = [{ nodes: ws.nodes, edges: ws.edges }, ...wsHist.future].slice(0, HISTORY_LIMIT);
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
                 ...ws,
@@ -544,10 +502,7 @@ function workspaceReducer(state, action) {
             if (!wsHist || wsHist.future.length === 0) return state;
             const snapshot = wsHist.future[0];
             const future = wsHist.future.slice(1);
-            const past = [
-                ...wsHist.past,
-                { nodes: ws.nodes, edges: ws.edges, parameterEdit: snapshot.parameterEdit },
-            ].slice(-HISTORY_LIMIT);
+            const past = [...wsHist.past, { nodes: ws.nodes, edges: ws.edges }].slice(-HISTORY_LIMIT);
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
                 ...ws,
@@ -566,15 +521,6 @@ export function useWorkspaces() {
 
     const latest = useRef(state);
     latest.current = state;
-    const commitParameters = useCallback((workspace, node, data) => {
-        flushSync(() => dispatch({ type: 'COMMIT_PARAMETERS', workspace, node, data }));
-        if (
-            latest.current.workspaces.find((w) => w.id === workspace.id)?.nodes.find((n) => n.id === node.id)?.data !==
-            data
-        )
-            throw Error('The workspace changed during save. Review the current values and try again.');
-    }, []);
-
     // Debounced localStorage writes (300ms delay prevents main thread blocking)
     useDebouncedStorage('workspaces', state.workspaces, 300);
     useDebouncedStorage('currentWorkspace', state.currentIndex, 300);
@@ -636,7 +582,6 @@ export function useWorkspaces() {
 
     return {
         installAuthoringSnapshot,
-        commitParameters,
         workspaces: state.workspaces,
         currentWorkspace: state.currentIndex,
         setCurrentWorkspace,

@@ -44,6 +44,15 @@ export async function checkCrate(bytes, temporary, id) {
         job: YAML.load(await archive.file(job).async('string')),
     };
 }
+// The Output node's choices are in the sidebar: select the node, then open
+// Parameters. Each click in the panel is saved at once. There is no Save button.
+export async function openOutputPanel(page, node) {
+    await node.locator('.radial-node-content').click();
+    await page.locator('.ide-sidebar-tab:not(.disabled)').filter({ hasText: 'Parameters' }).click();
+    const panel = page.locator('.output-config-panel');
+    await panel.waitFor();
+    return panel;
+}
 async function drop(page, name, x, y = 180) {
     await page.getByPlaceholder('Search tools').fill(name);
     const item = page
@@ -77,24 +86,29 @@ export async function guiBetCrate(gui, frac, { selectBrain = false } = {}) {
         await output.waitFor();
         await port(gui, bet, 'outputs', 'brain_extraction');
         await port(gui, output, 'inputs', 'data');
-        await output.hover();
-        await output.getByRole('button', { name: /^Config/ }).click();
-        const dialog = gui.getByRole('dialog').filter({ hasText: 'Configure Workflow Outputs' });
-        await dialog.getByRole('button', { name: 'Select None' }).click();
-        await dialog.getByText('brain_extraction', { exact: true }).click();
-        await dialog.getByRole('button', { name: 'Save (1)', exact: true }).click();
-        await dialog.waitFor({ state: 'hidden' });
-        await input.locator('.radial-node-content').dblclick();
-        const details = gui.getByRole('dialog', { name: 'Node details' });
+        const panel = await openOutputPanel(gui, output);
+        await panel.getByRole('button', { name: 'Select None' }).click();
+        await panel.getByText('brain_extraction', { exact: true }).click();
+        await panel
+            .locator('.output-config-count')
+            .filter({ hasText: /^1 of / })
+            .waitFor();
+        await input.hover();
+        await input.getByRole('button', { name: 'Notes' }).click();
+        const details = gui.getByRole('dialog', { name: 'Node notes' });
         await details.getByLabel('Name', { exact: true }).fill('T1');
-        await details.getByRole('button', { name: 'Save', exact: true }).click();
+        await gui.locator('.react-flow__pane').click({ position: { x: 10, y: 10 } });
     }
     await bet.locator('.radial-node-content').dblclick();
     const editor = gui.locator('.pe-editor');
-    await editor.getByRole('textbox', { name: 'output', exact: true }).fill('brain');
+    const outputField = editor.getByRole('textbox', { name: 'output', exact: true });
+    await outputField.fill('brain');
+    await outputField.press('Tab');
     await editor.getByRole('button', { name: /^›Optional|Optional.*11/ }).click();
-    await editor.locator('[data-field="frac"] input').first().fill(String(frac));
-    await editor.getByRole('button', { name: 'Save to workflow', exact: true }).click();
-    await gui.waitForFunction(() => document.querySelector('.pe-footer')?.textContent.includes('Saved to workflow'));
+    const fracField = editor.locator('[data-field="frac"] input').first();
+    await fracField.fill(String(frac));
+    await fracField.press('Tab');
+    // Brief wait for the blur-commit to propagate to the workspace.
+    await gui.waitForTimeout(200);
     return await download(gui, () => gui.getByTitle('Generate workflow', { exact: true }).click());
 }
