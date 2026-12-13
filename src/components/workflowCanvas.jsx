@@ -254,10 +254,14 @@ function WorkflowCanvas({
                                 Object.assign(restoredData, {
                                     label: saved.name,
                                     internalNodes:
-                                        currentInternal === savedInternal
-                                            ? restoredData.internalNodes
-                                            : structuredClone(saved.nodes),
-                                    internalEdges: structuredClone(saved.edges),
+                                        currentInternal !== savedInternal
+                                            ? structuredClone(saved.nodes)
+                                            : restoredData.internalNodes,
+                                    internalEdges:
+                                        JSON.stringify(restoredData.internalEdges || []) !==
+                                        JSON.stringify(saved.edges || [])
+                                            ? structuredClone(saved.edges)
+                                            : restoredData.internalEdges,
                                     boundaryNodes: { ...saved.boundaryNodes },
                                     hasValidationWarnings: saved.hasValidationWarnings,
                                 });
@@ -539,6 +543,12 @@ function WorkflowCanvas({
                 ...(d.isBIDS ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(newId, updates) } : {}),
                 ...(d.isCustomWorkflow
                     ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(newId, updates) }
+                    : {}),
+                ...(d.isPipeline
+                    ? {
+                          onExpand: () => handlePipelineExpand(newId),
+                          onOpenOptions: () => handlePipelineOpenOptions(newId),
+                      }
                     : {}),
                 onSaveIO: d.isDummy ? (data2) => handleIONodeUpdate(newId, data2) : null,
             };

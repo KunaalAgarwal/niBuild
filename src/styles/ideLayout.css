@@ -893,11 +893,6 @@
    Permanent Workflow Manager tab (leftmost, non-closeable)
    ============================================================ */
 
-.ide-tab-icon {
-    flex-shrink: 0;
-    /* color comes from .ide-tab via currentColor on the SVG stroke. */
-}
-
 /* While Workflow Manager is the active tab, lock the side panels collapsed:
    prevent the user from expanding them via the collapsed strip or by
    dragging resize handles. The utility bar stays interactive so errors

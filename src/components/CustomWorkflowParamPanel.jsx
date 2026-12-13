@@ -89,9 +89,7 @@ function computeNodeFormState(node, internalNodes, internalEdges) {
 
 /**
  * CustomWorkflowParamPanel — reusable composite-node param editor. Renders as a sidebar
- * tab and as a full aux tab. (A modal-wrapped variant existed during the redesign but has
- * been removed; the `mode` prop's 'modal' branch is now dead code, slated for a future
- * cleanup pass.)
+ * tab and as a full aux tab.
  *
  * `initialDraft` (optional) — when provided (from Expand-to-tab), seeds all state at once.
  * Otherwise the panel initializes from `internalNodes[0]`.
@@ -109,7 +107,6 @@ const CustomWorkflowParamPanel = forwardRef(function CustomWorkflowParamPanel(
         onCancel,
         onExpand = null,
         onDirtyChange = null,
-        mode = 'modal',
     },
     ref,
 ) {
@@ -530,18 +527,16 @@ const CustomWorkflowParamPanel = forwardRef(function CustomWorkflowParamPanel(
 
     if (!currentNode) return null;
 
-    const wrapperClass = `custom-workflow-param-panel${mode === 'tab' ? ' custom-workflow-param-panel--tab' : ''}`;
+    const wrapperClass = 'custom-workflow-param-panel custom-workflow-param-panel--tab';
 
     return (
         <div className={wrapperClass}>
             <div className="custom-workflow-param-panel-header">
                 <div className="custom-workflow-param-panel-header-main">
-                    {mode === 'tab' && (
-                        <div className="custom-workflow-param-title">
-                            <span>{workflowName} - Parameters</span>
-                        </div>
-                    )}
-                    <div className={`custom-workflow-nav${mode === 'modal' ? ' custom-workflow-nav--alone' : ''}`}>
+                    <div className="custom-workflow-param-title">
+                        <span>{workflowName} - Parameters</span>
+                    </div>
+                    <div className="custom-workflow-nav">
                         <Button
                             variant="outline-light"
                             size="sm"

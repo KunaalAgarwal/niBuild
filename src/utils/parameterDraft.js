@@ -134,7 +134,7 @@ export function setEdit(previous, data, id, kind, key, value) {
     else next[path] = edit;
     return next;
 }
-export function applyParameterEdits(node, edits) {
+export function applyParameterEdits(node, edits, { inheritedScatter } = {}) {
     const root = node.data,
         steps = new Map(
             (root.isCustomWorkflow ? root.internalNodes : [{ ...root, id: node.id }]).map((n) => [n.id, { ...n }]),
@@ -165,6 +165,7 @@ export function applyParameterEdits(node, edits) {
             else if (kind === 'merge') assign('linkMergeOverrides', data.linkMergeOverrides);
             else if (kind === 'scatter') {
                 const s = new Set(data.scatterInputs);
+                if (inheritedScatter) for (const name of inheritedScatter) s.delete(name);
                 if (value) s.add(key);
                 else s.delete(key);
                 data.scatterInputs = [...s];

@@ -24,11 +24,9 @@ export function useCanvasClipboard() {
         const nodes = allNodes
             .filter((n) => idSet.has(n.id))
             .map((n) => {
-                // Strip non-cloneable callback closures before structuredClone.
-                const { onSaveIO, onUpdateBIDS, onUpdateInternalBIDS, ...data } = n.data || {};
-                void onSaveIO;
-                void onUpdateBIDS;
-                void onUpdateInternalBIDS;
+                const data = Object.fromEntries(
+                    Object.entries(n.data || {}).filter(([, v]) => typeof v !== 'function'),
+                );
                 return {
                     id: n.id,
                     type: n.type,

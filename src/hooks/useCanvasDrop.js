@@ -323,6 +323,12 @@ export function useCanvasDrop({
                     // An Output node's selection names nodes by their saved ids.
                     selectedOutputs: remapSelectedOutputs(d.selectedOutputs, idMap),
                     ...(d.isBIDS ? { onUpdateBIDS: (updates) => handlers.handleBIDSNodeUpdate(newId, updates) } : {}),
+                    ...(d.isPipeline
+                        ? {
+                              onExpand: () => handlers.handlePipelineExpand?.(newId),
+                              onOpenOptions: () => handlers.handlePipelineOpenOptions?.(newId),
+                          }
+                        : {}),
                     onSaveIO: d.isDummy ? (data2) => handlers.handleIONodeUpdate(newId, data2) : null,
                 };
                 return {

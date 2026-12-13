@@ -115,7 +115,13 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                     );
             }
             invokeSaveHandler('tool-params', nodeId, (currentData) =>
-                applyParameterEdits({ id: nodeId, data: currentData }, { [path]: e }),
+                applyParameterEdits(
+                    { id: nodeId, data: currentData },
+                    { [path]: e },
+                    {
+                        inheritedScatter: ctx.upstreamScatterInputs,
+                    },
+                ),
             );
             update((d) => {
                 const next = { ...d.edits };
@@ -504,7 +510,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                                                 aria-expanded={!!open}
                                                 onClick={() => changeUi({ open: { ...ui.open, [g]: !open } })}
                                             >
-                                                <span aria-hidden="true">{open ? '⌄' : '›'}</span>
+                                                <span aria-hidden="true">›</span>
                                                 {g}
                                                 <small>{hint}</small>
                                             </button>
