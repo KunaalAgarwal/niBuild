@@ -27,6 +27,10 @@ export function useCanvasShortcuts({ onAutoLayout, onCopy, onPaste, onUndo, onRe
     useEffect(() => {
         const isEditableTarget = (target) =>
             target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+        const hasTextSelection = () => {
+            const s = window.getSelection();
+            return s && s.type === 'Range' && !s.isCollapsed;
+        };
 
         const handleKeyDown = (e) => {
             const mod = e.ctrlKey || e.metaKey;
@@ -34,7 +38,7 @@ export function useCanvasShortcuts({ onAutoLayout, onCopy, onPaste, onUndo, onRe
                 e.preventDefault();
                 onAutoLayout?.();
             } else if (e.ctrlKey && !e.shiftKey && (e.key === 'c' || e.key === 'C')) {
-                if (isEditableTarget(e.target)) return;
+                if (isEditableTarget(e.target) || hasTextSelection()) return;
                 e.preventDefault();
                 onCopy?.();
             } else if (e.ctrlKey && !e.shiftKey && (e.key === 'v' || e.key === 'V')) {
