@@ -962,7 +962,6 @@ function App() {
                                 <AgentPairing
                                     authoring={authoring}
                                     workspaceId={pairingWorkspace?.id}
-                                    workspaceName={pairingWorkspace?.name || 'Untitled workflow'}
                                     historical={
                                         !!pairingWorkspace?.authoringVersions &&
                                         !currentVersions(pairingWorkspace.authoringVersions)

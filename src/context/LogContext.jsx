@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useRef } from 'react';
 
 const LogContext = createContext(null);
 
@@ -6,11 +6,23 @@ let nextLogId = 0;
 
 export function LogProvider({ children }) {
     const [logEntries, setLogEntries] = useState([]);
+    const scopeRef = useRef('manager');
 
-    const clearLog = useCallback(() => setLogEntries([]), []);
+    const setScope = useCallback((scope) => {
+        scopeRef.current = scope;
+    }, []);
+
+    const clearLog = useCallback((scope) => {
+        if (scope != null) {
+            setLogEntries((prev) => prev.filter((e) => e.scope !== scope));
+        } else {
+            setLogEntries([]);
+        }
+    }, []);
 
     const addLog = useCallback((message, variant) => {
-        setLogEntries((prev) => [...prev, { id: ++nextLogId, message, variant, timestamp: Date.now() }]);
+        const scope = scopeRef.current;
+        setLogEntries((prev) => [...prev, { id: ++nextLogId, message, variant, timestamp: Date.now(), scope }]);
     }, []);
 
     const showError = useCallback((message) => addLog(message, 'danger'), [addLog]);
@@ -19,7 +31,7 @@ export function LogProvider({ children }) {
     const showInfo = useCallback((message) => addLog(message, 'info'), [addLog]);
 
     return (
-        <LogContext.Provider value={{ showError, showWarning, showSuccess, showInfo, logEntries, clearLog }}>
+        <LogContext.Provider value={{ showError, showWarning, showSuccess, showInfo, logEntries, clearLog, setScope }}>
             {children}
         </LogContext.Provider>
     );

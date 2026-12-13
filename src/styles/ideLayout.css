@@ -741,16 +741,6 @@
     cursor: pointer;
     padding: 2px 6px;
     border-radius: var(--radius-xs);
-    transition:
-        color var(--transition-fast),
-        background-color var(--transition-fast);
-}
-
-.ide-log-clear:hover {
-    color: var(--text-primary);
-    background-color: var(--bg-hover);
-    transform: none;
-    box-shadow: none;
 }
 
 .ide-log-item {
@@ -874,21 +864,29 @@
 /* Utility bar collapse toggle */
 .ide-utility-collapse-btn {
     margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: none;
     border: none;
     color: var(--text-muted);
     cursor: pointer;
-    font-size: 0.75rem;
     padding: 2px 8px;
     flex-shrink: 0;
-    transition: color 0.2s ease;
 }
 
 .ide-utility-collapse-btn:hover {
-    color: var(--text-primary);
-    background: none;
+    background-color: transparent;
     transform: none;
     box-shadow: none;
+}
+
+.ide-utility-chevron {
+    transition: transform var(--transition-fast);
+}
+
+.ide-utility-chevron-expanded {
+    transform: rotate(180deg);
 }
 
 /* ============================================================
@@ -900,10 +898,11 @@
     /* color comes from .ide-tab via currentColor on the SVG stroke. */
 }
 
-/* While Workflow Manager is the active tab, lock the side/utility panels
-   collapsed: prevent the user from expanding them via the collapsed strip,
-   the utility tabs, or by dragging resize handles. */
-.ide-manager-mode .ide-panel-content {
+/* While Workflow Manager is the active tab, lock the side panels collapsed:
+   prevent the user from expanding them via the collapsed strip or by
+   dragging resize handles. The utility bar stays interactive so errors
+   that arrive on the manager page (e.g. invalid RO-Crate) are visible. */
+.ide-manager-mode .ide-panel-content:not(.ide-utility-bar) {
     pointer-events: none;
 }
 
