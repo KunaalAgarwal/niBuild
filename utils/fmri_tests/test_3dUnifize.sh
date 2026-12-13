@@ -29,4 +29,25 @@ echo "── Verifying ${TOOL} outputs ──"
 TOOL_OUT="${OUT_DIR}/${TOOL}"
 
 verify_afni "${TOOL_OUT}/unifize+orig.HEAD"
+# The data file comes with the header
+if [[ -s "${TOOL_OUT}/unifize+orig.BRIK" || -s "${TOOL_OUT}/unifize+orig.BRIK.gz" ]]; then
+  echo "  FOUND: data file of unifize+orig"
+else
+  echo "  FAIL: MISSING: unifize+orig.BRIK"
+  exit 1
+fi
 verify_log "$TOOL"
+
+# ── Test 2: NIfTI output (the prefix names a .nii.gz file) ────────
+cat > "${JOB_DIR}/${TOOL}_nifti.yml" <<EOF
+input:
+  class: File
+  path: "${T1_RES}"
+prefix: "unifize_nii.nii.gz"
+EOF
+
+run_tool "${TOOL}_nifti" "${JOB_DIR}/${TOOL}_nifti.yml" "$CWL"
+
+echo "── Verifying ${TOOL}_nifti outputs ──"
+verify_nifti "${OUT_DIR}/${TOOL}_nifti/unifize_nii.nii.gz"
+verify_log "${TOOL}_nifti"

@@ -178,17 +178,144 @@ try {
     );
     assert.deepEqual(d.compileWorkflow(snapshot(d.fromCanvasGraph(d.toCanvasGraph(viaCrate.graph)))).cwl, cc.cwl);
 
-    const pipeline = snapshot({
-        nodes: [{ id: 'prep', kind: 'pipeline', pipelineId: 'fmriprep' }],
+    // fMRIPrep is an ordinary tool: one step, a single call of its container.
+    const prepared = snapshot({
+        nodes: [{ id: 'prep', kind: 'tool', toolId: 'fmriprep' }],
         edges: [],
         outputs: null,
     });
-    const issues = d.validateWorkflow(pipeline).issues;
-    assert.ok(issues.some((i) => i.code === 'PIPELINE_GAP'));
-    assert.ok(issues.some((i) => i.code === 'UNKNOWN_PORT' && i.port === 'out_file'));
-    const expanded = d.applyEdits(pipeline, [{ op: 'expand_pipeline', nodeId: 'prep' }]).graph;
-    assert.ok(expanded.nodes.some((n) => n.kind === 'pipeline_gap'));
-    assert.ok(expanded.edges.every((e) => e.pipelineOrigin));
+    const direct = d.compileWorkflow(prepared);
+    assert.deepEqual(direct.stepIds, { prep: 'fmriprep' });
+    assert.deepEqual(Object.keys(direct.cwl.steps), ['fmriprep']);
+    assert.equal(direct.cwl.steps.fmriprep.run, '../cwl/fmriprep/fmriprep.cwl');
+    // A step runs the image tag its tool's CWL file names, unless another is picked on the node.
+    assert.equal(direct.cwl.steps.fmriprep.hints.DockerRequirement.dockerPull, 'nipreps/fmriprep:25.2.8');
+    const { getToolConfigSync } = await load('utils/toolRegistry');
+    const { dockerTagFor, dockerTagChoices } = await load('utils/cwlConstants');
+    const reconAll = getToolConfigSync('recon-all');
+    assert.equal(reconAll.dockerTag, '7.4.1');
+    assert.equal(getToolConfigSync('bet').dockerTag, 'latest');
+    for (const [picked, tool, tag] of [
+        [undefined, reconAll, '7.4.1'],
+        ['latest', reconAll, '7.4.1'], // what a node holds when no tag was picked
+        ['8.1.0', reconAll, '8.1.0'],
+        ['latest', getToolConfigSync('bet'), 'latest'],
+        ['6.0.4', getToolConfigSync('bet'), '6.0.4'],
+        [undefined, getToolConfigSync('bedpostx'), '6.0.4-patched2'],
+        [undefined, getToolConfigSync('amico_noddi'), '0.1.2'],
+        ['latest', null, 'latest'],
+    ])
+        assert.equal(dockerTagFor(picked, tool), tag);
+    // The picker offers `latest` only where the tool's file names it.
+    assert.ok(dockerTagChoices(getToolConfigSync('bet')).includes('latest'));
+    for (const name of ['recon-all', 'bedpostx', 'amico_noddi', 'fmriprep']) {
+        const tool = getToolConfigSync(name);
+        assert.ok(!dockerTagChoices(tool).includes('latest'), name);
+        assert.ok(dockerTagChoices(tool).includes(tool.dockerTag), name);
+    }
+    assert.ok(dockerTagChoices(getToolConfigSync('antsRegistration')).includes('2.6.5-notshared'));
+    const tagged = (toolId, dockerVersion) =>
+        snapshot({
+            nodes: [{ id: 'step', kind: 'tool', toolId, ...(dockerVersion ? { dockerVersion } : {}) }],
+            edges: [],
+            outputs: null,
+        });
+    const pulled = (toolId, dockerVersion) =>
+        Object.values(d.compileWorkflow(tagged(toolId, dockerVersion)).cwl.steps)[0].hints.DockerRequirement.dockerPull;
+    const floating = (toolId, dockerVersion) =>
+        d.validateWorkflow(tagged(toolId, dockerVersion)).issues.some((i) => i.code === 'FLOATING_CONTAINER_TAG');
+    assert.equal(pulled('mri_convert'), 'freesurfer/freesurfer:7.4.1');
+    assert.equal(pulled('mri_convert', 'latest'), 'freesurfer/freesurfer:7.4.1');
+    assert.equal(pulled('mri_convert', '8.1.0'), 'freesurfer/freesurfer:8.1.0');
+    assert.equal(pulled('bet'), 'brainlife/fsl:latest');
+    assert.equal(pulled('bet', '6.0.4'), 'brainlife/fsl:6.0.4');
+    // The warning about a tag that can change is for `latest` only.
+    assert.equal(floating('bet'), true);
+    assert.equal(floating('bet', '6.0.4'), false);
+    assert.equal(floating('mri_convert'), false);
+    assert.equal(floating('fmriprep'), false);
+    assert.deepEqual(
+        d.getNodePorts(prepared, 'prep').outputs.map((p) => p.port),
+        ['output_directory', 'log'],
+    );
+    const wiredPrepared = snapshot({
+        nodes: [viaCrate.graph.nodes[0], prepared.graph.nodes[0]],
+        connections: [connection('study', 'bids_directory', 'prep', 'bids_dir')],
+        outputs: [address('prep', 'output_directory')],
+    });
+    const wiredCwl = d.compileWorkflow(wiredPrepared).cwl;
+    assert.equal(wiredCwl.steps.fmriprep.in.bids_dir, 'bids_directory');
+    assert.equal(wiredCwl.steps.fmriprep.scatter, undefined);
+    assert.equal(wiredCwl.outputs.output_directory.outputSource, 'fmriprep/output_directory');
+    // It cannot be expanded into steps.
+    assert.throws(() => d.applyEdits(prepared, [{ op: 'expand_pipeline', nodeId: 'prep' }]), /Unknown edit/);
+    // A revision stored while fMRIPrep was a pipeline node reads as that tool node: its
+    // options as parameters, and the steps of an expanded pipeline as the one node they came from.
+    const wire = (sourceOutput, targetInput) => ({ sourceOutput, targetInput });
+    const pipelineEra = {
+        nodes: [
+            viaCrate.graph.nodes[0],
+            {
+                id: 'prep',
+                kind: 'pipeline',
+                pipelineId: 'fmriprep',
+                options: {
+                    freesurfer: false,
+                    cifti_output: '91k',
+                    skull_strip_mode: 'skip',
+                    slice_timing: false,
+                    sdc_method: 'syn',
+                    output_spaces: ['MNI152NLin6Asym', 'fsaverage'],
+                },
+                notes: 'Kept',
+            },
+            { id: 'open__anat_conform', kind: 'tool', toolId: 'mri_convert', stage: 'Anatomical' },
+            {
+                id: 'open__anat_template',
+                kind: 'pipeline_gap',
+                pipelineId: 'fmriprep',
+                stepId: 'anat_template',
+                stage: 'Anatomical',
+            },
+        ],
+        edges: [
+            { id: 'e1', source: 'study', target: 'prep', mappings: [wire('bids_directory', 'bids_dir')] },
+            {
+                id: 'open__e1',
+                source: 'open__anat_conform',
+                target: 'open__anat_template',
+                mappings: [wire('out_file', 'in_file')],
+                pipelineOrigin: { pipelineId: 'fmriprep', wrapperId: 'open', edgeId: 'e1' },
+            },
+        ],
+        outputs: [address('prep', 'output_directory'), address('open__anat_conform', 'out_file')],
+    };
+    const stored = snapshot(pipelineEra);
+    const carried = {
+        output_spaces: ['MNI152NLin6Asym', 'fsaverage'],
+        cifti_output: '91k',
+        fs_no_reconall: true,
+        skull_strip_t1w: 'skip',
+        ignore: ['slicetiming'],
+    };
+    assert.deepEqual(stored.graph.nodes.slice(1), [
+        { id: 'prep', kind: 'tool', toolId: 'fmriprep', notes: 'Kept', parameters: carried },
+        { id: 'open', kind: 'tool', toolId: 'fmriprep' },
+    ]);
+    assert.deepEqual(
+        stored.graph.edges.map((e) => e.id),
+        ['e1'],
+    );
+    assert.deepEqual(stored.graph.outputs, [address('prep', 'output_directory')]);
+    // The fmriprep tool takes each carried parameter, and they reach the job file.
+    assert.deepEqual(
+        d.applyEdits(stored, [{ op: 'set_parameters', nodeId: 'prep', values: carried, unset: [] }]).graph,
+        stored.graph,
+    );
+    const storedJob = YAML.load(
+        d.compileWorkflow(snapshot({ ...stored.graph, nodes: stored.graph.nodes.slice(0, 2) })).jobTemplate,
+    );
+    for (const [name, value] of Object.entries(carried)) assert.deepEqual(storedJob[name], value);
     const { tools } = await load('authoring/tools');
     const ajv = new Ajv({ logger: false });
     const validators = new Map(tools.map((t) => [t.name, ajv.compile(t.outputSchema)]));
@@ -230,8 +357,11 @@ try {
     for (const item of (await catalog('list_tools')).items) await catalog('get_tool', { toolId: item.toolId });
     for (const item of (await catalog('list_templates')).items)
         await catalog('get_template', { templateId: item.templateId });
-    for (const item of (await catalog('list_pipelines')).items)
-        await catalog('get_pipeline', { pipelineId: item.pipelineId });
+    // The pipeline operations are gone from the catalog and from the tool list.
+    for (const name of ['nibuild_list_pipelines', 'nibuild_get_pipeline']) {
+        await assert.rejects(d.catalogOperation(name, {}, { checkAsset: () => true }), /Unknown catalog operation/);
+        assert.ok(!tools.some((tool) => tool.name === name));
+    }
     const structure = {
         subjects: {
             'sub-01': {
@@ -263,9 +393,20 @@ try {
     assert.equal(preview.counts.T1w, 1);
     conforms('get_node_ports', d.getNodePorts(viaCrate, 'preprocess'));
     conforms('validate_workflow', d.validateWorkflow(viaCrate));
-    conforms('validate_workflow', d.validateWorkflow(pipeline));
+    conforms('validate_workflow', d.validateWorkflow(prepared));
+    conforms('validate_workflow', d.validateWorkflow(stored));
+    conforms('get_node_ports', d.getNodePorts(prepared, 'prep'));
+    // The contract allows the graph as it is read, and not as it was stored.
+    const { $defs } = tools.find((tool) => tool.name === 'nibuild_get_workflow').outputSchema;
+    const allowedGraph = ajv.compile({ $ref: '#/$defs/Graph', $defs });
+    assert.ok(allowedGraph(JSON.parse(JSON.stringify(stored.graph))), ajv.errorsText(allowedGraph.errors));
+    assert.ok(!allowedGraph(JSON.parse(JSON.stringify(pipelineEra))));
     conforms('compile_workflow', cc);
+    conforms('compile_workflow', direct);
     const { buildCWLWorkflowObject } = await load('hooks/buildWorkflow');
+    // The editor's compiler gives fMRIPrep the same single step.
+    assert.deepEqual(buildCWLWorkflowObject(d.toCanvasGraph(prepared.graph)).wf, direct.cwl);
+    assert.deepEqual(buildCWLWorkflowObject(d.toCanvasGraph(wiredPrepared.graph)).wf.steps, wiredCwl.steps);
     const fixtures = 'utils/workflow_tests/fixtures/';
     for (const name of readdirSync(fixtures).filter((file) => file.endsWith('.json'))) {
         const original = JSON.parse(readFileSync(fixtures + name, 'utf8'));
@@ -310,61 +451,72 @@ try {
         assert.equal(step.scatter, undefined);
     }
 
-    // The editor keeps pipeline data on canvas nodes that the authoring graph does not hold.
-    // A canvas written back from a revision must keep it.
+    // A canvas written back from a revision keeps each node that the revision records as it stands.
     const { keepCanvasOnlyFields } = await load('authoring/browserWorkspaces');
-    const { canonicalJSON } = await load('authoring/revisionStore');
-    const { expandPipeline, collapsePipelines } = await load('utils/pipelineGraph');
-    const { serializeNodes, deserializeNode } = await load('utils/workflowDiff');
-    const { getPipelineDefinition, getDefaultPipelineOptions } = await load('data/pipelineDefinitions');
-    const definition = getPipelineDefinition('fmriprep');
+    const { convertLegacyPipelines } = await load('utils/legacyPipelines');
     const canvasNode = (id, data) => ({ id, type: 'default', position: { x: 0, y: 0 }, data });
     const toolNode = (id, label, parameters = {}) =>
         canvasNode(id, { label, isDummy: false, parameters, dockerVersion: 'latest' });
-    const wrapper = canvasNode('prep', {
-        label: definition.name,
-        isPipeline: true,
-        pipelineId: 'fmriprep',
-        pipelineOptions: getDefaultPipelineOptions(definition),
-        isDummy: false,
-        parameters: '',
-        dockerVersion: 'latest',
-    });
-    const opened = expandPipeline(serializeNodes([wrapper])[0], [], { after: null }); // the editor's Expand
-    const openCanvas = {
-        nodes: [...opened.nodes.map(deserializeNode), toolNode('other', 'bet')],
-        edges: [...opened.edges, ...opened.innerEdges],
-    };
-    const openGraph = d.fromCanvasGraph(openCanvas);
-    const gaps = openGraph.nodes.filter((n) => n.kind === 'pipeline_gap');
-    assert.equal(gaps.length, 13);
-    assert.ok(gaps.every((n) => n.id === 'prep__' + n.stepId)); // read by exact step id, not by label
-    const stepEdit = {
-        op: 'set_parameters',
-        nodeId: 'prep__anat_denoise_t1w',
-        values: { shrink_factor: 2 },
-        unset: [],
-    };
+    const shown = { nodes: [toolNode('same', 'bet', { frac: 0.3 }), toolNode('other', 'bet')], edges: [] };
     const otherEdit = { op: 'set_parameters', nodeId: 'other', values: { frac: 0.4 }, unset: [] };
-    const editedOpen = d.applyEdits(snapshot(openGraph), [otherEdit, stepEdit]).graph;
-    const keptOpen = keepCanvasOnlyFields(d.toCanvasGraph(editedOpen), editedOpen, openCanvas);
-    assert.equal(keptOpen.nodes.filter((n) => n.data.pipelineMember).length, opened.nodes.length);
-    assert.equal(canonicalJSON(d.fromCanvasGraph(keptOpen)), canonicalJSON(editedOpen));
-    // The editor's Collapse still gathers the steps, with the agent's edit inside the pipeline.
-    const closed = collapsePipelines(serializeNodes(keptOpen.nodes), keptOpen.edges, { only: 'prep' }).nodes;
-    assert.deepEqual(closed.map((n) => n.id).sort(), ['other', 'prep']);
-    const closedCanvas = { nodes: closed.map(deserializeNode), edges: [] };
-    const editedStep = (node) => node.data.pipelineGraph?.nodes.find((step) => step.id === 'anat_denoise_t1w');
-    assert.equal(editedStep(closedCanvas.nodes.find((n) => n.id === 'prep')).parameters.shrink_factor, 2);
-    const writtenBack = (operation) => {
-        const next = d.applyEdits(snapshot(d.fromCanvasGraph(closedCanvas)), [operation]).graph;
-        return keepCanvasOnlyFields(d.toCanvasGraph(next), next, closedCanvas).nodes.find((n) => n.id === 'prep');
+    const edited = d.applyEdits(snapshot(d.fromCanvasGraph(shown)), [otherEdit]).graph;
+    const written = keepCanvasOnlyFields(d.toCanvasGraph(edited), edited, shown).nodes;
+    assert.equal(written[0], shown.nodes[0]);
+    assert.notEqual(written[1], shown.nodes[1]);
+    assert.equal(written[1].data.parameters.frac, 0.4);
+    // A revision that still holds the steps of an expanded fMRIPrep has no node for the
+    // pipeline itself. Its parameters and notes were only on the canvas, and stay there.
+    const member = (stepId, label, extra = {}) =>
+        canvasNode('prep__' + stepId, {
+            label,
+            isDummy: false,
+            parameters: {},
+            dockerVersion: 'latest',
+            stage: 'Anatomical',
+            pipelineMember: {
+                instanceId: 'prep',
+                stepId,
+                after: [],
+                collapsed: {
+                    label: 'fMRIPrep',
+                    isPipeline: true,
+                    pipelineId: 'fmriprep',
+                    pipelineOptions: { freesurfer: false },
+                    isDummy: false,
+                    parameters: { nprocs: 8 },
+                    notes: 'On the pipeline node',
+                    dockerVersion: 'latest',
+                },
+            },
+            ...extra,
+        });
+    const openedCanvas = convertLegacyPipelines({
+        nodes: [member('anat_conform', 'mri_convert'), member('anat_template', 'Anatomical template', { _gap: true })],
+        edges: [],
+    });
+    assert.deepEqual(
+        openedCanvas.nodes.map((n) => [n.id, n.data.label]),
+        [['prep', 'fmriprep']],
+    );
+    const openedRevision = {
+        nodes: [
+            { id: 'prep__anat_conform', kind: 'tool', toolId: 'mri_convert', stage: 'Anatomical' },
+            {
+                id: 'prep__anat_template',
+                kind: 'pipeline_gap',
+                pipelineId: 'fmriprep',
+                stepId: 'anat_template',
+                stage: 'Anatomical',
+            },
+        ],
+        edges: [],
+        outputs: null,
     };
-    assert.equal(editedStep(writtenBack({ ...otherEdit, values: { frac: 0.6 } })).parameters.shrink_factor, 2);
-    // Edited steps belong to the options they were made under.
-    const reoptioned = writtenBack({ op: 'set_parameters', nodeId: 'prep', values: { freesurfer: false }, unset: [] });
-    assert.equal(reoptioned.data.pipelineOptions.freesurfer, false);
-    assert.equal(editedStep(reoptioned), undefined);
+    const folded = keepCanvasOnlyFields(d.toCanvasGraph(openedRevision), openedRevision, openedCanvas).nodes;
+    assert.deepEqual(
+        folded.map((n) => [n.id, n.data.label, n.data.parameters, n.data.notes]),
+        [['prep', 'fmriprep', { fs_no_reconall: true, nprocs: 8 }, 'On the pipeline node']],
+    );
 
     // Every configured Output node counts, in the editor's compiler and in this one.
     const sinkNode = (id, selectedOutputs) =>
@@ -399,7 +551,7 @@ try {
     );
     assert.deepEqual(nestedOutputs, d.compileWorkflow(snapshot(nested)).cwl.outputs);
     console.log(
-        'PASS: BET, transactional graph edits, GUI round trips, composite BIDS/template compilation, pipeline diagnostics, pipeline steps kept on the canvas and combined Output nodes.',
+        'PASS: BET, transactional graph edits, GUI round trips, composite BIDS/template compilation, fMRIPrep compiled as one tool step, image tags from the tool files, stored pipeline nodes converted, canvas fields kept and combined Output nodes.',
     );
 } finally {
     await server.close();

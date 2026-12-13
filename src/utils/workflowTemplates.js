@@ -2,6 +2,7 @@
  * Template generators for the CWL workflow bundle export.
  * Each function produces a text file for the exported ZIP.
  */
+import { leaderJobSettings, runScriptSections } from './executionSettings.js';
 
 /* ====================================================================
  *  Execution templates (Toil + Singularity/Apptainer)
@@ -23,7 +24,43 @@ const SAFE_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:-]*$/;
  */
 const sifFileName = (image) => `${(image.includes(':') ? image : `${image}_latest`).replace(/\//g, '_')}.sif`;
 
-export const generateRunWorkflowSh = (safeWorkflowName, runtimeInputs, dockerImages) => {
+/**
+ * The Toil release the generated scripts were last run with. Toil fixes its CWL
+ * engine (cwltool) at one exact version, so the install commands in the scripts
+ * name this release, and run_workflow.sh warns when it finds another one.
+ * When this changes, check TOIL_MIN_PYTHON as well, and write the list of Toil
+ * options again with that release (scripts/exportToilOptions.py).
+ */
+const TESTED_TOIL_VERSION = '9.6.0';
+
+/** The oldest Python that TESTED_TOIL_VERSION installs on (its Requires-Python). */
+const TOIL_MIN_PYTHON = '3.10';
+
+/**
+ * run_workflow.sh. `execution` holds the workspace's execution settings (see
+ * utils/executionSettings.js) and `maxStepCores` the most cores any step asks
+ * for. With neither, the script is the same as before the settings existed.
+ */
+export const generateRunWorkflowSh = (
+    safeWorkflowName,
+    runtimeInputs,
+    dockerImages,
+    execution = null,
+    { maxStepCores = 1 } = {},
+) => {
+    const sections = runScriptSections(execution, { maxStepCores });
+    // Toil takes the last value given for an option. The author's options follow
+    // the folders this script proposes, so they can name others; the job store
+    // comes after them because the script cleans it and restarts from it. It
+    // also ends an option that takes several words (--preserve-environment A B).
+    const toilArguments = sections.toilOptions
+        ? `  --workDir "$WORK_DIR" \\
+  --outdir "$BUNDLE_DIR/results" \\
+  "\${toil_options[@]}" \\
+  --jobStore "$JOB_STORE" \\`
+        : `  --jobStore "$JOB_STORE" \\
+  --workDir "$WORK_DIR" \\
+  --outdir "$BUNDLE_DIR/results" \\`;
     const jobFile = `workflows/${safeWorkflowName}_job.yml`;
     const inputLines =
         runtimeInputs.length > 0
@@ -54,7 +91,8 @@ export const generateRunWorkflowSh = (safeWorkflowName, runtimeInputs, dockerIma
 #     bash run_workflow.sh --prefetch              (download images only)
 #     bash run_workflow.sh --batchSystem slurm      (distribute steps as SLURM jobs)
 #
-# Needs the "singularity" command and toil-cwl-runner (pip install 'toil[cwl]').
+# Needs the "singularity" command and Toil ${TESTED_TOIL_VERSION} (toil-cwl-runner), which
+# needs Python ${TOIL_MIN_PYTHON} or newer:  pip install 'toil[cwl]==${TESTED_TOIL_VERSION}'
 # Inputs and parameters:  ${jobFile}
 # Results:                ./results
 # Extra arguments are passed on to toil-cwl-runner.
@@ -78,11 +116,11 @@ ${inputSection}
   echo "Results are written to ./results."
   echo ""
   echo "Extra arguments are passed to toil-cwl-runner."
-  echo "See: https://toil.readthedocs.io/en/latest/running/cwl.html"
+  echo "See: https://toil.readthedocs.io/en/latest/cwl/running.html"
   exit 0
 fi
 
-if ! command -v singularity >/dev/null 2>&1; then
+${sections.setup}if ! command -v singularity >/dev/null 2>&1; then
   echo 'Error: the "singularity" command was not found.' >&2
   if command -v apptainer >/dev/null 2>&1; then
     echo 'This system has "apptainer". Toil calls "singularity", so give it that name:' >&2
@@ -131,33 +169,69 @@ if [ "\${1:-}" = "--prefetch" ]; then
   exit 0
 fi
 
-# ── Run the workflow ──
-if ! command -v toil-cwl-runner >/dev/null 2>&1; then
-  echo 'Error: toil-cwl-runner was not found.' >&2
-  echo 'Install it once with:' >&2
-  echo "  python3 -m venv ~/toil-env && ~/toil-env/bin/pip install 'toil[cwl]'" >&2
+# ── Check Toil ──
+# The Toil release this script was tested with. Toil fixes its CWL engine
+# (cwltool) at one exact version, so installing this release gives both.
+TESTED_TOIL_VERSION='${TESTED_TOIL_VERSION}'
+
+toil_install_hint() {
+  echo "Install Toil $TESTED_TOIL_VERSION once, in a Python environment of your own:" >&2
+  echo "  python3 -m venv ~/toil-env" >&2
+  echo "  ~/toil-env/bin/pip install 'toil[cwl]==$TESTED_TOIL_VERSION'" >&2
   echo 'and make it available in this shell with:' >&2
   echo '  source ~/toil-env/bin/activate' >&2
+  echo 'It needs Python ${TOIL_MIN_PYTHON} or newer (check with: python3 --version). If yours is older,' >&2
+  echo 'load a newer one first (on a cluster, for example: module load python) or use' >&2
+  echo 'a conda environment.' >&2
+}
+
+if ! command -v toil-cwl-runner >/dev/null 2>&1; then
+  echo 'Error: toil-cwl-runner was not found.' >&2
+  toil_install_hint
   exit 1
 fi
 
+# The command can be there and still not start, for example when Toil was
+# installed without its CWL support. Asking for the version shows that now.
+if ! toil_version="$(toil-cwl-runner --version 2>&1)"; then
+  echo 'Error: toil-cwl-runner is installed but does not start. It reported:' >&2
+  printf '%s\\n' "$toil_version" | tail -n 3 | sed 's/^/  /' >&2
+  echo 'The usual reason: Toil was installed without its CWL support ("pip install toil"' >&2
+  echo 'in place of "toil[cwl]"). On a cluster, the Python it was installed with may' >&2
+  echo 'also have to be loaded first (module load python).' >&2
+  toil_install_hint
+  exit 1
+fi
+toil_version="$(printf '%s\\n' "$toil_version" | tail -n 1)"
+if [ "$toil_version" != "$TESTED_TOIL_VERSION" ]; then
+  echo "Warning: this script was tested with Toil $TESTED_TOIL_VERSION; this is Toil \${toil_version:-of an unknown version}." >&2
+  echo "The workflow is started anyway. If it fails, install the tested release:" >&2
+  echo "  pip install 'toil[cwl]==$TESTED_TOIL_VERSION'" >&2
+fi
+
+# ── Run the workflow ──
 export CWL_SINGULARITY_CACHE="$IMAGE_DIR"
 
 JOB_STORE="$BUNDLE_DIR/.toil_jobstore"
 WORK_DIR="$BUNDLE_DIR/.toil_work"
 mkdir -p "$WORK_DIR"
 
-# Toil keeps its job state in the job store. Clean it from a previous run so a
-# fresh execution starts cleanly. To restart a failed run instead, pass --restart.
-if [ -d "$JOB_STORE" ]; then
+# Toil keeps its job state in the job store. A fresh run needs it empty, so what
+# a previous run left behind is cleaned first. With --restart it is kept, and
+# Toil continues the failed run from it.
+restart=false
+for arg in "$@"; do
+  if [ "$arg" = "--restart" ]; then
+    restart=true
+  fi
+done
+if [ "$restart" = false ] && [ -d "$JOB_STORE" ]; then
   toil clean "$JOB_STORE" 2>/dev/null || rm -rf "$JOB_STORE"
 fi
 
-status=0
+${sections.toilOptions}${sections.schedulers}status=0
 toil-cwl-runner --singularity \\
-  --jobStore "$JOB_STORE" \\
-  --workDir "$WORK_DIR" \\
-  --outdir "$BUNDLE_DIR/results" \\
+${toilArguments}
   "$@" \\
   "workflows/${safeWorkflowName}.cwl" \\
   "${jobFile}" || status=$?
@@ -173,127 +247,147 @@ exit "$status"
 `;
 };
 
-export const generateSlurmSh = (safeWorkflowName) => `#!/usr/bin/env bash
-#SBATCH --job-name=${safeWorkflowName}
-#SBATCH --output=slurm-%j.out
-#SBATCH --time=12:00:00
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=4G
-##SBATCH --partition=CHANGE_ME
-##SBATCH --account=CHANGE_ME
+/**
+ * What differs between the three scheduler scripts: how a job is described to
+ * the scheduler, and which batch system Toil is told to use.
+ */
+const SCHEDULERS = {
+    slurm: {
+        name: 'SLURM',
+        title: 'SLURM job script',
+        submit: 'sbatch slurm.sh',
+        directive: '#SBATCH',
+        job: (jobName, leader) => [
+            `--job-name=${jobName}`,
+            '--output=slurm-%j.out',
+            `--time=${leader.time}`,
+            '--cpus-per-task=1',
+            `--mem=${leader.memory.slurm}`,
+        ],
+        partition: (name) => `--partition=${name}`,
+        account: (name) => `--account=${name}`,
+        enterSubmitDir: 'cd "${SLURM_SUBMIT_DIR:-$PWD}"\n',
+        batchSystem: 'slurm',
+    },
+    pbs: {
+        name: 'PBS',
+        title: 'PBS/Torque job script',
+        submit: 'qsub pbs.sh',
+        directive: '#PBS',
+        job: (jobName, leader) => [
+            `-N ${jobName}`,
+            '-o pbs-output.log',
+            '-j oe',
+            `-l walltime=${leader.time}`,
+            '-l nodes=1:ppn=1',
+            `-l mem=${leader.memory.pbs}`,
+        ],
+        partition: (name) => `-q ${name}`,
+        account: (name) => `-A ${name}`,
+        enterSubmitDir: 'cd "${PBS_O_WORKDIR:-$PWD}"\n',
+        batchSystem: 'torque',
+    },
+    sge: {
+        name: 'SGE',
+        title: 'SGE/UGE job script',
+        submit: 'qsub sge.sh',
+        directive: '#$',
+        job: (jobName, leader) => [
+            `-N ${jobName}`,
+            '-o sge-output.log',
+            '-j y',
+            '-cwd',
+            `-l h_rt=${leader.time}`,
+            `-pe ${leader.parallelEnv} 1`,
+            `-l h_vmem=${leader.memory.sge}`,
+        ],
+        partition: (name) => `-q ${name}`,
+        account: (name) => `-P ${name}`,
+        // "-cwd" above already starts the job in the folder it was submitted from.
+        enterSubmitDir: '',
+        batchSystem: 'grid_engine',
+    },
+};
+
+/**
+ * A scheduler script: the job that runs Toil (the leader) for the whole
+ * workflow. `execution` holds the workspace's execution settings (see
+ * utils/executionSettings.js). The settings for the step jobs are not written
+ * here but in run_workflow.sh, so they also apply when that script is run
+ * directly.
+ */
+function schedulerScript(scheduler, safeWorkflowName, execution) {
+    const { name, title, submit, directive, job, partition, account, enterSubmitDir, batchSystem } =
+        SCHEDULERS[scheduler];
+    const leader = leaderJobSettings(execution);
+
+    // A partition or account that was not set stays as a switched-off line to fill in.
+    const jobLines = [
+        ...job(safeWorkflowName, leader).map((line) => `${directive} ${line}`),
+        leader.partition ? `${directive} ${partition(leader.partition)}` : `#${directive} ${partition('CHANGE_ME')}`,
+        leader.account ? `${directive} ${account(leader.account)}` : `#${directive} ${account('CHANGE_ME')}`,
+    ].join('\n');
+    const switchedOffNote =
+        leader.partition && leader.account
+            ? ''
+            : `#      Lines that start with "#${directive}" are switched off; remove one "#" to use them.\n`;
+
+    // With setup commands set in niBuild, run_workflow.sh loads what the job needs.
+    const setupNote = leader.hasSetup
+        ? `#   3. run_workflow.sh runs the setup commands that were set for this workflow in
+#      niBuild. They have to make "singularity" and "toil-cwl-runner" available
+#      inside this job; change them in run_workflow.sh if your cluster needs others.`
+        : `#   3. Edit the lines below so that "singularity" and "toil-cwl-runner" are
+#      available inside this job.`;
+    const setupLines = leader.hasSetup
+        ? ''
+        : `# module load apptainer              # or: module load singularity
+# module load python                 # only if ~/toil-env was created with a module's Python
+# source ~/toil-env/bin/activate     # the Python environment where toil[cwl]==${TESTED_TOIL_VERSION} is installed
+
+`;
+
+    return `#!/usr/bin/env bash
+${jobLines}
 #
-# SLURM job script — Toil leader with native batch integration.
+# ${title} — Toil leader with native batch integration.
 # Submit from inside the unzipped bundle folder:
-#     sbatch slurm.sh
+#     ${submit}
 #
 # This job runs the Toil leader, which submits each workflow step as its own
-# SLURM job with resources from the CWL ResourceRequirement hints. The leader
+# ${name} job with resources from the CWL ResourceRequirement hints. The leader
 # itself is lightweight (coordination only), so it needs minimal CPU and memory
 # but a long walltime since it waits for step jobs to complete.
 #
 # Before the first submission:
-#   1. Adjust the walltime above if your workflow takes longer than 12 hours.
-#      Lines that start with "##SBATCH" are switched off; remove one "#" to use them.
-#   2. Edit the two lines below so that "singularity" and "toil-cwl-runner" are available.
-#   3. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
+#   1. Adjust the walltime above if your workflow takes longer than ${leader.hasOwnTime ? leader.time : '12 hours'}.
+${switchedOffNote}#   2. Install Toil ${TESTED_TOIL_VERSION} once, on the login node. It needs Python ${TOIL_MIN_PYTHON} or newer
+#      (check with: python3 --version). If yours is older, load a newer one
+#      first, for example: module load python, or use a conda environment.
+#          python3 -m venv ~/toil-env
+#          ~/toil-env/bin/pip install 'toil[cwl]==${TESTED_TOIL_VERSION}'
+${setupNote}
+#   4. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
 #      often have no internet access.
 
-# module load apptainer              # or: module load singularity
-# source ~/toil-env/bin/activate     # the Python environment where toil[cwl] is installed
+${setupLines}set -euo pipefail
 
-set -euo pipefail
-
-cd "\${SLURM_SUBMIT_DIR:-$PWD}"
-if [ ! -f run_workflow.sh ]; then
+${enterSubmitDir}if [ ! -f run_workflow.sh ]; then
   echo "Error: run_workflow.sh is not in $PWD." >&2
   echo "Submit this job from inside the unzipped bundle folder." >&2
   exit 1
 fi
 
-bash run_workflow.sh --batchSystem slurm "$@"
+bash run_workflow.sh --batchSystem ${batchSystem} "$@"
 `;
+}
 
-export const generatePbs = (safeWorkflowName) => `#!/usr/bin/env bash
-#PBS -N ${safeWorkflowName}
-#PBS -o pbs-output.log
-#PBS -j oe
-#PBS -l walltime=12:00:00
-#PBS -l nodes=1:ppn=1
-#PBS -l mem=4gb
-##PBS -q CHANGE_ME
-##PBS -A CHANGE_ME
-#
-# PBS/Torque job script — Toil leader with native batch integration.
-# Submit from inside the unzipped bundle folder:
-#     qsub pbs.sh
-#
-# This job runs the Toil leader, which submits each workflow step as its own
-# PBS job with resources from the CWL ResourceRequirement hints. The leader
-# itself is lightweight (coordination only), so it needs minimal CPU and memory
-# but a long walltime since it waits for step jobs to complete.
-#
-# Before the first submission:
-#   1. Adjust the walltime above if your workflow takes longer than 12 hours.
-#      Lines that start with "##PBS" are switched off; remove one "#" to use them.
-#   2. Edit the two lines below so that "singularity" and "toil-cwl-runner" are available.
-#   3. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
-#      often have no internet access.
+export const generateSlurmSh = (safeWorkflowName, execution = null) =>
+    schedulerScript('slurm', safeWorkflowName, execution);
 
-# module load apptainer              # or: module load singularity
-# source ~/toil-env/bin/activate     # the Python environment where toil[cwl] is installed
+export const generatePbs = (safeWorkflowName, execution = null) => schedulerScript('pbs', safeWorkflowName, execution);
 
-set -euo pipefail
-
-cd "\${PBS_O_WORKDIR:-$PWD}"
-if [ ! -f run_workflow.sh ]; then
-  echo "Error: run_workflow.sh is not in $PWD." >&2
-  echo "Submit this job from inside the unzipped bundle folder." >&2
-  exit 1
-fi
-
-bash run_workflow.sh --batchSystem torque "$@"
-`;
-
-export const generateSge = (safeWorkflowName) => `#!/usr/bin/env bash
-#$ -N ${safeWorkflowName}
-#$ -o sge-output.log
-#$ -j y
-#$ -cwd
-#$ -l h_rt=12:00:00
-#$ -pe smp 1
-#$ -l h_vmem=4G
-##$ -q CHANGE_ME
-##$ -P CHANGE_ME
-#
-# SGE/UGE job script — Toil leader with native batch integration.
-# Submit from inside the unzipped bundle folder:
-#     qsub sge.sh
-#
-# This job runs the Toil leader, which submits each workflow step as its own
-# SGE job with resources from the CWL ResourceRequirement hints. The leader
-# itself is lightweight (coordination only), so it needs minimal CPU and memory
-# but a long walltime since it waits for step jobs to complete.
-#
-# Before the first submission:
-#   1. Adjust the walltime above if your workflow takes longer than 12 hours.
-#      Lines that start with "##$" are switched off; remove one "#" to use them.
-#   2. Edit the two lines below so that "singularity" and "toil-cwl-runner" are available.
-#   3. Run  bash run_workflow.sh --prefetch  on the login node. Compute nodes
-#      often have no internet access.
-
-# module load apptainer              # or: module load singularity
-# source ~/toil-env/bin/activate     # the Python environment where toil[cwl] is installed
-
-set -euo pipefail
-
-if [ ! -f run_workflow.sh ]; then
-  echo "Error: run_workflow.sh is not in $PWD." >&2
-  echo "Submit this job from inside the unzipped bundle folder." >&2
-  exit 1
-fi
-
-bash run_workflow.sh --batchSystem grid_engine "$@"
-`;
+export const generateSge = (safeWorkflowName, execution = null) => schedulerScript('sge', safeWorkflowName, execution);
 
 /* ====================================================================
  *  README template

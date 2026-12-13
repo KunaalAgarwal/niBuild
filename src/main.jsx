@@ -26,6 +26,7 @@ import {
     hasUnsavedChanges,
     computeBoundaryNodes,
 } from './utils/workflowDiff.js';
+import { executionToSave } from './utils/executionSettings.js';
 import { computeProblems, computeWorkflowIO } from './utils/workflowValidation.js';
 import { importROCrate } from './utils/importROCrate.js';
 
@@ -90,6 +91,7 @@ function App() {
         clearStaleBindings,
         syncBoundNames,
         revertCurrentWorkspaceItems,
+        updateWorkspaceExecution,
         saveViewportForWorkspace,
         undo,
         redo,
@@ -116,7 +118,14 @@ function App() {
     const [cwlReady, setCwlReady] = useState(false);
     const getWorkflowData = useMemo(
         () =>
-            cwlReady && graphWorkspace ? () => ({ nodes: graphWorkspace.nodes, edges: graphWorkspace.edges }) : null,
+            cwlReady && graphWorkspace
+                ? () => ({
+                      nodes: graphWorkspace.nodes,
+                      edges: graphWorkspace.edges,
+                      // How the workflow is run, set in the Execution tab.
+                      execution: graphWorkspace.execution,
+                  })
+                : null,
         [cwlReady, graphWorkspace],
     );
     const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -261,6 +270,8 @@ function App() {
                     kind,
                     nodes: serializedNodes,
                     edges: serializedEdges,
+                    // The valid execution settings; undefined clears the ones saved before.
+                    execution: executionToSave(data.execution),
                     hasValidationWarnings: false,
                     boundaryNodes,
                 },
@@ -337,7 +348,7 @@ function App() {
             if (uploadRef.current) uploadRef.current.value = '';
             if (!file) return;
             try {
-                const { name, nodes, edges } = await importROCrate(file);
+                const { name, nodes, edges, execution } = await importROCrate(file);
 
                 // Disambiguate against existing saved workflows so imports
                 // never silently overwrite a different workflow.
@@ -357,11 +368,18 @@ function App() {
                     kind: 'workflow',
                     nodes: serializedNodes,
                     edges: serializedEdges,
+                    execution,
                     boundaryNodes,
                     hasValidationWarnings: false,
                 });
 
-                const newId = addNewWorkspaceWithData({ nodes, edges, name: saveName, boundWorkflowId: id });
+                const newId = addNewWorkspaceWithData({
+                    nodes,
+                    edges,
+                    execution,
+                    name: saveName,
+                    boundWorkflowId: id,
+                });
                 setActiveTabKey(`ws-${newId}`);
                 showSuccess(`Imported and saved workflow "${saveName}"`);
             } catch (err) {
@@ -616,6 +634,7 @@ function App() {
             const newWsId = addNewWorkspaceWithData({
                 nodes,
                 edges,
+                execution: workflow.execution,
                 ...(workflow.authoringVersions && { id: workflow.id, authoringVersions: workflow.authoringVersions }),
                 // Legacy `outputName` is the pre-unification export filename;
                 // fall through to it only if a current-style `name` is missing.
@@ -657,7 +676,7 @@ function App() {
                     target: e.target,
                     data: e.data || { mappings: [] },
                 }));
-                const syntheticGetData = () => ({ nodes, edges });
+                const syntheticGetData = () => ({ nodes, edges, execution: workflow.execution });
                 const exportName = workflow.name || workflow.outputName || '';
                 generateWorkflow(syntheticGetData, exportName);
                 return;
@@ -737,7 +756,7 @@ function App() {
                 data: e.data || { mappings: [] },
             }));
 
-            revertCurrentWorkspaceItems(nodes, edges);
+            revertCurrentWorkspaceItems(nodes, edges, entry.execution);
             showSuccess(`Reverted to "${entry.name}" (${kind === 'workflow' ? 'workflow' : 'custom node'}).`);
         },
         [boundWorkflow, boundCustomNode, revertCurrentWorkspaceItems, showSuccess],
@@ -903,6 +922,7 @@ function App() {
                 onUpdateWorkflow={handleSaveAsWorkflow}
                 onUpdateCustomNode={handleSaveAsCustomNode}
                 onRevertToBinding={handleRevertToBinding}
+                onUpdateExecution={updateWorkspaceExecution}
                 onOpenCommandPalette={() => setShowCommandPalette(true)}
                 isCommandPaletteOpen={showCommandPalette}
                 onSearchRefReady={setSearchAnchorEl}

@@ -47,12 +47,32 @@ scalar_value: 2.0
 EOF
 run_tool "${TOOL}_mul" "${JOB_DIR}/${TOOL}_mul.yml" "$CWL"
 
+# ── Test 4: An operation with three values (clip the intensity range) ──
+cat > "${JOB_DIR}/${TOOL}_truncate.yml" <<EOF
+dimensionality: 3
+output_image: imagemath_truncate.nii.gz
+operation: TruncateImageIntensity
+input_image:
+  class: File
+  path: ${T1_RES}
+scalar_value: 0.05
+extra_values: ["0.95", "64"]
+EOF
+run_tool "${TOOL}_truncate" "${JOB_DIR}/${TOOL}_truncate.yml" "$CWL"
+
 # ── Verify outputs ────────────────────────────────────────────────
 echo "── Verifying ${TOOL} outputs ──"
 
-for t in erode dilate mul; do
+for t in erode dilate mul truncate; do
   dir="${OUT_DIR}/${TOOL}_${t}"
   echo "  --- variant: ${t} ---"
   verify_nifti "${dir}/imagemath_${t}.nii.gz"
   verify_log "${TOOL}_${t}"
 done
+
+# All three values reached the program: the intensity range is clipped at both ends.
+read -r _ in_max < <(docker_fsl fslstats "$T1_RES" -R)
+read -r out_min out_max < <(docker_fsl fslstats "${OUT_DIR}/${TOOL}_truncate/imagemath_truncate.nii.gz" -R)
+awk -v lo="$out_min" -v hi="$out_max" -v max="$in_max" 'BEGIN { exit !(lo > 0 && hi < max) }' \
+  || die "truncate: the range was not clipped (${out_min} to ${out_max}, input maximum ${in_max})"
+echo "  Clipped range: ${out_min} to ${out_max} (input maximum ${in_max})"

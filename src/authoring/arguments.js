@@ -3,7 +3,7 @@ import { tools } from './tools.js';
 
 const ajv = new Ajv({ ownProperties: true, jsonPointers: true, logger: false });
 const validators = new Map();
-const graphKinds = new Set(['tool', 'input', 'output', 'bids', 'template', 'pipeline', 'pipeline_gap', 'custom']);
+const graphKinds = new Set(['tool', 'input', 'output', 'bids', 'template', 'custom']);
 const editTypes = new Set([
     'put_node',
     'remove_node',
@@ -15,7 +15,6 @@ const editTypes = new Set([
     'select_outputs',
     'set_metadata',
     'replace_graph',
-    'expand_pipeline',
 ]);
 
 function argumentError(code, message, path = '') {
@@ -54,16 +53,13 @@ export function validateToolArguments(name, args) {
     const identifiers = new Set([
         'id',
         'toolId',
-        'pipelineId',
         'templateId',
         'nodeId',
-        'stepId',
         'port',
         'source',
         'target',
         'sourceOutput',
         'targetInput',
-        'wrapperId',
         'datasetId',
         'workflowId',
     ]);

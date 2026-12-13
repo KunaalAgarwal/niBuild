@@ -832,6 +832,41 @@ prepare_ants_fmri_data() {
   fi
 }
 
+# A small BIDS dataset for the BIDS apps (fMRIPrep, MRIQC): the T1w image and
+# one BOLD run. The downloaded folder is not one by itself, because it has no
+# dataset_description.json.
+prepare_bids_dataset() {
+  prepare_fmri_data
+
+  BIDS_DIR="${DERIVED_DIR}/bids_ds002979"
+  BIDS_SUBJECT="$(basename "$T1W" | cut -d_ -f1)"
+  BIDS_LABEL="${BIDS_SUBJECT#sub-}"
+
+  local kind image file dest
+  for kind in anat func; do
+    image="$T1W"
+    [[ "$kind" == func ]] && image="$BOLD"
+    dest="${BIDS_DIR}/${BIDS_SUBJECT}/${kind}"
+    mkdir -p "$dest"
+    for file in "$image" "${image%.nii*}.json"; do
+      [[ -f "$file" ]] || die "Missing ${file}"
+      [[ -f "${dest}/$(basename "$file")" ]] && continue
+      # A link, where the file system allows one: the BOLD run is over 200 MB.
+      ln "$file" "$dest/" 2>/dev/null || cp "$file" "$dest/"
+    done
+  done
+
+  if [[ ! -f "${BIDS_DIR}/dataset_description.json" ]]; then
+    cat > "${BIDS_DIR}/dataset_description.json" <<'JSON'
+{
+  "Name": "ds002979 (one subject, for tests)",
+  "BIDSVersion": "1.4.0",
+  "DatasetType": "raw"
+}
+JSON
+  fi
+}
+
 prepare_freesurfer_data() {
   prepare_fmri_data
 

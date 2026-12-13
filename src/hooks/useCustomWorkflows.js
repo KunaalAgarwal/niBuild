@@ -1,5 +1,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import { useDebouncedStorage } from './useDebouncedStorage.js';
+import { convertLegacyPipelines } from '../utils/legacyPipelines.js';
+import { computeBoundaryNodes } from '../utils/workflowDiff.js';
 
 // Saved entries carry a `kind` discriminator:
 //   'workflow'    — a complete pipeline; dragging it onto a canvas EXPANDS into all nodes+edges.
@@ -10,13 +12,21 @@ const DEFAULT_KIND = 'custom-node';
 
 const kindOf = (entry) => entry?.kind || DEFAULT_KIND;
 
+// An entry saved while fMRIPrep was a pipeline node that could expand into its steps.
+function withoutLegacyPipelines(entry) {
+    if (!Array.isArray(entry?.nodes)) return entry;
+    const { nodes, edges } = convertLegacyPipelines(entry);
+    if (nodes === entry.nodes && edges === entry.edges) return entry;
+    return { ...entry, nodes, edges, boundaryNodes: computeBoundaryNodes(nodes, edges) };
+}
+
 export function useCustomWorkflows() {
     const [customWorkflows, setCustomWorkflows] = useState(() => {
         try {
             const saved = JSON.parse(localStorage.getItem('customWorkflows'));
             if (!Array.isArray(saved)) return [];
             // One-time backfill: any pre-kind entry becomes a custom-node.
-            return saved.map((w) => (w && !w.kind ? { ...w, kind: DEFAULT_KIND } : w));
+            return saved.map((w) => withoutLegacyPipelines(w && !w.kind ? { ...w, kind: DEFAULT_KIND } : w));
         } catch {
             return [];
         }

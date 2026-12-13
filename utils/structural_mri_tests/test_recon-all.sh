@@ -23,6 +23,30 @@ prepare_freesurfer_data
 
 CWLTOOL_ARGS+=(--no-read-only)
 
+# ── Quick check: continue an existing subject (seconds, not hours) ──
+# bert is continued with the volume steps of autorecon2 and no input image.
+# -dontrun makes recon-all print those steps without running them.
+cat > "${JOB_DIR}/${TOOL}_continue.yml" <<EOF
+subjects_dir:
+  class: Directory
+  path: ${FS_SUBJECTS_DIR}
+fs_license:
+  class: File
+  path: ${FS_LICENSE}
+subject_id: ${FS_SUBJECT}
+autorecon2_volonly: true
+extra_flags: ["-dontrun"]
+EOF
+
+run_tool "${TOOL}_continue" "${JOB_DIR}/${TOOL}_continue.yml" "$CWL"
+
+echo "── Verifying ${TOOL}_continue outputs ──"
+verify_directory "${OUT_DIR}/${TOOL}_continue/${FS_SUBJECT}"
+grep -q "CA Normalize" "${OUT_DIR}/${TOOL}_continue/recon-all.log" \
+  || die "continue: recon-all did not plan the volume steps of autorecon2"
+echo "  Planned steps start at: CA Normalize"
+verify_log "${TOOL}_continue"
+
 # ── Data prep: create empty subjects directory for new subject ──
 RECON_SUBJECTS="${DERIVED_DIR}/recon_subjects"
 mkdir -p "$RECON_SUBJECTS"

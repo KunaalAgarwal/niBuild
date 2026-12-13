@@ -1,0 +1,454 @@
+/* Execution tab of the utility bar (components/ExecutionPanel.jsx).
+   A list of sections on the left, the section in view on the right. Type
+   and density follow the other utility tabs. */
+.exec-panel {
+    container-type: inline-size;
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    font-family: var(--font-mono);
+    font-size: var(--size-2xs);
+    line-height: var(--lh-normal);
+    color: var(--text-secondary);
+    color-scheme: dark;
+}
+
+.exec-panel * {
+    box-sizing: border-box;
+}
+
+/* The app's buttons are large and grow on hover; the ones in here are plain. */
+.exec-panel button {
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background-color var(--transition-fast),
+        color var(--transition-fast);
+}
+
+.exec-panel button:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+.exec-panel button:focus {
+    outline: none;
+}
+
+.exec-panel button:focus-visible {
+    outline: 1px solid var(--border-focus);
+    outline-offset: -1px;
+}
+
+/* ── Section list ─────────────────────────────────────────────── */
+.exec-nav {
+    flex: none;
+    width: 148px;
+    display: flex;
+    flex-direction: column;
+    padding: 6px 0;
+    border-right: 1px solid var(--border-subtle);
+    overflow-y: auto;
+}
+
+.exec-panel .exec-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    border-left: 2px solid transparent;
+    color: var(--text-muted);
+}
+
+.exec-panel .exec-nav-item:hover {
+    background: var(--border-subtle);
+    color: var(--text-primary);
+}
+
+.exec-panel .exec-nav-item.active {
+    border-left-color: var(--color-accent);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+}
+
+/* How many settings of the section are in use. */
+.exec-count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-full);
+    background: var(--bg-interactive);
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+/* ── Section in view ──────────────────────────────────────────── */
+.exec-body {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+}
+
+.exec-section,
+.exec-split-pane {
+    padding: 8px 14px 14px;
+}
+
+.exec-intro {
+    max-width: 110ch;
+    margin: 0 0 8px;
+    color: var(--text-muted);
+}
+
+.exec-hint {
+    margin: 0;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+p.exec-hint {
+    margin-top: 8px;
+}
+
+.exec-empty {
+    padding: 8px 0;
+    color: var(--text-disabled);
+}
+
+/* ── Fields ───────────────────────────────────────────────────── */
+.exec-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.exec-panel .exec-input {
+    width: 100%;
+    min-height: 24px;
+    margin: 0;
+    padding: 2px 7px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--size-xs);
+    box-shadow: none;
+}
+
+.exec-panel .exec-input::placeholder {
+    color: var(--text-placeholder);
+}
+
+.exec-panel .exec-input:hover {
+    border-color: var(--border-input-hover);
+}
+
+.exec-panel .exec-input:focus {
+    outline: none;
+    border-color: var(--border-input-focus);
+}
+
+.exec-panel .exec-input.invalid {
+    border-color: var(--border-input-invalid);
+}
+
+.exec-panel textarea.exec-input {
+    min-height: 68px;
+    resize: vertical;
+    white-space: pre;
+    overflow-x: auto;
+}
+
+/* Why a value cannot be used. */
+.exec-error {
+    color: var(--color-danger-text);
+}
+
+/* A row that is not complete yet. */
+.exec-pending {
+    color: var(--color-warning);
+}
+
+.exec-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px 22px;
+}
+
+.exec-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    margin: 0;
+}
+
+.exec-label {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+}
+
+.exec-panel .exec-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: var(--size-md);
+    line-height: 1;
+}
+
+.exec-panel .exec-remove:hover {
+    background: var(--color-danger-muted);
+    color: var(--color-danger-text);
+}
+
+.exec-panel .exec-add {
+    align-self: flex-start;
+    padding: 3px 9px;
+    border: 1px solid var(--border-medium);
+    border-radius: var(--radius-sm);
+    background: var(--bg-interactive);
+    color: var(--text-secondary);
+}
+
+.exec-panel .exec-add:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+/* ── Resources: one row per step ──────────────────────────────── */
+.exec-table {
+    display: flex;
+    flex-direction: column;
+}
+
+.exec-table-head,
+.exec-table-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 280px) 84px 104px minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: start;
+    padding: 3px 0;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.exec-table-head {
+    padding-bottom: 4px;
+    color: var(--text-muted);
+    font-weight: var(--weight-bold);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+}
+
+/* Text beside a field sits on the field's line. */
+.exec-step-name,
+.exec-note,
+.exec-equals {
+    padding-top: 3px;
+}
+
+.exec-step-name {
+    overflow: hidden;
+    color: var(--text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.exec-table-default .exec-step-name {
+    font-weight: var(--weight-semibold);
+}
+
+.exec-note {
+    color: var(--text-muted);
+}
+
+/* ── Toil options: the ones in use beside the list to pick from ─ */
+.exec-body-split {
+    overflow: hidden;
+}
+
+.exec-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+}
+
+.exec-split-pane {
+    min-height: 0;
+    overflow: auto;
+}
+
+.exec-option {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.exec-option-line {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(90px, 320px) auto;
+    align-items: start;
+    gap: 8px;
+}
+
+.exec-flag,
+.exec-catalogue-flag code {
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: var(--weight-semibold);
+    overflow-wrap: anywhere;
+}
+
+.exec-flag,
+.exec-option-on {
+    padding-top: 3px;
+}
+
+.exec-option-on {
+    color: var(--color-success-text);
+}
+
+.exec-other {
+    margin-top: 12px;
+}
+
+.exec-panel .exec-catalogue {
+    padding: 0 0 8px;
+    border-left: 1px solid var(--border-subtle);
+}
+
+.exec-catalogue-search {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 10px 6px;
+    background: var(--bg-utilitybar);
+}
+
+.exec-catalogue-heading {
+    padding: 6px 10px 2px;
+    color: var(--text-muted);
+    font-weight: var(--weight-bold);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+}
+
+.exec-panel .exec-catalogue-item {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 4px 10px;
+}
+
+.exec-panel .exec-catalogue-item:hover:not(:disabled) {
+    background: var(--bg-interactive);
+}
+
+.exec-panel .exec-catalogue-item:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+
+.exec-catalogue-flag {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* How the option's value is written: INT, PATH, a list of choices. */
+.exec-syntax {
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.exec-added {
+    margin-left: auto;
+    color: var(--color-success-text);
+}
+
+/* Two lines of the description; the tooltip has all of it. */
+.exec-catalogue-help {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-muted);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* ── Setup: commands beside the environment variables ─────────── */
+.exec-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px 22px;
+    align-items: start;
+}
+
+.exec-env-row {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.2fr) auto;
+    gap: 6px;
+    align-items: start;
+}
+
+.exec-equals {
+    color: var(--text-muted);
+}
+
+/* ── Narrow utility bar: one column ───────────────────────────── */
+@container (max-width: 760px) {
+    .exec-nav {
+        width: 112px;
+    }
+
+    .exec-table-head,
+    .exec-table-row {
+        grid-template-columns: minmax(80px, 1fr) 68px 88px;
+    }
+
+    .exec-note {
+        grid-column: 1 / -1;
+        padding-top: 0;
+    }
+
+    .exec-body-split {
+        overflow: auto;
+    }
+
+    .exec-split,
+    .exec-columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .exec-split {
+        height: auto;
+    }
+
+    .exec-split-pane {
+        overflow: visible;
+    }
+
+    .exec-panel .exec-catalogue {
+        border-top: 1px solid var(--border-subtle);
+        border-left: none;
+    }
+}

@@ -1,0 +1,951 @@
+{
+    "toilVersion": "9.6.0",
+    "options": [
+        {
+            "flag": "--enable-dev",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Enable loading and running development versions of CWL"
+        },
+        {
+            "flag": "--enable-ext",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Enable loading and running 'cwltool:' extensions to the CWL standards."
+        },
+        {
+            "flag": "--log-dir",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Log your tools stdout/stderr to this location outside of container"
+        },
+        {
+            "flag": "--leave-container",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not delete Docker container used by jobs after they exit"
+        },
+        {
+            "flag": "--custom-net",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Specify docker network name to pass to docker run command"
+        },
+        {
+            "flag": "--no-prepull",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not prepull the container prior to running the workflow"
+        },
+        {
+            "flag": "--preserve-environment",
+            "group": "CWL runner",
+            "type": "value",
+            "metavar": "VAR1 VAR2",
+            "multiple": true,
+            "help": "Preserve specified environment variables when running CommandLineTools"
+        },
+        {
+            "flag": "--preserve-entire-environment",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Preserve all environment variable when running CommandLineTools."
+        },
+        {
+            "flag": "--tmpdir-prefix",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Path prefix for temporary directories"
+        },
+        {
+            "flag": "--tmp-outdir-prefix",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Path prefix for intermediate output directories"
+        },
+        {
+            "flag": "--rm-tmpdir",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Delete intermediate temporary directories (default)"
+        },
+        {
+            "flag": "--leave-tmpdir",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not delete intermediate temporary directories"
+        },
+        {
+            "flag": "--force-docker-pull",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Pull latest docker image even if it is locally present"
+        },
+        {
+            "flag": "--no-match-user",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Disable passing the current uid to `docker run --user`"
+        },
+        {
+            "flag": "--no-read-only",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not set root directory in the container as read-only"
+        },
+        {
+            "flag": "--strict-memory-limit",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "When running with software containers and the Docker engine, pass either the calculated memory allocation from ResourceRequirements or the default of 1 gigabyte to Docker's --memory option."
+        },
+        {
+            "flag": "--strict-cpu-limit",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "When running with software containers and the Docker engine, pass either the calculated cpu allocation from ResourceRequirements or the default of 1 core to Docker's --cpu option. Requires docker version >= v1.13."
+        },
+        {
+            "flag": "--relax-path-checks",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Relax requirements on path names to permit spaces and hash characters."
+        },
+        {
+            "flag": "--default-container",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Specify a default docker container that will be used if the workflow fails to specify one."
+        },
+        {
+            "flag": "--compute-checksum",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Compute checksum of contents while collecting outputs"
+        },
+        {
+            "flag": "--no-compute-checksum",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not compute checksum of contents while collecting outputs"
+        },
+        {
+            "flag": "--eval-timeout",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Time to wait for a Javascript expression to evaluate before giving an error, default 20s."
+        },
+        {
+            "flag": "--overrides",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Read process requirement overrides from file."
+        },
+        {
+            "flag": "--mpi-config-file",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Platform specific configuration for MPI (parallel launcher, its flag etc). See the cwltool README section 'Running MPI-based tools' for details of the format: https://github.com/common-workflow-language/cwltool#running-mpi-based-tools-that-need-to-be-launched"
+        },
+        {
+            "flag": "--bypass-file-store",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not use Toil's file store and assume all paths are accessible in place from all nodes."
+        },
+        {
+            "flag": "--reference-inputs",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not copy remote inputs into Toil's file store and assume they are accessible in place from all nodes."
+        },
+        {
+            "flag": "--disable-streaming",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Disable file streaming for files that have 'streamable' flag True."
+        },
+        {
+            "flag": "--cwl-default-ram",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Apply CWL specification default ramMin."
+        },
+        {
+            "flag": "--no-cwl-default-ram",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Do not apply CWL specification default ramMin, so that Toil --defaultMemory applies. This can help jobs get to Slurm with no memory limit assigned."
+        },
+        {
+            "flag": "--cwl-min-ram",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Specify a minimum memory allocation for all tasks .If --no-cwl-default-ram is passed, this does not apply to tools that do not specify a memory requirement; --defaultMemory is used for those toolsin that case."
+        },
+        {
+            "flag": "--destBucket",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Specify a cloud bucket endpoint for output files."
+        },
+        {
+            "flag": "--cachedir",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Directory to cache intermediate workflow outputs to avoid recomputing steps. Can be very helpful in the development and troubleshooting of CWL documents. This automatically bypasses the file store. Not to be confused with --caching."
+        },
+        {
+            "flag": "--cwl-loop-iteration-limit",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Maximum number of iterations allowed for a single cwltool:Loop step before Toil aborts. Guards against runaway loopWhen expressions."
+        },
+        {
+            "flag": "--runImportsOnWorkers",
+            "group": "CWL runner",
+            "type": "switch",
+            "help": "Run the file imports on a worker instead of the leader. This is useful if the leader is not optimized for high network performance. If set to true, the argument --importWorkersDisk must also be set."
+        },
+        {
+            "flag": "--importWorkersBatchSize",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Specify the target total file size for file import batches. As many files as can fit will go into each batch import job. This should be set in conjunction with the argument --runImportsOnWorkers."
+        },
+        {
+            "flag": "--importWorkersDisk",
+            "group": "CWL runner",
+            "type": "value",
+            "help": "Specify the disk size each import worker will get. This usually will not need to be set as Toil will attempt to use file streaming when downloading files. If not possible, for example, when downloading from AWS to a GCE job store, this should be set to the largest file size of all files to import. This should be set in conjunction with the arguments --runImportsOnWorkers and --importWorkersBatchSize."
+        },
+        {
+            "flag": "--config",
+            "group": "General",
+            "type": "value",
+            "metavar": "PATH",
+            "help": "Get options from a config file."
+        },
+        {
+            "flag": "--logLevel",
+            "group": "Logging",
+            "type": "choice",
+            "choices": [
+                "Critical",
+                "Error",
+                "Warning",
+                "Info",
+                "Debug",
+                "Trace"
+            ],
+            "help": "Set the log level. Default: INFO. Options: ['Critical', 'Error', 'Warning', 'Info', 'Debug', 'Trace', 'critical', 'error', 'warning', 'info', 'debug', 'trace', 'CRITICAL', 'ERROR', 'WARNING', 'INFO', 'DEBUG', 'TRACE']."
+        },
+        {
+            "flag": "--logFile",
+            "group": "Logging",
+            "type": "value",
+            "help": "File to log in."
+        },
+        {
+            "flag": "--rotatingLogging",
+            "group": "Logging",
+            "type": "switch",
+            "help": "Turn on rotating logging, which prevents log files from getting too big."
+        },
+        {
+            "flag": "--logColors",
+            "group": "Logging",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Enable or disable colored logging. Default: True"
+        },
+        {
+            "flag": "--workDir",
+            "group": "Core",
+            "type": "value",
+            "metavar": "PATH",
+            "help": "Absolute path to directory where temporary files generated during the Toil run should be placed. Standard output and error from batch system jobs (unless --noStdOutErr is set) will be placed in this directory. A cache directory may be placed in this directory. Temp files and folders will be placed in a directory toil-<workflowID> within workDir. The workflowID is generated by Toil and will be reported in the workflow logs. Default is determined by the variables (TMPDIR, TEMP, TMP) via mkdtemp. This directory needs to exist on all machines running jobs; if capturing standard output and error from batch system jobs is desired, it will generally need to be on a shared file system. When sharing a cache between containers on a host, this directory must be shared between the containers."
+        },
+        {
+            "flag": "--coordinationDir",
+            "group": "Core",
+            "type": "value",
+            "metavar": "PATH",
+            "help": "Absolute path to directory where Toil will keep state and lock files. When sharing a cache between containers on a host, this directory must be shared between the containers."
+        },
+        {
+            "flag": "--runDir",
+            "group": "Core",
+            "type": "value",
+            "metavar": "PATH",
+            "help": "Directory under which to place the job store, work dir, coordination dir, and CWL/WDL image caches for this run, unless overridden individually. Toil creates the directory and its subdirectories."
+        },
+        {
+            "flag": "--noStdOutErr",
+            "group": "Core",
+            "type": "switch",
+            "help": "Do not capture standard output and error from batch system jobs."
+        },
+        {
+            "flag": "--stats",
+            "group": "Core",
+            "type": "switch",
+            "help": "Keep statistics about the toil workflow to be used by 'toil stats'."
+        },
+        {
+            "flag": "--clean",
+            "group": "Core",
+            "type": "choice",
+            "choices": [
+                "always",
+                "onError",
+                "never",
+                "onSuccess"
+            ],
+            "help": "Determines the deletion of the jobStore upon completion of the program. Choices: ['always', 'onError', 'never', 'onSuccess']. The --stats option requires information from the jobStore upon completion so the jobStore will never be deleted with that flag. If you wish to be able to restart the run, choose 'never' or 'onSuccess'. Default is 'never' if stats is enabled, and 'onSuccess' otherwise."
+        },
+        {
+            "flag": "--cleanWorkDir",
+            "group": "Core",
+            "type": "choice",
+            "choices": [
+                "always",
+                "onError",
+                "never",
+                "onSuccess"
+            ],
+            "help": "Determines deletion of temporary worker directory upon completion of a job. Choices: ['always', 'onError', 'never', 'onSuccess']. Default = always. WARNING: This option should be changed for debugging only. Running a full pipeline with this option could fill your disk with excessive intermediate data."
+        },
+        {
+            "flag": "--clusterStats",
+            "group": "Core",
+            "type": "value",
+            "metavar": "OPT_PATH",
+            "help": "If enabled, writes out JSON resource usage statistics to a file. The default location for this file is the current working directory, but an absolute path can also be passed to specify where this file should be written. This options only applies when using scalable batch systems."
+        },
+        {
+            "flag": "--disableHotDeployment",
+            "group": "Batch system",
+            "type": "switch",
+            "help": "Hot-deployment was renamed to auto-deployment. Option now redirects to --disableAutoDeployment. Left in for backwards compatibility."
+        },
+        {
+            "flag": "--disableAutoDeployment",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Should auto-deployment of Toil Python workflows be deactivated? If True, the workflow's Python code should be present at the same location on all workers. Default = False."
+        },
+        {
+            "flag": "--maxJobs",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Specifies the maximum number of jobs to submit to the backing scheduler at once. Not supported on Mesos or AWS Batch. Use 0 for unlimited. Defaults to unlimited."
+        },
+        {
+            "flag": "--maxLocalJobs",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Specifies the maximum number of housekeeping jobs to run sumultaneously on the local system. Use 0 for unlimited. Defaults to the number of local cores (20)."
+        },
+        {
+            "flag": "--manualMemArgs",
+            "group": "Batch system",
+            "type": "switch",
+            "help": "Do not add the default arguments: 'hv=MEMORY' & 'h_vmem=MEMORY' to the qsub call, and instead rely on TOIL_GRIDGENGINE_ARGS to supply alternative arguments. Requires that TOIL_GRIDGENGINE_ARGS be set."
+        },
+        {
+            "flag": "--runLocalJobsOnWorkers",
+            "group": "Batch system",
+            "type": "switch",
+            "help": "Whether to run jobs marked as local (e.g. CWLScatter) on the worker nodes instead of the leader node. If false (default), then all such jobs are run on the leader node. Setting this to true can speed up CWL pipelines for very large workflows with many sub-workflows and/or scatters, provided that the worker pool is large enough."
+        },
+        {
+            "flag": "--coalesceStatusCalls",
+            "group": "Batch system",
+            "type": "switch",
+            "help": "Ask for job statuses from the batch system in a batch. Deprecated; now always enabled where supported."
+        },
+        {
+            "flag": "--statePollingWait",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Time, in seconds, to wait before doing a scheduler query for job state. Return cached results if within the waiting period. Only works for grid engine batch systems such as gridengine, htcondor, torque, slurm, and lsf."
+        },
+        {
+            "flag": "--statePollingTimeout",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Time, in seconds, to retry against a broken scheduler. Only works for grid engine batch systems such as gridengine, htcondor, torque, slurm, and lsf."
+        },
+        {
+            "flag": "--batchLogsDir",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Directory to tell the backing batch system to log into. Should be available on both the leader and the workers, if the backing batch system writes logs to the worker machines' filesystems, as many HPC schedulers do. If unset, the Toil work directory will be used. Only works for grid engine batch systems such as gridengine, htcondor, torque, slurm, and lsf."
+        },
+        {
+            "flag": "--memoryIsProduct",
+            "group": "Batch system",
+            "type": "switch",
+            "help": "If the batch system understands requested memory as a product of the requested memory and the numberof cores, set this flag to properly allocate memory."
+        },
+        {
+            "flag": "--scale",
+            "group": "Batch system",
+            "type": "value",
+            "help": "A scaling factor to change the value of all submitted tasks's submitted cores. Used in the single_machine batch system. Useful for running workflows on smaller machines than they were designed for, by setting a value less than 1. (default: 1)"
+        },
+        {
+            "flag": "--slurmAllocateMem",
+            "group": "Batch system",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "If False, do not use --mem. Used as a workaround for Slurm clusters that reject jobs with memory allocations."
+        },
+        {
+            "flag": "--slurmDefaultAllMem",
+            "group": "Batch system",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "If True, assign Toil jobs without their own memory requirements all available memory on a Slurm node (via Slurm --mem=0)."
+        },
+        {
+            "flag": "--slurmTime",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Slurm job time limit, in [DD-]HH:MM:SS format."
+        },
+        {
+            "flag": "--slurmPartition",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Partition to send Slurm jobs to."
+        },
+        {
+            "flag": "--slurmQOS",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Quality Of Service to request for Slurm jobs."
+        },
+        {
+            "flag": "--slurmGPUPartition",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Partition to send Slurm jobs to if they ask for GPUs."
+        },
+        {
+            "flag": "--slurmGPUQOS",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Quality Of Service to request for Slurm jobs if they ask for GPUs."
+        },
+        {
+            "flag": "--slurmPE",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Special partition to send Slurm jobs to if they ask for more than 1 CPU."
+        },
+        {
+            "flag": "--slurmArgs",
+            "group": "Batch system",
+            "type": "value",
+            "help": "Extra arguments to pass to Slurm."
+        },
+        {
+            "flag": "--symlinkImports",
+            "group": "Storage",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "When using a filesystem based job store, CWL input files are by default symlinked in. Setting this option to True instead copies the files into the job store, which may protect them from being modified externally. When set to False, as long as caching is enabled, Toil will protect the file automatically by changing the permissions to read-only. default=True"
+        },
+        {
+            "flag": "--moveOutputs",
+            "group": "Storage",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Applies to filesystem-based job stores only. Setting this option to True moves output files to the output directory, and creates a symlink to the moved exported file at the initial location. Setting this option to False instead copies the files into the output directory. default=False"
+        },
+        {
+            "flag": "--caching",
+            "group": "Storage",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Enable or disable worker level file caching for your workflow, specifying this overrides default from batch system. Does not affect CWL or WDL task caching."
+        },
+        {
+            "flag": "--symlinkJobStoreReads",
+            "group": "Storage",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Allow reads and container mounts from a JobStore's shared filesystem directly via symlink. default=True"
+        },
+        {
+            "flag": "--provisioner",
+            "group": "Autoscaling",
+            "type": "choice",
+            "choices": [
+                "aws",
+                "gce",
+                "None"
+            ],
+            "help": "The provisioner for cluster auto-scaling. This is the main Toil '--provisioner' option, and defaults to None for running on single machine and non-auto-scaling batch systems. The currently supported choices are ['aws', 'gce', None]. The default is None."
+        },
+        {
+            "flag": "--nodeTypes",
+            "group": "Autoscaling",
+            "type": "value",
+            "repeatable": true,
+            "help": "Specifies a list of comma-separated node types, each of which is composed of slash-separated instance types, and an optional spot bid set off by a colon, making the node type preemptible. Instance types may appear in multiple node types, and the same node type may appear as both preemptible and non-preemptible. Valid argument specifying two node types: c5.4xlarge/c5a.4xlarge:0.42,t2.large Node types: c5.4xlarge/c5a.4xlarge:0.42 and t2.large Instance types: c5.4xlarge, c5a.4xlarge, and t2.large Semantics: Bid $0.42/hour for either c5.4xlarge or c5a.4xlarge instances, treated interchangeably, while they are available at that price, and buy t2.large instances at full price. default=[]"
+        },
+        {
+            "flag": "--maxNodes",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "INT[,INT...]",
+            "repeatable": true,
+            "help": "Maximum number of nodes of each type in the cluster, if using autoscaling, provided as a comma-separated list. The first value is used as a default if the list length is less than the number of nodeTypes. default=[10]"
+        },
+        {
+            "flag": "--minNodes",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "INT[,INT...]",
+            "repeatable": true,
+            "help": "Mininum number of nodes of each type in the cluster, if using auto-scaling. This should be provided as a comma-separated list of the same length as the list of node types. default=[0]"
+        },
+        {
+            "flag": "--targetTime",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "INT",
+            "help": "Sets how rapidly you aim to complete jobs in seconds. Shorter times mean more aggressive parallelization. The autoscaler attempts to scale up/down so that it expects all queued jobs will complete within targetTime seconds. default=1800"
+        },
+        {
+            "flag": "--betaInertia",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "A smoothing parameter to prevent unnecessary oscillations in the number of provisioned nodes. This controls an exponentially weighted moving average of the estimated number of nodes. A value of 0.0 disables any smoothing, and a value of 0.9 will smooth so much that few changes will ever be made. Must be between 0.0 and 0.9. default=0.1"
+        },
+        {
+            "flag": "--scaleInterval",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "INT",
+            "help": "The interval (seconds) between assessing if the scale of the cluster needs to change. default=60"
+        },
+        {
+            "flag": "--preemptibleCompensation",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "The preference of the autoscaler to replace preemptible nodes with non-preemptible nodes, when preemptible nodes cannot be started for some reason. This value must be between 0.0 and 1.0, inclusive. A value of 0.0 disables such compensation, a value of 0.5 compensates two missing preemptible nodes with a non-preemptible one. A value of 1.0 replaces every missing pre-emptable node with a non-preemptible one. default=0.0"
+        },
+        {
+            "flag": "--nodeStorage",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "INT",
+            "help": "Specify the size of the root volume of worker nodes when they are launched in gigabytes. You may want to set this if your jobs require a lot of disk space. (default=50)."
+        },
+        {
+            "flag": "--nodeStorageOverrides",
+            "group": "Autoscaling",
+            "type": "value",
+            "metavar": "NODETYPE:NODESTORAGE[,NODETYPE:NODESTORAGE...]",
+            "repeatable": true,
+            "help": "Comma-separated list of nodeType:nodeStorage that are used to override the default value from --nodeStorage for the specified nodeType(s). This is useful for heterogeneous jobs where some tasks require much more disk than others."
+        },
+        {
+            "flag": "--metrics",
+            "group": "Autoscaling",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Enable the prometheus/grafana dashboard for monitoring CPU/RAM usage, queue size, and issued jobs."
+        },
+        {
+            "flag": "--assumeZeroOverhead",
+            "group": "Autoscaling",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Ignore scheduler and OS overhead and assume jobs can use every last byte of memory and disk on a node when autoscaling."
+        },
+        {
+            "flag": "--defaultMemory",
+            "group": "Cores and memory",
+            "type": "value",
+            "help": "The default amount of memory to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Standard suffixes like K, Ki, M, Mi, G or Gi are supported. Default is 2.0 Gi."
+        },
+        {
+            "flag": "--defaultCores",
+            "group": "Cores and memory",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "The default amount of cpu to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Fractions of a core (for example 0.1) are supported on some batch systems [mesos, single_machine]. Default is 1."
+        },
+        {
+            "flag": "--defaultDisk",
+            "group": "Cores and memory",
+            "type": "value",
+            "metavar": "INT",
+            "help": "The default amount of disk to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Standard suffixes like K, Ki, M, Mi, G or Gi are supported. Default is 2.0 Gi."
+        },
+        {
+            "flag": "--defaultAccelerators",
+            "group": "Cores and memory",
+            "type": "value",
+            "metavar": "ACCELERATOR[,ACCELERATOR...]",
+            "repeatable": true,
+            "help": "The default amount of accelerators to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Each accelerator specification can have a type (gpu [default], nvidia, amd, cuda, rocm, opencl, or a specific model like nvidia-tesla-k80), and a count [default: 1]. If both a type and a count are used, they must be separated by a colon. If multiple types of accelerators are used, the specifications are separated by commas. Default is []."
+        },
+        {
+            "flag": "--defaultPreemptible",
+            "group": "Cores and memory",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Make all jobs able to run on preemptible (spot) nodes by default."
+        },
+        {
+            "flag": "--maxCores",
+            "group": "Cores and memory",
+            "type": "value",
+            "metavar": "INT",
+            "help": "The max amount of cpu to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Fractions of a core (for example 0.1) are supported on some batch systems [mesos, single_machine]. Default is 9223372036854775807."
+        },
+        {
+            "flag": "--maxMemory",
+            "group": "Cores and memory",
+            "type": "value",
+            "metavar": "INT",
+            "help": "The max amount of memory to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Standard suffixes like K, Ki, M, Mi, G or Gi are supported. Default is 8.0 Ei."
+        },
+        {
+            "flag": "--maxDisk",
+            "group": "Cores and memory",
+            "type": "value",
+            "metavar": "INT",
+            "help": "The max amount of disk to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Standard suffixes like K, Ki, M, Mi, G or Gi are supported. Default is 8.0 Ei."
+        },
+        {
+            "flag": "--defaultWalltime",
+            "group": "Cores and memory",
+            "type": "value",
+            "help": "The default amount of walltime to request for a job. Only applicable to jobs that do not specify an explicit value for this requirement. Values are assumed to be in seconds. A value of 0 does not limit the walltime. Default is 0."
+        },
+        {
+            "flag": "--retryCount",
+            "group": "Retries and time limits",
+            "type": "value",
+            "metavar": "INT",
+            "help": "Number of times to retry a failing job before giving up and labeling job failed. default=1"
+        },
+        {
+            "flag": "--retryBackoffSeconds",
+            "group": "Retries and time limits",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "Number of seconds to wait when first retrying a job. default=2"
+        },
+        {
+            "flag": "--retryBackoffFactor",
+            "group": "Retries and time limits",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "Factor to increase retry backof time by for each additional retry. default=3"
+        },
+        {
+            "flag": "--stopOnFirstFailure",
+            "group": "Retries and time limits",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Stop the workflow at the first complete job failure."
+        },
+        {
+            "flag": "--enableUnlimitedPreemptibleRetries",
+            "group": "Retries and time limits",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "If set, preemptible failures (or any failure due to an instance getting unexpectedly terminated) will not count towards job failures and --retryCount."
+        },
+        {
+            "flag": "--doubleMem",
+            "group": "Retries and time limits",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "If set, batch jobs which die to reaching memory limit on batch schedulers will have their memory doubled and they will be retried. The remaining retry count will be reduced by 1. Currently supported by LSF."
+        },
+        {
+            "flag": "--doubleTime",
+            "group": "Retries and time limits",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "If set, batch jobs which the batch system kills for exceeding their walltime requirement will have their walltime doubled when retried. The remaining retry count will be reduced by 1."
+        },
+        {
+            "flag": "--maxJobDuration",
+            "group": "Retries and time limits",
+            "type": "value",
+            "metavar": "INT",
+            "help": "Maximum runtime of a job (in seconds) before we kill it (this is a lower bound, and the actual time before killing the job may be longer). default=9223372036854775807"
+        },
+        {
+            "flag": "--rescueJobsFrequency",
+            "group": "Retries and time limits",
+            "type": "value",
+            "metavar": "INT",
+            "help": "Period of time to wait (in seconds) between checking for missing/overlong jobs, that is jobs which get lost by the batch system. Expert parameter. default=60"
+        },
+        {
+            "flag": "--jobStoreTimeout",
+            "group": "Retries and time limits",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "Maximum time (in seconds) to wait for a job's update to the job store before declaring it failed. default=30"
+        },
+        {
+            "flag": "--maxLogFileSize",
+            "group": "Log management",
+            "type": "value",
+            "help": "The maximum size of a job log file to keep (in bytes), log files larger than this will be truncated to the last X bytes. Setting this option to zero will prevent any truncation. Setting this option to a negative value will truncate from the beginning. Default=100.0 Mi"
+        },
+        {
+            "flag": "--writeLogs",
+            "group": "Log management",
+            "type": "value",
+            "metavar": "OPT_PATH",
+            "help": "Write worker logs received by the leader into their own files at the specified path. Any non-empty standard output and error from failed batch system jobs will also be written into files at this path. The current working directory will be used if a path is not specified explicitly. Note: By default only the logs of failed jobs are returned to leader. Set log level to 'debug' or enable '--writeLogsFromAllJobs' to get logs back from successful jobs, and adjust 'maxLogFileSize' to control the truncation limit for worker logs."
+        },
+        {
+            "flag": "--writeLogsGzip",
+            "group": "Log management",
+            "type": "value",
+            "metavar": "OPT_PATH",
+            "help": "Identical to --writeLogs except the logs files are gzipped on the leader."
+        },
+        {
+            "flag": "--writeLogsFromAllJobs",
+            "group": "Log management",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Whether to write logs from all jobs (including the successful ones) without necessarily setting the log level to 'debug'. Ensure that either --writeLogs or --writeLogsGzip is set if enabling this option."
+        },
+        {
+            "flag": "--writeMessages",
+            "group": "Log management",
+            "type": "value",
+            "metavar": "PATH",
+            "help": "File to send messages from the leader's message bus to."
+        },
+        {
+            "flag": "--realTimeLogging",
+            "group": "Log management",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Enable real-time logging from workers to leader"
+        },
+        {
+            "flag": "--disableChaining",
+            "group": "Miscellaneous",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Disables chaining of jobs (chaining uses one job's resource allocation for its successor job if possible)."
+        },
+        {
+            "flag": "--disableJobStoreChecksumVerification",
+            "group": "Miscellaneous",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Disables checksum verification for files transferred to/from the job store. Checksum verification is a safety check to ensure the data is not corrupted during transfer. Currently only supported for non-streaming AWS files."
+        },
+        {
+            "flag": "--sseKey",
+            "group": "Miscellaneous",
+            "type": "value",
+            "metavar": "PATH",
+            "help": "Path to file containing 32 character key to be used for server-side encryption on awsJobStore or googleJobStore. SSE will not be used if this flag is not passed."
+        },
+        {
+            "flag": "--setEnv",
+            "group": "Miscellaneous",
+            "type": "value",
+            "metavar": "NAME=VALUE or NAME",
+            "repeatable": true,
+            "help": "Set an environment variable early on in the worker. If VALUE is null, it will be looked up in the current environment. Independently of this option, the worker will try to emulate the leader's environment before running a job, except for some variables known to vary across systems. Using this option, a variable can be injected into the worker process itself before it is started."
+        },
+        {
+            "flag": "--servicePollingInterval",
+            "group": "Miscellaneous",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "Interval of time service jobs wait between polling for the existence of the keep-alive flag. Default: 60.0"
+        },
+        {
+            "flag": "--forceDockerAppliance",
+            "group": "Miscellaneous",
+            "type": "choice",
+            "choices": [
+                "True",
+                "False"
+            ],
+            "help": "Disables sanity checking the existence of the docker image specified by TOIL_APPLIANCE_SELF, which Toil uses to provision mesos for autoscaling."
+        },
+        {
+            "flag": "--statusWait",
+            "group": "Miscellaneous",
+            "type": "value",
+            "metavar": "INT",
+            "help": "Seconds to wait between reports of running jobs."
+        },
+        {
+            "flag": "--disableProgress",
+            "group": "Miscellaneous",
+            "type": "switch",
+            "help": "Disables the progress bar shown when standard error is a terminal."
+        },
+        {
+            "flag": "--publishWorkflowMetrics",
+            "group": "Miscellaneous",
+            "type": "choice",
+            "choices": [
+                "all",
+                "current",
+                "no"
+            ],
+            "help": "Whether to publish workflow metrics reports (including unique workflow and task run IDs, job names, and version and Toil feature use information) to Dockstore when a workflow completes. Selecting \"current\" will publish metrics for the current workflow. Selecting \"all\" will also publish prior workflow runs from the Toil history database, even if they themselves were run with \"no\". Note that once published, workflow metrics CANNOT be deleted or un-published; they will stay published forever!"
+        },
+        {
+            "flag": "--debugWorker",
+            "group": "Debugging",
+            "type": "switch",
+            "help": "Experimental no forking mode for local debugging. Specifically, workers are not forked and stderr/stdout are not redirected to the log."
+        },
+        {
+            "flag": "--disableWorkerOutputCapture",
+            "group": "Debugging",
+            "type": "switch",
+            "help": "Let worker output go to worker's standard out/error instead of per-job logs."
+        },
+        {
+            "flag": "--badWorker",
+            "group": "Debugging",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "For testing purposes randomly kill --badWorker proportion of jobs using SIGKILL. default=0.0"
+        },
+        {
+            "flag": "--badWorkerFailInterval",
+            "group": "Debugging",
+            "type": "value",
+            "metavar": "FLOAT",
+            "help": "When killing the job pick uniformly within the interval from 0.0 to --badWorkerFailInterval seconds after the worker starts. default=0.01"
+        },
+        {
+            "flag": "--cidfile-dir",
+            "group": "Container ID files",
+            "type": "value",
+            "help": "Store the Docker container ID into a file in the specified directory."
+        },
+        {
+            "flag": "--cidfile-prefix",
+            "group": "Container ID files",
+            "type": "value",
+            "help": "Specify a prefix to the container ID filename. Final file name will be followed by a timestamp. The default is no prefix."
+        },
+        {
+            "flag": "--provenance",
+            "group": "Provenance",
+            "type": "value",
+            "help": "Save provenance to specified folder as a Research Object that captures and aggregates workflow execution and data products."
+        },
+        {
+            "flag": "--enable-user-provenance",
+            "group": "Provenance",
+            "type": "switch",
+            "help": "Record user account info as part of provenance."
+        },
+        {
+            "flag": "--disable-user-provenance",
+            "group": "Provenance",
+            "type": "switch",
+            "help": "Do not record user account info in provenance."
+        },
+        {
+            "flag": "--enable-host-provenance",
+            "group": "Provenance",
+            "type": "switch",
+            "help": "Record host info as part of provenance."
+        },
+        {
+            "flag": "--disable-host-provenance",
+            "group": "Provenance",
+            "type": "switch",
+            "help": "Do not record host info in provenance."
+        },
+        {
+            "flag": "--orcid",
+            "group": "Provenance",
+            "type": "value",
+            "help": "Record user ORCID identifier as part of provenance, e.g. https://orcid.org/0000-0002-1825-0097 or 0000-0002-1825-0097. Alternatively the environment variable ORCID may be set."
+        },
+        {
+            "flag": "--full-name",
+            "group": "Provenance",
+            "type": "value",
+            "help": "Record full name of user as part of provenance, e.g. Josiah Carberry. You may need to use shell quotes to preserve spaces. Alternatively the environment variable CWL_FULL_NAME may be set."
+        }
+    ]
+}

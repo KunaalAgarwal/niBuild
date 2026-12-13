@@ -34,10 +34,7 @@
 .workflow-canvas .react-flow__node-default:has(.node-custom-workflow) {
     --category: var(--color-custom);
 }
-.workflow-canvas .react-flow__node-default:has(.node-pipeline) {
-    --category: var(--color-info);
-}
-.workflow-canvas .react-flow__node-default:has(:is(.node-io, .node-custom-workflow, .node-pipeline)) {
+.workflow-canvas .react-flow__node-default:has(:is(.node-io, .node-custom-workflow)) {
     --radial-top: color-mix(in srgb, var(--category) 25%, #d9dde1);
     --radial-base: color-mix(in srgb, var(--category) 25%, #b4bcc5);
     --radial-rim: color-mix(in srgb, var(--category) 72%, #686f77);

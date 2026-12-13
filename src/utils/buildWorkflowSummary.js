@@ -1,4 +1,4 @@
-import { getLibraryFromDockerImage } from './cwlConstants.js';
+import { dockerTagFor, getLibraryFromDockerImage } from './cwlConstants.js';
 
 export function buildWorkflowSummary(expandedGraph, getToolConfigSync) {
     const realNodes = expandedGraph.nodes.filter((n) => !n.data?.isDummy);
@@ -23,7 +23,7 @@ export function buildWorkflowSummary(expandedGraph, getToolConfigSync) {
         if (dockerImage) {
             const library = getLibraryFromDockerImage(dockerImage);
             if (library) lines.push(`  - **Library:** ${library}`);
-            lines.push(`  - **Docker Image:** \`${dockerImage}:${dockerVersion || 'latest'}\``);
+            lines.push(`  - **Docker Image:** \`${dockerImage}:${dockerTagFor(dockerVersion, tool)}\``);
         }
 
         if (parameters && typeof parameters === 'object' && Object.keys(parameters).length > 0) {

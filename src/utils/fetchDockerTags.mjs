@@ -22,45 +22,46 @@ function fetchTags(image) {
     return new Promise((resolve, reject) => {
         const url = `https://hub.docker.com/v2/repositories/${image}/tags?page_size=100&ordering=last_updated`;
 
-        https.get(url, (res) => {
-            let data = '';
+        https
+            .get(url, (res) => {
+                let data = '';
 
-            res.on('data', chunk => {
-                data += chunk;
-            });
+                res.on('data', (chunk) => {
+                    data += chunk;
+                });
 
-            res.on('end', () => {
-                try {
-                    const json = JSON.parse(data);
-                    if (json.results) {
-                        const tags = json.results
-                            .map(t => t.name)
-                            .filter(name => {
-                                // Filter out SHA-based tags and keep meaningful version tags
-                                if (name.match(/^[a-f0-9]{7,}$/)) return false;
-                                if (name.includes('sha-')) return false;
-                                return true;
-                            });
+                res.on('end', () => {
+                    try {
+                        const json = JSON.parse(data);
+                        if (json.results) {
+                            const tags = json.results
+                                .map((t) => t.name)
+                                .filter((name) => {
+                                    // Filter out SHA-based tags and keep meaningful version tags
+                                    if (name.match(/^[a-f0-9]{7,}$/)) return false;
+                                    if (name.includes('sha-')) return false;
+                                    return true;
+                                });
 
-                        // Ensure 'latest' is first if it exists
-                        const latestIndex = tags.indexOf('latest');
-                        if (latestIndex > 0) {
-                            tags.splice(latestIndex, 1);
-                            tags.unshift('latest');
-                        } else if (latestIndex === -1) {
-                            // Add 'latest' if not present (as fallback)
-                            tags.unshift('latest');
+                            // Put 'latest' first where the repository has one. Some have none
+                            // (freesurfer/freesurfer, cookpa/amico-noddi): a made-up 'latest'
+                            // there names an image that cannot be pulled.
+                            const latestIndex = tags.indexOf('latest');
+                            if (latestIndex > 0) {
+                                tags.splice(latestIndex, 1);
+                                tags.unshift('latest');
+                            }
+
+                            resolve(tags.slice(0, MAX_TAGS));
+                        } else {
+                            reject(new Error(`No results for ${image}: ${json.message || 'Unknown error'}`));
                         }
-
-                        resolve(tags.slice(0, MAX_TAGS));
-                    } else {
-                        reject(new Error(`No results for ${image}: ${json.message || 'Unknown error'}`));
+                    } catch (err) {
+                        reject(new Error(`Failed to parse response for ${image}: ${err.message}`));
                     }
-                } catch (err) {
-                    reject(new Error(`Failed to parse response for ${image}: ${err.message}`));
-                }
-            });
-        }).on('error', reject);
+                });
+            })
+            .on('error', reject);
     });
 }
 
@@ -104,7 +105,7 @@ async function main() {
     if (errors.length > 0) {
         console.log('\n' + '='.repeat(60));
         console.log('Errors encountered:');
-        errors.forEach(e => console.log(`  - ${e.library}: ${e.error}`));
+        errors.forEach((e) => console.log(`  - ${e.library}: ${e.error}`));
     }
 
     console.log('\n' + '='.repeat(60));

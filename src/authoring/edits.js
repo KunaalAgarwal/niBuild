@@ -1,17 +1,7 @@
 import { takesArray } from '../utils/parameterSchema.js';
-import { getPipelineDefinition } from '../data/pipelineDefinitions.js';
 import { topoSort } from '../utils/topoSort.js';
 import { normalizeEdit } from '../utils/parameterDraft.js';
-import {
-    activePipeline,
-    failure,
-    graphError,
-    normalizeGraph,
-    pipelineChildren,
-    selectionMap,
-    toCanvasNode,
-    uniqueId,
-} from './graph.js';
+import { failure, graphError, normalizeGraph, selectionMap, toCanvasNode, uniqueId } from './graph.js';
 import { knownTool } from './catalog.js';
 import { checkWire, endpointPort } from './ports.js';
 
@@ -25,19 +15,6 @@ export function validateValue(node, key, value) {
     }
 }
 function normalizedValue(node, key, value) {
-    if (node.kind === 'pipeline') {
-        const opts = getPipelineDefinition(node.pipelineId)?.options;
-        if (!opts || !Object.hasOwn(opts, key)) throw graphError('Unknown pipeline option: ' + key);
-        const opt = opts[key];
-        if (value === undefined) return undefined;
-        if (
-            (opt.type === 'enum' && !opt.symbols.includes(value)) ||
-            (opt.type === 'boolean' && typeof value !== 'boolean') ||
-            (opt.type === 'string[]' && (!Array.isArray(value) || value.some((v) => typeof v !== 'string')))
-        )
-            throw graphError('Invalid option value for ' + key);
-        return value;
-    }
     if (node.kind !== 'tool') throw graphError('This node does not support parameters.');
     const tool = knownTool(node.toolId);
     if (!tool?.schemaLoaded) throw graphError('Tool schema unavailable: ' + node.toolId);
@@ -53,52 +30,6 @@ function normalizedValue(node, key, value) {
     } catch (error) {
         throw graphError(key + ': ' + error.message);
     }
-}
-function expand(graph, node, idMap) {
-    if (node.kind !== 'pipeline') throw graphError('expand_pipeline requires a pipeline.');
-    const active = activePipeline(node),
-        sub = pipelineChildren(node);
-    const ids = idMap ?? Object.fromEntries(sub.nodes.map((n) => [n.id, node.id + '__' + n.id]));
-    const taken = new Set(graph.nodes.map((n) => n.id)),
-        edgeIds = new Set(graph.edges.map((e) => e.id));
-    if (Object.keys(ids).length !== sub.nodes.length) throw graphError('idMap must cover every active step.');
-    for (const n of sub.nodes) {
-        if (!ids[n.id] || taken.has(ids[n.id])) throw graphError('Duplicate or missing expanded step ID.');
-        taken.add(ids[n.id]);
-    }
-    const first = ids[active.first?.id],
-        last = ids[active.last?.id];
-    const minX = Math.min(...sub.nodes.map((n) => n.position?.x ?? 0)),
-        minY = Math.min(...sub.nodes.map((n) => n.position?.y ?? 0));
-    graph.nodes = graph.nodes
-        .filter((n) => n.id !== node.id)
-        .concat(
-            sub.nodes.map((n) => ({
-                ...n,
-                id: ids[n.id],
-                position: {
-                    x: (node.position?.x ?? 0) + (n.position?.x ?? 0) - minX,
-                    y: (node.position?.y ?? 0) + (n.position?.y ?? 0) - minY,
-                },
-            })),
-        );
-    for (const e of graph.edges) {
-        if (e.source === node.id) e.source = last;
-        if (e.target === node.id) e.target = first;
-    }
-    for (const e of sub.edges) {
-        const id = uniqueId(node.id + '__' + e.id, edgeIds);
-        edgeIds.add(id);
-        graph.edges.push({ ...e, id, source: ids[e.source], target: ids[e.target] });
-    }
-    if (graph.outputs) graph.outputs = graph.outputs.map((e) => (e.nodeId === node.id ? { ...e, nodeId: last } : e));
-    for (const sink of graph.nodes.filter((n) => n.kind === 'output' && n.selectedOutputs))
-        sink.selectedOutputs = Object.fromEntries(
-            Object.entries(sink.selectedOutputs).map(([k, v]) => [
-                k.startsWith(node.id + '/') ? last + k.slice(node.id.length) : k,
-                v,
-            ]),
-        );
 }
 function put(graph, arr, value) {
     const i = graph[arr].findIndex((v) => v.id === value.id);
@@ -177,9 +108,7 @@ export function applyEdits(snapshot, operations) {
                 case 'put_node': {
                     const n = op.node;
                     if (n.kind === 'tool' && !knownTool(n.toolId)) throw graphError('Unknown tool: ' + n.toolId);
-                    if (n.kind === 'pipeline' && !getPipelineDefinition(n.pipelineId))
-                        throw graphError('Unknown pipeline: ' + n.pipelineId);
-                    const literals = n.kind === 'pipeline' ? n.options : n.kind === 'tool' ? n.parameters : undefined;
+                    const literals = n.kind === 'tool' ? n.parameters : undefined;
                     for (const [k, v] of Object.entries(literals || {})) {
                         const value = validateValue(n, k, v);
                         if (value === undefined) delete literals[k];
@@ -197,10 +126,8 @@ export function applyEdits(snapshot, operations) {
                     removeNode(graph, node.id);
                     break;
                 case 'set_parameters': {
-                    const prop = node.kind === 'pipeline' ? 'options' : 'parameters';
-                    if (node.kind !== 'tool' && node.kind !== 'pipeline')
-                        throw graphError('This node has no parameters.');
-                    const next = { ...node[prop] };
+                    if (node.kind !== 'tool') throw graphError('This node has no parameters.');
+                    const next = { ...node.parameters };
                     for (const key of op.unset) {
                         if (Object.hasOwn(op.values, key))
                             throw graphError('Parameter occurs in values and unset: ' + key);
@@ -212,7 +139,7 @@ export function applyEdits(snapshot, operations) {
                         if (v === undefined) delete next[key];
                         else next[key] = v;
                     }
-                    node[prop] = next;
+                    node.parameters = next;
                     break;
                 }
                 case 'connect':
@@ -247,7 +174,7 @@ export function applyEdits(snapshot, operations) {
                         const producer = graph.nodes.find((n) => n.id === nodeId);
                         if (
                             !producer ||
-                            !['tool', 'pipeline', 'custom'].includes(producer.kind) ||
+                            !['tool', 'custom'].includes(producer.kind) ||
                             !endpointPort(graph, producer, 'outputs', port)
                         ) {
                             const message = 'Unknown workflow output: ' + nodeId + '/' + port;
@@ -274,9 +201,6 @@ export function applyEdits(snapshot, operations) {
                     } else graph.outputs = op.outputs;
                     break;
                 }
-                case 'expand_pipeline':
-                    expand(graph, node, op.idMap);
-                    break;
                 default:
                     throw graphError('Unknown edit: ' + op.op);
             }

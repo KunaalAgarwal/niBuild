@@ -2,7 +2,7 @@ import { getToolIO, checkTypeCompatibility } from '../utils/edgeMappingUtils.js'
 import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPropagation.js';
 import { acceptsMultiple } from '../utils/radialMappings.js';
 import { getTemplateById } from '../data/standardTemplates.js';
-import { activePipeline, failure, pipelineChildren, toCanvasNode } from './graph.js';
+import { failure, toCanvasNode } from './graph.js';
 import { knownTool } from './catalog.js';
 
 export { bidsSelectionPort as bidsPort } from '../utils/edgeMappingUtils.js';
@@ -15,20 +15,6 @@ export function scopedPort(graph, node, side, port) {
         const nested = sub && scopedPort(node.graph, sub, side, port.slice(split + 1));
         return nested && { ...nested, path: node.id + '/' + nested.path };
     }
-    if (node.kind === 'pipeline') {
-        const a = activePipeline(node),
-            step = side === 'inputs' ? a.first : a.last;
-        if (!step) return null;
-        const real = { id: step.id, toolId: step.label, kind: 'tool' };
-        const ports = getToolIO({ label: step.label })[side];
-        const aliases = ports.find((p) => p.name === port)
-            ? []
-            : ports.filter((p) => p.type?.startsWith('File') || p.type?.startsWith('Directory'));
-        const legacy = port === (side === 'inputs' ? 'input' : 'output');
-        if (legacy && aliases.length === 1) port = aliases[0].name;
-        const nested = scopedPort(graph, real, side, port);
-        return nested && { ...nested, path: node.id + '/' + nested.path };
-    }
     if (plain(node.kind, side) && port === (side === 'inputs' ? 'input' : 'output')) port = 'data';
     return { node, path: node.id, port };
 }
@@ -36,7 +22,7 @@ function listPorts(graph, node, side) {
     if (node.kind === 'custom') {
         const all = [];
         for (const step of node.graph.nodes) {
-            if (!['tool', 'custom', 'pipeline'].includes(step.kind)) continue;
+            if (!['tool', 'custom'].includes(step.kind)) continue;
             for (const port of listPorts(node.graph, step, side)) {
                 const wired =
                     side === 'inputs' &&
@@ -56,12 +42,6 @@ function listPorts(graph, node, side) {
         }
         return all;
     }
-    if (node.kind === 'pipeline') {
-        const active = activePipeline(node),
-            step = side === 'inputs' ? active.first : active.last;
-        return step ? listPorts(pipelineChildren(node), { ...step, kind: 'tool', toolId: step.label }, side) : [];
-    }
-    if (node.kind === 'pipeline_gap') return [];
     if (
         (['input', 'output'].includes(node.kind) && !plain(node.kind, side)) ||
         (node.kind === 'tool' && !knownTool(node.toolId)) ||

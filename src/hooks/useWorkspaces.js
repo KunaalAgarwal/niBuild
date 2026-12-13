@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom';
 import { useReducer, useCallback, useRef } from 'react';
 import { strandKey } from '../utils/radialMappings.js';
 import { useDebouncedStorage } from './useDebouncedStorage.js';
+import { convertLegacyPipelines } from '../utils/legacyPipelines.js';
 
 // Each workspace tracks one binding *per save kind*. This lets a single
 // workspace be the "live" editor for both a workflow entry and a custom-node
@@ -54,10 +55,13 @@ function migrateWorkspace(ws, kindById) {
         else if (kind === 'custom-node') boundCustomNodeId = ws.savedWorkflowId;
     }
 
+    // Legacy: fMRIPrep was a pipeline node that could expand into its steps.
+    const { nodes, edges } = convertLegacyPipelines({ nodes: ws.nodes || [], edges: ws.edges || [] });
+
     return {
         id: ws.id || crypto.randomUUID(),
-        nodes: ws.nodes || [],
-        edges: ws.edges || [],
+        nodes,
+        edges,
         // Legacy: pre-unification workspaces had a separate `workflowName` that
         // was the tab-displayed name and a `name` that drove export filenames.
         // The displayed name wins so users keep their tab labels on first load.
@@ -69,6 +73,8 @@ function migrateWorkspace(ws, kindById) {
         authoringKind: ws.authoringKind,
         authoringNotes: ws.authoringNotes,
         authoringVersions: ws.authoringVersions,
+        // How the exported workflow is run (see utils/executionSettings.js).
+        execution: ws.execution,
     };
 }
 
@@ -220,8 +226,7 @@ function restoreStructure(ws, snapshot) {
     const liveEdgeById = new Map(ws.edges.map((e) => [e.id, e]));
     const edges = snapshot.edges.map((snapEdge) => {
         const live = liveEdgeById.get(snapEdge.id);
-        // Pipeline expansion re-routes an edge under the same id. With other
-        // endpoints it is a different connection, so the snapshot's copy returns.
+        // With other endpoints it is a different connection, so the snapshot's copy returns.
         if (!live || live.source !== snapEdge.source || live.target !== snapEdge.target) return snapEdge;
         if (sameWires(live, snapEdge)) return live;
         return { ...live, data: { ...live.data, mappings: snapEdge.data?.mappings || [] } };
@@ -285,6 +290,7 @@ function workspaceReducer(state, action) {
                 boundWorkflowId: data.boundWorkflowId || null,
                 boundCustomNodeId: data.boundCustomNodeId || null,
                 authoringVersions: data.authoringVersions,
+                execution: data.execution,
                 viewport: null,
                 syncVersion: 0,
             };
@@ -461,14 +467,26 @@ function workspaceReducer(state, action) {
             });
             return anyChanged ? { ...state, workspaces: updated } : state;
         }
+        case 'UPDATE_EXECUTION': {
+            // Execution settings are workflow content, tracked against the
+            // saved entry in the Changes tab. They are not a canvas action, so
+            // they stay out of the undo history.
+            const { workspaceId, execution } = action;
+            const index = state.workspaces.findIndex((w) => w.id === workspaceId);
+            if (index < 0) return state;
+            const updated = [...state.workspaces];
+            updated[index] = { ...updated[index], execution };
+            return { ...state, workspaces: updated };
+        }
         case 'REVERT_CURRENT_ITEMS': {
-            const { nodes, edges } = action;
+            const { nodes, edges, execution } = action;
             const ws = state.workspaces[state.currentIndex];
             const updated = [...state.workspaces];
             updated[state.currentIndex] = {
                 ...ws,
                 nodes,
                 edges,
+                execution,
                 syncVersion: (ws.syncVersion || 0) + 1,
             };
             // A revert is not an undo step, and nothing recorded before it may
@@ -566,7 +584,11 @@ export function useWorkspaces() {
         [],
     );
     const revertCurrentWorkspaceItems = useCallback(
-        (nodes, edges) => dispatch({ type: 'REVERT_CURRENT_ITEMS', nodes, edges }),
+        (nodes, edges, execution) => dispatch({ type: 'REVERT_CURRENT_ITEMS', nodes, edges, execution }),
+        [],
+    );
+    const updateWorkspaceExecution = useCallback(
+        (workspaceId, execution) => dispatch({ type: 'UPDATE_EXECUTION', workspaceId, execution }),
         [],
     );
     const setCurrentWorkspace = useCallback((index) => dispatch({ type: 'SET_CURRENT_INDEX', index }), []);
@@ -597,6 +619,7 @@ export function useWorkspaces() {
         clearStaleBindings,
         syncBoundNames,
         revertCurrentWorkspaceItems,
+        updateWorkspaceExecution,
         saveViewportForWorkspace,
         undo,
         redo,

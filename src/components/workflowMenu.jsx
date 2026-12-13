@@ -10,7 +10,6 @@ import {
     dummyNodes,
 } from '../utils/toolAnnotations';
 import { useCustomWorkflowsContext } from '../context/CustomWorkflowsContext.jsx';
-import { hasPipelineDefinition } from '../data/pipelineDefinitions.js';
 import { getStandardTemplateMenuNodes } from '../data/standardTemplates.js';
 import '../styles/workflowMenu.css';
 
@@ -115,13 +114,6 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
                 if (dummyDef.templateId) {
                     event.dataTransfer.setData('node/standardTemplateId', dummyDef.templateId);
                 }
-            }
-            // Pipeline tools (e.g. fmriprep) with a registered constituent
-            // graph drop as a collapsed PipelineNode wrapper. The canvas drop
-            // handler chooses between the standard tool path and the pipeline
-            // path based on `node/pipelineId`.
-            if (!isDummy && hasPipelineDefinition(name)) {
-                event.dataTransfer.setData('node/pipelineId', name);
             }
         },
         [ioNodes],

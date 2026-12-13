@@ -8,8 +8,7 @@ import { applyParameterEdits, editKey, normalizeEdit, readSetting, setEdit, tool
 import { getToolDefinition } from '../utils/cwlParser.js';
 import { invalidateMergeCache } from '../utils/toolRegistry.js';
 import { topoSort } from '../utils/topoSort.js';
-import { DOCKER_TAGS } from '../utils/toolAnnotations.js';
-import { getLibraryFromDockerImage } from '../utils/cwlConstants.js';
+import { dockerTagChoices, dockerTagFor } from '../utils/cwlConstants.js';
 import { getActiveOperations } from '../utils/getActiveOperations.js';
 import { ConditionField } from './parameters/ExecutionFields.jsx';
 import ParameterRow from './parameters/ParameterRow.jsx';
@@ -18,21 +17,18 @@ import TagDropdown from './TagDropdown.jsx';
 import '../styles/parameterEditor.css';
 
 const groupNames = ['Required', 'Optional', 'Execution', 'Runtime'];
-const uniqueCount = (edits) => new Set(edits.map(({ id, kind, key }) => JSON.stringify([id, key || kind]))).size;
 export default function ToolParamPanel({ workspace, nodeId, tab }) {
     const { ready } = useParameterService();
     const { openAuxTab, closeAuxTab, setActiveTabKey, invokeSaveHandler } = useAuxTabsContext();
     const { setSelectedNode, setActiveTab } = useSidebar();
     const [draft, update, position] = useParameterDraft(sessionKey(workspace.id, nodeId));
     const { edits, ui, error } = draft,
-        allEdits = Object.values(edits),
-        count = uniqueCount(allEdits);
+        allEdits = Object.values(edits);
     const host = useRef(null),
         body = useRef(null);
     const node = workspace.nodes.find((n) => n.id === nodeId);
     const root = node?.data,
-        custom = root?.isCustomWorkflow,
-        pipeline = root?.isPipeline;
+        custom = root?.isCustomWorkflow;
     const steps = custom ? (root.internalNodes || []).filter((n) => !n.isDummy) : [];
     const step = custom ? steps.find((n) => n.id === ui.step) || steps[0] : root;
     const id = custom ? step?.id : nodeId,
@@ -212,7 +208,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
     const sections = {
         Required: Object.keys(tool?.requiredInputs || {}),
         Optional: Object.keys(tool?.optionalInputs || {}),
-        Execution: pipeline ? [] : ['when', ...(scatters.length ? ['scatter'] : []), ...(hasOrder ? ['order'] : [])],
+        Execution: ['when', ...(scatters.length ? ['scatter'] : []), ...(hasOrder ? ['order'] : [])],
         Runtime: tool?.dockerImage ? ['docker'] : [],
     };
     const pretty = {
@@ -237,7 +233,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                 .toLowerCase()
                 .includes(query));
     const visible = Object.fromEntries(groupNames.map((g) => [g, sections[g].filter(matches)]));
-    const noResults = groupNames.every((g) => !visible[g].length);
+
     function jump(g, n) {
         changeUi({ open: { ...ui.open, [g]: true } });
         setActiveGroup(g);
@@ -267,7 +263,6 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                     onBlur={(e) => blurCheck(n, e)}
                     locate={openCanvas}
                     manualScatter={!custom || id === rootStep}
-                    pipeline={pipeline}
                 />
             );
         return (
@@ -313,20 +308,20 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                     <TagDropdown
                         value={read('docker')}
                         onChange={(v) => edit('docker', '', v)}
-                        tags={DOCKER_TAGS[getLibraryFromDockerImage(tool.dockerImage)] || ['latest']}
+                        tags={dockerTagChoices(tool)}
                         prefix={tool.dockerImage + ':'}
-                        placeholder="latest"
+                        placeholder={dockerTagFor('', tool)}
+                        defaultTag={dockerTagFor('', tool)}
                     />
                 )}
-                {n === 'docker' &&
-                    !(DOCKER_TAGS[getLibraryFromDockerImage(tool.dockerImage)] || ['latest']).includes(
-                        read('docker'),
-                    ) && <small>{read('docker') ? 'Custom tag' : 'Will use latest'}</small>}
+                {n === 'docker' && !dockerTagChoices(tool).includes(read('docker')) && (
+                    <small>{read('docker') ? 'Custom tag' : 'Will use ' + dockerTagFor('', tool)}</small>
+                )}
                 {errorMsg && <small className="pe-error">{errorMsg}</small>}
             </div>
         );
     }
-    const unavailable = !ready || !step || step._gap || !tool?.schemaLoaded;
+    const unavailable = !ready || !step || !tool?.schemaLoaded;
     const nodeLabel = root?.displayLabel || root?.label || nodeId;
     return (
         <section
@@ -339,22 +334,13 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
             }}
         >
             <header className="pe-header">
-                <div>
-                    <small>{workspace.name || 'Workspace'}</small>
-                    <h2>
-                        <i
-                            style={{
-                                background: custom ? 'var(--color-custom)' : pipeline ? 'var(--color-info)' : undefined,
-                            }}
-                        />
-                        {nodeLabel}
-                    </h2>
-                    <span>
-                        {tool?.fullName || step?.label || 'Parameters'}
-                        {tool?.cwlPath ? ' · ' + tool.cwlPath.split('/')[1].toUpperCase() : ''}
-                    </span>
+                <div className="pe-header-row">
+                    <h2>{nodeLabel}</h2>
+                    <button className="pe-expand-btn" onClick={move}>
+                        {tab ? 'Return to sidebar' : 'Expand'}
+                    </button>
                 </div>
-                <button onClick={move}>{tab ? 'Return to sidebar' : pipeline ? 'Open in tab' : 'Expand'}</button>
+                <span>{workspace.name || 'Workflow'}</span>
             </header>
             {custom && (
                 <div className="pe-step">
@@ -377,20 +363,13 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                     </button>
                 </div>
             )}
-            {pipeline && root.pipelineGraph && (
-                <div className="pe-step">
-                    <span>{"Changing an option resets the edits made to this pipeline's steps."}</span>
-                </div>
-            )}
             {unavailable ? (
                 <div className="pe-empty">
                     {!ready
                         ? 'Loading tool definitions…'
                         : !step
                           ? 'No editable steps.'
-                          : step?._gap
-                            ? 'This pipeline step has no tool definition.'
-                            : 'Tool definition unavailable.'}
+                          : 'Tool definition unavailable.'}
                     {ready && tool?.cwlPath && (
                         <button
                             onClick={async () => {
@@ -458,9 +437,9 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                         <div className="pe-form">
                             <div className="pe-search">
                                 <input
-                                    type="search"
-                                    aria-label="Find a setting"
-                                    placeholder="Find a setting"
+                                    type="text"
+                                    aria-label="Search parameters"
+                                    placeholder="Search parameters"
                                     value={ui.query}
                                     onChange={(e) => changeUi({ query: e.target.value })}
                                     onKeyDown={(e) => {
@@ -470,17 +449,6 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                                         }
                                     }}
                                 />
-                                <div className="pe-filter">
-                                    {[false, true].map((c) => (
-                                        <button
-                                            key={String(c)}
-                                            aria-pressed={ui.changed === c}
-                                            onClick={() => changeUi({ changed: c })}
-                                        >
-                                            {c ? 'Changed' + (count ? ' (' + count + ')' : '') : 'All'}
-                                        </button>
-                                    ))}
-                                </div>
                             </div>
                             {groupNames
                                 .filter((g) => visible[g].length)
@@ -490,7 +458,7 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                                     const hint = n
                                         ? n + ' editing'
                                         : g === 'Runtime'
-                                          ? tool.dockerImage + ':' + (read('docker') || 'latest')
+                                          ? tool.dockerImage + ':' + dockerTagFor(read('docker'), tool)
                                           : g === 'Execution'
                                             ? [
                                                   read('when') ? 'Conditional' : 'Always run',
@@ -518,14 +486,6 @@ export default function ToolParamPanel({ workspace, nodeId, tab }) {
                                         </section>
                                     );
                                 })}
-                            {noResults && (
-                                <div className="pe-empty">
-                                    {ui.changed && !query ? 'No edits in progress' : 'No matching settings'}
-                                    <button onClick={() => changeUi({ query: '', changed: false })}>
-                                        {query ? 'Clear search' : 'Show all settings'}
-                                    </button>
-                                </div>
-                            )}
                         </div>
                     </div>
                 </div>

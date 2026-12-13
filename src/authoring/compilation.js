@@ -1,12 +1,12 @@
 import { buildCWLWorkflowObject, buildJobTemplate, mergeOutputSelections } from '../hooks/buildWorkflow.js';
-import { getPipelineDefinition } from '../data/pipelineDefinitions.js';
 import { getTemplateById } from '../data/standardTemplates.js';
 import { takesArray } from '../utils/parameterSchema.js';
+import { dockerTagFor, pickedDockerTag } from '../utils/cwlConstants.js';
 import { normalizeEdit } from '../utils/parameterDraft.js';
 import { topoSort } from '../utils/topoSort.js';
 import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPropagation.js';
 import { knownTool } from './catalog.js';
-import { failure, pipelineChildren, toCanvasNode, uniqueId } from './graph.js';
+import { failure, toCanvasNode, uniqueId } from './graph.js';
 import { bidsPort, checkWire, getNodePorts as instancePorts, scopedPort } from './ports.js';
 import { validateValue } from './edits.js';
 
@@ -28,12 +28,8 @@ function flatten(graph, catalogVersion) {
                 return null;
             }
         };
-        // Match the existing compiler's regular-step, pipeline, then custom-instance order.
-        const groups = [
-            g.nodes.filter((n) => n.kind !== 'pipeline' && n.kind !== 'custom'),
-            g.nodes.filter((n) => n.kind === 'pipeline'),
-            g.nodes.filter((n) => n.kind === 'custom'),
-        ];
+        // Match the existing compiler's order: regular steps, then custom instances.
+        const groups = [g.nodes.filter((n) => n.kind !== 'custom'), g.nodes.filter((n) => n.kind === 'custom')];
         for (const n of groups.flat()) {
             const path = prefix + n.id,
                 where = { nodePath: path, nodeId: n.id };
@@ -44,22 +40,6 @@ function flatten(graph, catalogVersion) {
                 visit(n.graph, path + '/');
                 continue;
             }
-            if (n.kind === 'pipeline') {
-                if (!getPipelineDefinition(n.pipelineId)) {
-                    issue('UNKNOWN_PIPELINE', 'Unknown pipeline ' + n.pipelineId, where);
-                    continue;
-                }
-                for (const [k, v] of Object.entries(n.options || {}))
-                    try {
-                        validateValue(n, k, v);
-                    } catch (e) {
-                        issue('INVALID_PARAMETER', e.message, { ...where, port: k });
-                    }
-                visit(pipelineChildren(n), path + '/');
-                continue;
-            }
-            if (n.kind === 'pipeline_gap')
-                issue('PIPELINE_GAP', 'No CWL wrapper for ' + n.stepId, { ...where, severity: 'warning' });
             let toolValues;
             if (n.kind === 'tool') {
                 toolValues = {};
@@ -105,7 +85,7 @@ function flatten(graph, catalogVersion) {
                         } catch (e) {
                             issue('INVALID_PARAMETER', e.message, where);
                         }
-                    if (tool.dockerImage && (!n.dockerVersion || n.dockerVersion === 'latest'))
+                    if (tool.dockerImage && dockerTagFor(n.dockerVersion, tool) === 'latest')
                         issue('FLOATING_CONTAINER_TAG', 'Container tag latest can change.', {
                             ...where,
                             severity: 'warning',
@@ -131,7 +111,6 @@ function flatten(graph, catalogVersion) {
                         targetPath: dst.path,
                         id: e.id,
                         mappings: [],
-                        origin: e.pipelineOrigin,
                     });
             }
             for (const m of e.mappings) {
@@ -150,7 +129,6 @@ function flatten(graph, catalogVersion) {
                     targetPath: dst.path,
                     id: e.id,
                     mappings: [{ ...m, sourceOutput: src.port, targetInput: dst.port }],
-                    origin: e.pipelineOrigin,
                 });
             }
         }
@@ -182,38 +160,6 @@ function flatten(graph, catalogVersion) {
         const src = byPath.get(e.sourcePath),
             dst = byPath.get(e.targetPath);
         if (!src || !dst) continue;
-        if (src.kind === 'pipeline_gap' || dst.kind === 'pipeline_gap') {
-            const gap = src.kind === 'pipeline_gap' ? src : dst;
-            const original = getPipelineDefinition(gap.pipelineId)?.edges.find((o) => o.id === e.origin?.edgeId);
-            const def = getPipelineDefinition(gap.pipelineId);
-            const matchesStep = (n, stepId) =>
-                n.kind === 'pipeline_gap'
-                    ? n.stepId === stepId
-                    : def?.nodes.some(
-                          (s) => s.id === stepId && s.label === n.toolId && (!n.stage || s.stage === n.stage),
-                      );
-            const gapMatches =
-                original &&
-                e.origin?.pipelineId === gap.pipelineId &&
-                matchesStep(src, original.source) &&
-                matchesStep(dst, original.target) &&
-                (src === gap ? original.source : original.target) === gap.stepId &&
-                original.data?.mappings?.some((m) =>
-                    e.mappings.some((x) => m.sourceOutput === x.sourceOutput && m.targetInput === x.targetInput),
-                );
-            if (!gapMatches && !(original && !e.mappings.length))
-                issue('UNRESOLVED_GAP_PORT', 'An authored edge depends on an unwrapped pipeline step.', {
-                    nodePath: gap.authoringPath,
-                    edgeId: e.id,
-                });
-            else
-                issue('PIPELINE_GAP', 'A catalog edge touches a skipped pipeline step.', {
-                    severity: 'warning',
-                    nodePath: gap.authoringPath,
-                    edgeId: e.id,
-                });
-            continue;
-        }
         flatEdges.push({
             id: String(flatEdges.length + 1),
             originalId: e.id,
@@ -222,7 +168,7 @@ function flatten(graph, catalogVersion) {
             mappings: e.mappings,
         });
     }
-    const flat = { nodes: nodes.filter((n) => n.kind !== 'pipeline_gap'), edges: flatEdges, outputs: null };
+    const flat = { nodes, edges: flatEdges, outputs: null };
     const byFlat = new Map(flat.nodes.map((n) => [n.id, n])),
         cache = new Map();
     for (const e of flatEdges)
@@ -455,7 +401,7 @@ function result(snapshot) {
         const tool = knownTool(n.toolId),
             incoming = plan.flat.edges.filter((e) => e.target === n.id);
         if (!tool) continue;
-        if (tool.dockerImage && n.dockerVersion && n.dockerVersion !== 'latest') {
+        if (tool.dockerImage && pickedDockerTag(n.dockerVersion)) {
             const first = wrapperTags.get(tool.cwlPath);
             if (first && first !== n.dockerVersion)
                 warn(
@@ -547,7 +493,7 @@ export const compileWorkflow = (snapshot) => prepareCompilation(snapshot).compil
 
 export function getNodePorts(snapshot, nodeId) {
     const ports = instancePorts(snapshot, nodeId);
-    if (!snapshot.graph.nodes.some((n) => n.kind === 'custom' || n.kind === 'pipeline')) return ports;
+    if (!snapshot.graph.nodes.some((n) => n.kind === 'custom')) return ports;
     const root = snapshot.graph.nodes.find((n) => n.id === nodeId);
     const { canvasGraph, byPath } = flatten(snapshot.graph);
     const { scatteredNodeIds } = computeScatteredNodes(

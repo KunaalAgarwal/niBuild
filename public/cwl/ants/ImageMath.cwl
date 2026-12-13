@@ -41,6 +41,13 @@ inputs:
     label: Scalar value for operations (alternative to second image)
     inputBinding: {position: 5}
 
+  # Operations that take more than one value, e.g.
+  # TruncateImageIntensity <lower quantile> <upper quantile> <bins>
+  extra_values:
+    type: string[]?
+    label: Further values for the operation, in order (after the second image or scalar value)
+    inputBinding: {position: 6}
+
 outputs:
   output:
     type: File

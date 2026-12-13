@@ -26,6 +26,7 @@ const CustomWorkflowNodeComponent = ({ id, data, isScatterInherited, isGatherNod
     const handleOpenCustomTab = () => {
         if (workspaceId) setSelectedNode(workspaceId, id);
         setActiveTab('params');
+        window.dispatchEvent(new Event('parameter-return'));
     };
 
     const toolLabels = nonDummyInternalNodes.map((n) => n.label);

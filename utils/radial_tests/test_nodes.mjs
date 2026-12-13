@@ -179,8 +179,10 @@ try {
     assert.deepEqual(palette.in, palette.out);
     assert.deepEqual(palette.in, palette.bids);
     assert.deepEqual(palette.in, palette.template);
-    assert.equal(new Set(['in', 'bet', 'custom', 'pipeline'].map((k) => palette[k][1])).size, 4);
-    assert.equal(new Set(['in', 'bet', 'custom', 'pipeline'].map((k) => palette[k][2])).size, 4);
+    assert.equal(new Set(['in', 'bet', 'custom'].map((k) => palette[k][1])).size, 3);
+    assert.equal(new Set(['in', 'bet', 'custom'].map((k) => palette[k][2])).size, 3);
+    // fMRIPrep is a tool node like any other.
+    assert.deepEqual(palette.fmriprep, palette.bet);
     if (process.env.PREVIOUS_COLORS)
         assert.deepEqual(palette, JSON.parse(await readFile(process.env.PREVIOUS_COLORS, 'utf8')));
     // Test against every surface stop so either light or dark text is covered.

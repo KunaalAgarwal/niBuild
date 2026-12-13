@@ -157,7 +157,12 @@ try {
                 ],
                 internalEdges: [],
             }),
-            make('pipe', 'fmriprep', 360, { isPipeline: true, pipelineId: 'fmriprep', pipelineOptions: {} }),
+            // Stored while fMRIPrep was a pipeline node: it loads as the fmriprep tool node.
+            make('pipe', 'fMRIPrep', 360, {
+                isPipeline: true,
+                pipelineId: 'fmriprep',
+                pipelineOptions: { cifti_output: '91k', sdc_method: 'syn' },
+            }),
         ],
     };
     await page.evaluate((w) => {
@@ -186,20 +191,24 @@ try {
                 .parameters.image_type === 2,
     );
     assert.equal((await stored()).nodes[0].data.internalNodes[0].parameters.output, 'sub-02_brain');
-    const pipe = page.locator('.react-flow__node[data-id="pipe"]');
-    await pipe.locator('.radial-node-content').click();
-    await pipe.hover();
-    await pipe.getByRole('button', { name: 'Options', exact: true }).click();
-    await editor.getByLabel('Find a setting').fill('sdc_method');
-    const sdcField = editor.getByLabel('sdc_method', { exact: true });
-    await sdcField.selectOption('syn');
-    await blur(sdcField);
-    await page.waitForFunction(
-        () =>
-            JSON.parse(localStorage.getItem('workspaces'))[0].nodes.find((n) => n.id === 'pipe').data.pipelineOptions
-                .sdc_method === 'syn',
+    await open('pipe');
+    await editor.getByLabel('Find a setting').fill('cifti_output');
+    assert.equal(await editor.getByLabel('cifti_output', { exact: true }).inputValue(), '91k');
+    await editor.getByLabel('Find a setting').fill('skull_strip_t1w');
+    const stripField = editor.getByLabel('skull_strip_t1w', { exact: true });
+    await stripField.selectOption('skip');
+    await blur(stripField);
+    await page.waitForFunction(() => {
+        const { data } = JSON.parse(localStorage.getItem('workspaces'))[0].nodes.find((n) => n.id === 'pipe');
+        return data.label === 'fmriprep' && !data.isPipeline && data.parameters.skull_strip_t1w === 'skip';
+    });
+    assert.deepEqual((await stored()).nodes.find((n) => n.id === 'pipe').data.parameters, {
+        cifti_output: '91k',
+        skull_strip_t1w: 'skip',
+    });
+    console.log(
+        'PASS exported ZIP matches preview, custom workflow step edits, a stored fMRIPrep pipeline node as a tool',
     );
-    console.log('PASS exported ZIP matches preview, custom workflow step edits, fMRIPrep options');
     assert.deepEqual(errors, []);
     console.log(
         'PASS sidebar <-> tab, invalid expression on blur, auto-apply, workspace persistence, typed list in job preview',

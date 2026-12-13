@@ -5,6 +5,7 @@ import TopBar from './TopBar';
 import StatusBar from './StatusBar';
 import SidebarParamContent from './SidebarParamContent.jsx';
 import SidebarStagedChangesContent from './SidebarStagedChangesContent.jsx';
+import ExecutionPanel from './ExecutionPanel.jsx';
 import { useLog } from '../context/LogContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
 import '../styles/ideLayout.css';
@@ -81,6 +82,8 @@ function IDELayout({
     onUpdateWorkflow,
     onUpdateCustomNode,
     onRevertToBinding,
+    // Execution tab of the utility bar: called with (workspaceId, execution).
+    onUpdateExecution,
 }) {
     const { logEntries, clearLog, setScope } = useLog();
     const { activeTab: activeSidebarTab, setActiveTab: setActiveSidebarTab, getSelectedNode } = useSidebar();
@@ -88,6 +91,8 @@ function IDELayout({
     const [cwlCollapsed, setCwlCollapsed] = useState(true);
     const [utilityCollapsed, setUtilityCollapsed] = useState(false);
     const [activeUtilityTab, setActiveUtilityTab] = useState('problems');
+    // The Execution tab's section in view. Kept here so it survives a visit to another utility tab.
+    const [executionSection, setExecutionSection] = useState('resources');
 
     // Dirty marker for the sidebar's Parameters panel. The panel
     // emits dirty=true on its first edit (or on mount if hydrated from a draft)
@@ -357,15 +362,18 @@ function IDELayout({
             beforeManagerState.current = {
                 sidebar: sidebarCollapsed,
                 cwl: cwlCollapsed,
+                utility: utilityCollapsed,
             };
             enableAnimation();
             sidebarRef.current?.collapse();
             cwlRef.current?.collapse();
+            utilityRef.current?.collapse();
         } else if (beforeManagerState.current) {
             const prev = beforeManagerState.current;
             enableAnimation();
             if (!prev.sidebar) sidebarRef.current?.expand();
             if (!prev.cwl) cwlRef.current?.expand();
+            if (!prev.utility) utilityRef.current?.expand();
             beforeManagerState.current = null;
         }
         // Reason: panel refs and enableAnimation are stable; this effect intentionally fires only on isManagerActive transitions.
@@ -929,6 +937,12 @@ function IDELayout({
                                             I/O
                                         </span>
                                         <span
+                                            className={`ide-utility-tab${activeUtilityTab === 'execution' ? ' active' : ''}`}
+                                            onClick={() => handleUtilityTabClick('execution')}
+                                        >
+                                            Execution
+                                        </span>
+                                        <span
                                             className={`ide-utility-tab${activeUtilityTab === 'log' ? ' active' : ''}`}
                                             onClick={() => handleUtilityTabClick('log')}
                                         >
@@ -1043,6 +1057,17 @@ function IDELayout({
                                                     )}
                                                 </div>
                                             ))}
+                                        {activeUtilityTab === 'execution' && activeWorkspace && (
+                                            <ExecutionPanel
+                                                key={activeWorkspace.id}
+                                                workspace={activeWorkspace}
+                                                onChange={(execution) =>
+                                                    onUpdateExecution?.(activeWorkspace.id, execution)
+                                                }
+                                                section={executionSection}
+                                                onSectionChange={setExecutionSection}
+                                            />
+                                        )}
                                         {activeUtilityTab === 'log' && scopedEntries.length > 0 && (
                                             <div className="ide-log-list">
                                                 <div className="ide-log-header">

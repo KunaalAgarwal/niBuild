@@ -502,7 +502,7 @@
         "nodePath": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$",
-          "description": "Scoped instance or pipeline constituent that caused the finding."
+          "description": "Scoped instance that caused the finding."
         },
         "edgeId": {
           "$ref": "#/$defs/EdgeId"
@@ -809,12 +809,6 @@
           "$ref": "#/$defs/TemplateNode"
         },
         {
-          "$ref": "#/$defs/PipelineNode"
-        },
-        {
-          "$ref": "#/$defs/PipelineGapNode"
-        },
-        {
           "$ref": "#/$defs/CustomNode"
         }
       ]
@@ -844,10 +838,6 @@
         },
         "notes": {
           "type": "string"
-        },
-        "stage": {
-          "type": "string",
-          "description": "Stage label of an expanded pipeline step."
         },
         "parameters": {
           "$ref": "#/$defs/ParameterValues"
@@ -997,26 +987,6 @@
         "target": {
           "$ref": "#/$defs/Id"
         },
-        "pipelineOrigin": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "pipelineId",
-            "wrapperId",
-            "edgeId"
-          ],
-          "properties": {
-            "pipelineId": {
-              "$ref": "#/$defs/Id"
-            },
-            "wrapperId": {
-              "$ref": "#/$defs/Id"
-            },
-            "edgeId": {
-              "$ref": "#/$defs/EdgeId"
-            }
-          }
-        },
         "mappings": {
           "type": "array",
           "items": {
@@ -1120,9 +1090,6 @@
     },
     "Edit": {
       "oneOf": [
-        {
-          "$ref": "#/$defs/ExpandPipelineEdit"
-        },
         {
           "type": "object",
           "additionalProperties": false,
@@ -1958,91 +1925,6 @@
         }
       }
     },
-    "PipelineNode": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "kind",
-        "pipelineId"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/Id"
-        },
-        "kind": {
-          "type": "string",
-          "const": "pipeline"
-        },
-        "pipelineId": {
-          "$ref": "#/$defs/Id"
-        },
-        "options": {
-          "$ref": "#/$defs/PipelineOptions",
-          "description": "Explicit instance overrides. Omitted keys use the pinned definition's defaults."
-        },
-        "position": {
-          "$ref": "#/$defs/Position"
-        },
-        "notes": {
-          "type": "string"
-        }
-      }
-    },
-    "PipelineGapNode": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "kind",
-        "pipelineId",
-        "stepId"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/Id"
-        },
-        "kind": {
-          "type": "string",
-          "const": "pipeline_gap"
-        },
-        "pipelineId": {
-          "$ref": "#/$defs/Id"
-        },
-        "stepId": {
-          "$ref": "#/$defs/Id",
-          "description": "Constituent marked as a gap in the pinned pipeline definition."
-        },
-        "parameters": {
-          "$ref": "#/$defs/ParameterValues"
-        },
-        "scatterInputs": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "scatterMethod": {
-          "type": "string",
-          "enum": [
-            "dotproduct",
-            "nested_crossproduct",
-            "flat_crossproduct"
-          ]
-        },
-        "stage": {
-          "type": "string"
-        },
-        "notes": {
-          "type": "string"
-        },
-        "position": {
-          "$ref": "#/$defs/Position"
-        }
-      }
-    },
     "CustomNode": {
       "type": "object",
       "additionalProperties": false,
@@ -2098,310 +1980,6 @@
         },
         "catalogVersion": {
           "$ref": "#/$defs/Version"
-        }
-      }
-    },
-    "ExpandPipelineEdit": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "op",
-        "nodeId"
-      ],
-      "properties": {
-        "op": {
-          "type": "string",
-          "const": "expand_pipeline"
-        },
-        "nodeId": {
-          "$ref": "#/$defs/Id"
-        },
-        "idMap": {
-          "type": "object",
-          "description": "Optional complete mapping from active constituent IDs (including gaps) to fresh instance IDs.",
-          "propertyNames": {
-            "$ref": "#/$defs/Id"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/Id"
-          }
-        }
-      }
-    },
-    "PipelineList": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "catalogVersion",
-        "items"
-      ],
-      "properties": {
-        "catalogVersion": {
-          "$ref": "#/$defs/Version"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PipelineSummary"
-          }
-        }
-      }
-    },
-    "PipelineSummary": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "pipelineId",
-        "name",
-        "version",
-        "description"
-      ],
-      "properties": {
-        "pipelineId": {
-          "$ref": "#/$defs/Id"
-        },
-        "name": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string",
-          "description": "Upstream pipeline version label. The catalog version pins its niBuild definition."
-        },
-        "description": {
-          "type": "string"
-        }
-      }
-    },
-    "PipelineOptions": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string",
-        "minLength": 1
-      },
-      "additionalProperties": {
-        "$ref": "#/$defs/PipelineOptionValue"
-      }
-    },
-    "PipelineOptionValue": {
-      "oneOf": [
-        {
-          "type": [
-            "boolean",
-            "string",
-            "null"
-          ]
-        },
-        {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      ]
-    },
-    "PipelineOptionSpec": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "type",
-        "default",
-        "label",
-        "description"
-      ],
-      "properties": {
-        "type": {
-          "type": "string",
-          "enum": [
-            "boolean",
-            "enum",
-            "string[]"
-          ]
-        },
-        "default": {
-          "$ref": "#/$defs/PipelineOptionValue"
-        },
-        "label": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "affectsExpansion": {
-          "type": "boolean",
-          "description": "Whether changing the stored value can change the active step graph in this catalog."
-        },
-        "symbols": {
-          "type": "array",
-          "description": "Ordered legal values of this enum, including null where declared.",
-          "items": {
-            "$ref": "#/$defs/PipelineOptionValue"
-          }
-        }
-      }
-    },
-    "PipelineCondition": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "option"
-      ],
-      "oneOf": [
-        {
-          "required": [
-            "equals"
-          ]
-        },
-        {
-          "required": [
-            "notEquals"
-          ]
-        },
-        {
-          "required": [
-            "in"
-          ]
-        }
-      ],
-      "properties": {
-        "option": {
-          "type": "string",
-          "minLength": 1
-        },
-        "equals": {
-          "$ref": "#/$defs/PipelineOptionValue"
-        },
-        "notEquals": {
-          "$ref": "#/$defs/PipelineOptionValue"
-        },
-        "in": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PipelineOptionValue"
-          }
-        }
-      }
-    },
-    "PipelineStep": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "label",
-        "gap"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/Id"
-        },
-        "label": {
-          "type": "string",
-          "description": "Catalog tool key for executable constituents or CLI label for a gap."
-        },
-        "gap": {
-          "type": "boolean"
-        },
-        "conditional": {
-          "$ref": "#/$defs/PipelineCondition"
-        },
-        "stage": {
-          "type": "string"
-        },
-        "notes": {
-          "type": "string"
-        },
-        "position": {
-          "$ref": "#/$defs/Position"
-        },
-        "parameters": {
-          "$ref": "#/$defs/ParameterValues"
-        },
-        "scatterInputs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "scatterMethod": {
-          "type": "string",
-          "enum": [
-            "dotproduct",
-            "nested_crossproduct",
-            "flat_crossproduct"
-          ]
-        }
-      }
-    },
-    "PipelineDetail": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "catalogVersion",
-        "pipelineId",
-        "name",
-        "version",
-        "description",
-        "options",
-        "steps",
-        "edges",
-        "boundaryNodes"
-      ],
-      "properties": {
-        "catalogVersion": {
-          "$ref": "#/$defs/Version"
-        },
-        "pipelineId": {
-          "$ref": "#/$defs/Id"
-        },
-        "name": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "docUrl": {
-          "type": "string",
-          "format": "uri"
-        },
-        "citation": {
-          "type": "string"
-        },
-        "options": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/PipelineOptionSpec"
-          }
-        },
-        "steps": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PipelineStep"
-          }
-        },
-        "edges": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CanvasEdge"
-          }
-        },
-        "boundaryNodes": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "firstNonDummy",
-            "lastNonDummy"
-          ],
-          "description": "Default constituent IDs for inbound and outbound wires before option filtering.",
-          "properties": {
-            "firstNonDummy": {
-              "$ref": "#/$defs/Id"
-            },
-            "lastNonDummy": {
-              "$ref": "#/$defs/Id"
-            }
-          }
         }
       }
     }
@@ -2581,40 +2159,6 @@
         ]
       },
       "result": "BidsPreview"
-    },
-    {
-      "name": "nibuild_list_pipelines",
-      "description": "List registered pipeline definitions and their versions in the selected catalog.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "catalogVersion": {
-            "$ref": "#/$defs/Version"
-          }
-        },
-        "additionalProperties": false
-      },
-      "result": "PipelineList"
-    },
-    {
-      "name": "nibuild_get_pipeline",
-      "description": "Inspect a pipeline's options, conditional steps, gaps, connections, and boundary nodes.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "catalogVersion": {
-            "$ref": "#/$defs/Version"
-          },
-          "pipelineId": {
-            "$ref": "#/$defs/Id"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "pipelineId"
-        ]
-      },
-      "result": "PipelineDetail"
     },
     {
       "name": "nibuild_list_workflows",

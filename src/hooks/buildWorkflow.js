@@ -2,47 +2,11 @@ import YAML from 'js-yaml';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPropagation.js';
 import { takesArray } from '../utils/parameterSchema.js';
+import { dockerTagFor } from '../utils/cwlConstants.js';
 import { topoSort } from '../utils/topoSort.js';
-import { serializeNodes, deserializeNode } from '../utils/workflowDiff.js';
-import { expandPipeline } from '../utils/pipelineGraph.js';
+import { deserializeNode } from '../utils/workflowDiff.js';
+import { stepResourceRequirement } from '../utils/executionSettings.js';
 import { getTemplateById } from '../data/standardTemplates.js';
-
-/**
- * Inline any collapsed `isPipeline` wrapper nodes: each becomes its steps
- * (the ones its definition gives under its options, or its own once a step
- * was edited), and the edges attached to it move to the steps they belong
- * to. The Expand button on the canvas does the same through the same
- * function (`expandPipeline`, utils/pipelineGraph.js), except that steps
- * with no CWL wrapper (`_gap`) are left out here.
- *
- * Returns a flat graph with no isPipeline wrappers. A wrapper that has no
- * step to run is dropped with its edges.
- */
-export function expandPipelineWrapperNodes(graph) {
-    const wrapperNodes = graph.nodes.filter((n) => n.data?.isPipeline);
-    if (wrapperNodes.length === 0) return graph;
-
-    const wrapperIds = new Set(wrapperNodes.map((n) => n.id));
-    const expandedNodes = [];
-    const expandedEdges = [];
-    let outerEdges = graph.edges;
-
-    for (const wrapper of wrapperNodes) {
-        const expanded = expandPipeline(serializeNodes([wrapper])[0], outerEdges, { skipGaps: true });
-        if (!expanded) {
-            outerEdges = outerEdges.filter((e) => e.source !== wrapper.id && e.target !== wrapper.id);
-            continue;
-        }
-        expandedNodes.push(...expanded.nodes.map(deserializeNode));
-        expandedEdges.push(...expanded.innerEdges);
-        outerEdges = expanded.edges;
-    }
-
-    return {
-        nodes: [...graph.nodes.filter((n) => !wrapperIds.has(n.id)), ...expandedNodes],
-        edges: [...outerEdges, ...expandedEdges],
-    };
-}
 
 /**
  * Expand custom workflow nodes into their internal nodes/edges.
@@ -528,11 +492,10 @@ function declareSelectedOutputs(ctx, selectedOutputs, conditionalStepIds) {
  * Returns the raw object before YAML serialization.
  */
 export function buildCWLWorkflowObject(graph) {
-    // Pre-process: inline any unexpanded pipeline wrappers (fMRIPrep, etc.)
-    // and then expand any custom workflow nodes into flat internal nodes.
-    // Pipelines first so a pipeline whose internal graph contains a custom
-    // workflow (unlikely but possible) still composes correctly.
-    graph = expandPipelineWrapperNodes(graph);
+    // The workspace's execution settings: their defaults apply to every step.
+    const { execution } = graph;
+
+    // Pre-process: expand any custom workflow nodes into flat internal nodes.
     graph = expandCustomWorkflowNodes(graph);
 
     // Extract Output node configurations before filtering out dummies.
@@ -805,7 +768,7 @@ export function buildCWLWorkflowObject(graph) {
         buildStepInputBindings(ctx, step, node, effectiveTool, stepId, isSingleNode);
 
         // Add Docker hints
-        const dockerVersion = node.data.dockerVersion || 'latest';
+        const dockerVersion = dockerTagFor(node.data.dockerVersion, effectiveTool);
         const dockerImage = effectiveTool.dockerImage;
 
         if (dockerImage) {
@@ -828,6 +791,11 @@ export function buildCWLWorkflowObject(graph) {
         finalStep.in = step.in;
         finalStep.out = step.out;
         if (step.hints) finalStep.hints = step.hints;
+
+        // Cores and memory set in the Execution tab. A requirement on the step
+        // is what overrides the request in the tool's own file.
+        const resources = stepResourceRequirement(node.data.resources, effectiveTool.resources, execution);
+        if (resources) finalStep.requirements = { ResourceRequirement: resources };
 
         // Conditional execution (when clause)
         if (node.data.whenExpression && node.data.whenExpression.trim()) {

@@ -1,18 +1,15 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import YAML from 'js-yaml';
-import {
-    buildCWLWorkflowObject,
-    buildJobTemplate,
-    expandPipelineWrapperNodes,
-    expandCustomWorkflowNodes,
-} from './buildWorkflow.js';
+import { buildCWLWorkflowObject, buildJobTemplate, expandCustomWorkflowNodes } from './buildWorkflow.js';
 import { buildBidsQueryFiles } from '../authoring/bidsQuery.js';
 import { toCanvasGraph } from '../authoring/graph.js';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { FIXED_POSITION_PARAMS } from '../utils/toolAnnotations.js';
+import { dockerTagFor, pickedDockerTag } from '../utils/cwlConstants.js';
 import { buildROCrateMetadata } from '../utils/buildROCrateMetadata.js';
 import { serializeNodes } from '../utils/workflowDiff.js';
+import { executionToSave, moveResourceRequirementToHints, stepCores } from '../utils/executionSettings.js';
 import { useLog } from '../context/LogContext.jsx';
 import { getTemplateById } from '../data/standardTemplates.js';
 import {
@@ -147,8 +144,8 @@ const sanitizeFilename = (name) => {
 };
 
 /**
- * The canvas as the editor compiles it: pipelines with the steps the user
- * edited, every Output node, and no validation beyond the builder's own.
+ * The canvas as the editor compiles it: every Output node, and no validation
+ * beyond the builder's own.
  * Returns the same shape as the authoring API's prepareCompilation(), plus
  * the canvas itself for the round-trip snapshot.
  */
@@ -156,8 +153,8 @@ function prepareEditorCanvas(graph) {
     const build = buildCWLWorkflowObject(graph);
     const { wf, jobDefaults, cwlDefaultKeys } = build;
     return {
-        // Expand pipelines and custom workflows so their internal tools are visible
-        canvasGraph: expandCustomWorkflowNodes(expandPipelineWrapperNodes(graph)),
+        // Expand custom workflows so their internal tools are visible
+        canvasGraph: expandCustomWorkflowNodes(graph),
         build,
         compilation: { cwl: wf, jobTemplate: buildJobTemplate(wf, jobDefaults, cwlDefaultKeys) },
         workspaceGraph: graph,
@@ -199,25 +196,27 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
     /* ---------- build Docker version map for each tool path ---------- */
     // Filter dummy nodes — they have no tool definitions
     const realNodes = expandedGraph.nodes.filter((n) => !n.data?.isDummy);
-    // Maps cwlPath -> { dockerImage, dockerVersion }
+    // Maps cwlPath -> { dockerImage, dockerVersion, picked }. A node with no tag
+    // picked runs the tag its tool's CWL file names.
     const dockerVersionMap = {};
     const versionConflicts = [];
     realNodes.forEach((node) => {
         const tool = getToolConfigSync(node.data.label);
         if (tool?.cwlPath && tool?.dockerImage) {
-            const version = node.data.dockerVersion || 'latest';
+            const picked = Boolean(pickedDockerTag(node.data.dockerVersion));
+            const version = dockerTagFor(node.data.dockerVersion, tool);
             const existing = dockerVersionMap[tool.cwlPath];
             if (existing) {
-                // Detect conflicting non-latest versions
-                if (existing.dockerVersion !== version && existing.dockerVersion !== 'latest' && version !== 'latest') {
+                // Detect conflicting picked versions
+                if (existing.dockerVersion !== version && existing.picked && picked) {
                     versionConflicts.push(`${node.data.label}: "${existing.dockerVersion}" vs "${version}"`);
                 }
-                // Prefer non-latest over latest
-                if (existing.dockerVersion === 'latest' && version !== 'latest') {
-                    dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version };
+                // Prefer a picked version over the file's own
+                if (!existing.picked && picked) {
+                    dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version, picked };
                 }
             } else {
-                dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version };
+                dockerVersionMap[tool.cwlPath] = { dockerImage: tool.dockerImage, dockerVersion: version, picked };
             }
         }
     });
@@ -227,6 +226,29 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
 
     /* ---------- collect unique Docker images ---------- */
     const dockerImages = collectUniqueDockerImages(dockerVersionMap);
+
+    /* ---------- cores and memory set in the Execution tab ---------- */
+    // A step that states its own cores or memory does so as a requirement. A
+    // tool file that states them as a requirement too would win over the step,
+    // so the crate's copy of such a file carries them as a hint.
+    const steps = Object.values(wf.steps || {});
+    const toolPathOf = (step) => step.run.replace(/^\.\.\//, ''); // "../cwl/fsl/bet.cwl" as the zip names it
+    const pathsWithStepResources = new Set(
+        steps.filter((step) => step.requirements?.ResourceRequirement).map(toolPathOf),
+    );
+    const toolResourcesByPath = new Map(
+        realNodes.map((n) => getToolConfigSync(n.data.label)).map((tool) => [tool?.cwlPath, tool?.resources]),
+    );
+    for (const override of positionOverrides) {
+        toolResourcesByPath.set(override.customCwlPath, toolResourcesByPath.get(override.cwlPath));
+    }
+    // Grid Engine needs a parallel environment as soon as one step asks for more than one core.
+    const maxStepCores = Math.max(
+        1,
+        ...steps.map((step) =>
+            stepCores(step.requirements?.ResourceRequirement, toolResourcesByPath.get(toolPathOf(step))),
+        ),
+    );
 
     /* ---------- fetch each unique tool file and inject Docker version ---------- */
     const uniquePaths = [...new Set(realNodes.map((n) => getToolConfigSync(n.data.label)?.cwlPath).filter(Boolean))];
@@ -252,18 +274,22 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
 
         // Inject Docker version if we have one for this tool
         const dockerInfo = dockerVersionMap[p];
-        if (dockerInfo) {
+        const hasStepResources = pathsWithStepResources.has(p);
+        if (dockerInfo || hasStepResources) {
             try {
                 const cwlDoc = YAML.load(cwlContent);
-                if (!cwlDoc.hints) cwlDoc.hints = {};
-                cwlDoc.hints.DockerRequirement = {
-                    dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
-                };
+                if (dockerInfo) {
+                    if (!cwlDoc.hints) cwlDoc.hints = {};
+                    cwlDoc.hints.DockerRequirement = {
+                        dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
+                    };
+                }
+                if (hasStepResources) moveResourceRequirementToHints(cwlDoc);
                 const hasShebang = cwlContent.startsWith('#!/');
                 const shebangLine = hasShebang ? cwlContent.split('\n')[0] + '\n\n' : '';
                 cwlContent = shebangLine + YAML.dump(cwlDoc, { noRefs: true, lineWidth: -1 });
             } catch (parseErr) {
-                throw new Error(`Could not inject Docker version into ${p}: ${parseErr.message}`);
+                throw new Error(`Could not prepare ${p} for export: ${parseErr.message}`);
             }
         }
 
@@ -288,6 +314,7 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
                     dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
                 };
             }
+            if (pathsWithStepResources.has(override.customCwlPath)) moveResourceRequirementToHints(cwlDoc);
             const hasShebang = baseText.startsWith('#!/');
             const shebangLine = hasShebang ? baseText.split('\n')[0] + '\n\n' : '';
             zip.file(override.customCwlPath, shebangLine + YAML.dump(cwlDoc, { noRefs: true, lineWidth: -1 }));
@@ -382,11 +409,15 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
 
     /* ---------- generate Singularity/Apptainer support files ---------- */
     // One list for the zip and for the metadata, so the two cannot drift apart.
+    // The editor's execution settings; a crate built from an authoring revision has none.
+    const execution = prepared.workspaceGraph?.execution;
     const singularityFiles = {
-        'run_workflow.sh': generateRunWorkflowSh(safeWorkflowName, runtimeInputs, dockerImages),
-        'slurm.sh': generateSlurmSh(safeWorkflowName),
-        'pbs.sh': generatePbs(safeWorkflowName),
-        'sge.sh': generateSge(safeWorkflowName),
+        'run_workflow.sh': generateRunWorkflowSh(safeWorkflowName, runtimeInputs, dockerImages, execution, {
+            maxStepCores,
+        }),
+        'slurm.sh': generateSlurmSh(safeWorkflowName, execution),
+        'pbs.sh': generatePbs(safeWorkflowName, execution),
+        'sge.sh': generateSge(safeWorkflowName, execution),
     };
     for (const [name, text] of Object.entries(singularityFiles)) zip.file(name, text);
 
@@ -437,6 +468,8 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
                 {
                     formatVersion: 1,
                     name: safeWorkflowName,
+                    // Left out when no execution setting is in use.
+                    execution: executionToSave(workspaceGraph.execution),
                     nodes: serializeNodes(workspaceGraph.nodes),
                     edges: workspaceGraph.edges.map((e) => ({
                         id: e.id,

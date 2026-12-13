@@ -101,7 +101,9 @@ async function fetchAndParse(cwlPath) {
  * {
  *   inputs:  { [name]: InputDef },
  *   outputs: { [name]: OutputDef },
- *   dockerImage: string | null,
+ *   dockerImage: string | null,   — image name without its tag
+ *   dockerTag: string | null,     — the tag the file names
+ *   resources: { requirement, strict } | null,
  *   baseCommand: string | string[] | null,
  * }
  */
@@ -146,12 +148,14 @@ function parseCWLDocument(doc, cwlPath) {
     }
 
     // ── Docker image ──
-    const dockerImage = extractDockerImage(doc);
+    const { image: dockerImage, tag: dockerTag } = extractDockerImage(doc);
 
     return {
         inputs,
         outputs,
         dockerImage,
+        dockerTag,
+        resources: extractResourceRequirement(doc),
         baseCommand: doc.baseCommand || null,
         namedSchemas: schemas.map((s) => ({ ...resolveInputSchema(s, references), name: references[s.name] })),
     };
@@ -408,13 +412,17 @@ function extractGlob(def) {
 }
 
 /**
- * Extract Docker image name (without tag) from hints or requirements.
+ * Extract the Docker image a tool names in its hints or requirements, as
+ * `{ image, tag }`: the name without its tag, and the tag (null when the
+ * file names none).
  */
 function extractDockerImage(doc) {
-    const stripTag = (pull) => {
-        if (!pull) return null;
+    const split = (pull) => {
+        if (!pull) return { image: null, tag: null };
+        // A colon before the last slash belongs to a registry address ("host:5000/name").
         const idx = pull.lastIndexOf(':');
-        return idx > 0 ? pull.substring(0, idx) : pull;
+        if (idx <= 0 || idx < pull.lastIndexOf('/')) return { image: pull, tag: null };
+        return { image: pull.substring(0, idx), tag: pull.substring(idx + 1) || null };
     };
 
     const hints = doc.hints || {};
@@ -422,17 +430,39 @@ function extractDockerImage(doc) {
 
     // CWL spec: requirements override hints
     const dockerReq = reqs.DockerRequirement || hints.DockerRequirement;
-    if (dockerReq) return stripTag(dockerReq.dockerPull);
+    if (dockerReq) return split(dockerReq.dockerPull);
 
     // Array form: check requirements first, then hints
     if (Array.isArray(doc.requirements)) {
         const r = doc.requirements.find((r) => r.class === 'DockerRequirement');
-        if (r) return stripTag(r.dockerPull);
+        if (r) return split(r.dockerPull);
     }
     if (Array.isArray(doc.hints)) {
         const h = doc.hints.find((h) => h.class === 'DockerRequirement');
-        if (h) return stripTag(h.dockerPull);
+        if (h) return split(h.dockerPull);
     }
 
-    return null;
+    return split(null);
+}
+
+/**
+ * The cores, memory and disk space a tool asks for in its own file: its
+ * ResourceRequirement as written, and whether it stands under `requirements`
+ * (`strict`), where a workflow step cannot override it. Null when the tool
+ * asks for nothing.
+ */
+function extractResourceRequirement(doc) {
+    const find = (section) => {
+        if (Array.isArray(section)) {
+            const entry = section.find((r) => r?.class === 'ResourceRequirement');
+            if (!entry) return null;
+            const { class: _class, ...fields } = entry;
+            return fields;
+        }
+        return section?.ResourceRequirement || null;
+    };
+    // CWL spec: requirements override hints
+    const required = find(doc.requirements);
+    const requirement = required || find(doc.hints);
+    return requirement ? { requirement, strict: Boolean(required) } : null;
 }

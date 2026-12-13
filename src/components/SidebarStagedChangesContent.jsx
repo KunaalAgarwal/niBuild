@@ -70,6 +70,8 @@ function formatValue(property, value) {
     if (property === 'bidsSelections') return describeOutput(value);
     // An Output node's selection: the output names picked from one node.
     if (property === 'selectedOutputs') return value;
+    // Setup commands: one part per line of the script.
+    if (property === 'setup') return value;
     if (Array.isArray(value)) {
         if (value.length === 0) return null;
         return value.some((v) => v !== null && typeof v === 'object') ? JSON.stringify(value) : value.join(', ');
@@ -78,10 +80,15 @@ function formatValue(property, value) {
 }
 
 /** Settings shown by their new value alone: prose reads badly as "old → new". */
-const NEW_VALUE_ONLY = new Set(['notes']);
+const NEW_VALUE_ONLY = new Set(['notes', 'setup']);
 
 /** Settings whose values run long, so the value sits on its own line under the label. */
-const STACKED = new Set(['notes', 'whenExpression', 'expressions']);
+const STACKED = new Set(['notes', 'whenExpression', 'expressions', 'setup', 'extraArgs']);
+
+/** Names shown for the keys of a key-value setting, where the stored key is not one. */
+const KEY_LABELS = {
+    resources: { cores: 'Cores', memoryGB: 'Memory (GB)' },
+};
 
 /* ── Presentational primitives ────────────────────────────────── */
 
@@ -149,7 +156,7 @@ function SettingRow({ change }) {
                 <Row label={displayName} />
                 <div className="sc-rows sc-rows-nested">
                     {change.subChanges.map((sub) => (
-                        <Row key={sub.key} label={sub.key} stacked={stacked}>
+                        <Row key={sub.key} label={KEY_LABELS[property]?.[sub.key] ?? sub.key} stacked={stacked}>
                             <ChangedValue property={property} saved={sub.saved} current={sub.current} />
                         </Row>
                     ))}
@@ -238,8 +245,9 @@ const countsOf = ({ added, removed, modified }) => ({
 });
 
 /**
- * Collapsible Nodes / Edges section. Open whenever it has changes, unless the
- * user collapsed it; `children` are its Added / Removed / Modified groups.
+ * Collapsible Nodes / Edges / Execution section. Open whenever it has changes,
+ * unless the user collapsed it; `children` are its Added / Removed / Modified
+ * groups, or the rows of changed settings.
  */
 function Section({ title, counts, children }) {
     const [collapsed, setCollapsed] = useState(false);
@@ -292,8 +300,8 @@ function Group({ kind, count, children }) {
 /* ── Per-binding diff ─────────────────────────────────────────── */
 
 // One binding's changes: the saved entry's name with Update + Revert beneath
-// it, then the Nodes and Edges sections. Self-contained so the panel can stack
-// two of these (workflow + custom node) without entangled state.
+// it, then the Nodes, Edges and Execution sections. Self-contained so the panel
+// can stack two of these (workflow + custom node) without entangled state.
 function BindingDiff({ workspace, savedWorkflow, kind, onUpdate, onRevert }) {
     const diff = useMemo(
         () => (workspace && savedWorkflow ? computeWorkflowDiff(savedWorkflow, workspace) : null),
@@ -302,7 +310,7 @@ function BindingDiff({ workspace, savedWorkflow, kind, onUpdate, onRevert }) {
 
     if (!diff || !diff.hasDifferences) return null;
 
-    const { nodes, edges } = diff;
+    const { nodes, edges, execution } = diff;
     const kindLabel = kind === 'workflow' ? 'Workflow' : 'Custom Node';
 
     return (
@@ -375,6 +383,15 @@ function BindingDiff({ workspace, savedWorkflow, kind, onUpdate, onRevert }) {
                             </Edge>
                         ))}
                     </Group>
+                </Section>
+
+                {/* The workflow's execution settings (Execution tab of the utility bar). */}
+                <Section title="Execution" counts={{ added: 0, removed: 0, modified: execution.length }}>
+                    <div className="sc-rows">
+                        {execution.map((change) => (
+                            <SettingRow key={change.property} change={change} />
+                        ))}
+                    </div>
                 </Section>
             </div>
         </div>

@@ -19,7 +19,6 @@ export default function ParameterRow({
     onBlur,
     locate,
     manualScatter,
-    pipeline,
 }) {
     const id = useId(),
         desc = id + '-help',
@@ -37,7 +36,6 @@ export default function ParameterRow({
     const affected = Object.entries(tool.outputs || {})
         .filter(([, d]) => d.requires === name)
         .map(([n]) => n);
-    const unsupportedPipeline = pipeline && name === 'output_spaces';
     const isFileOperand =
         tool.orderSensitive &&
         def.flag &&
@@ -101,9 +99,6 @@ export default function ParameterRow({
                     />
                 )
             )}
-            {unsupportedPipeline && (
-                <small>Saved with the pipeline. Changing spaces does not yet change its generated steps.</small>
-            )}
             <div id={desc} className="pe-hints">
                 {def.bounds && <small>Range {def.bounds.join('–')}</small>}
                 {def.hasDefault && <small>Tool default · {JSON.stringify(def.defaultValue)}</small>}
@@ -147,10 +142,10 @@ export default function ParameterRow({
                     {def.acceptedExtensions && <small>Accepts {def.acceptedExtensions.join(', ')}</small>}
                     {def.secondaryFiles && <small>Companion files · {JSON.stringify(def.secondaryFiles)}</small>}
                     <div className="pe-actions">
-                        {!pipeline && !record && expr === undefined && (
+                        {!record && expr === undefined && (
                             <button onClick={() => edit('expr', name, '')}>Use expression</button>
                         )}
-                        {!pipeline && !record && !scatter && !gather && !inherited && manualScatter && (
+                        {!record && !scatter && !gather && !inherited && manualScatter && (
                             <button onClick={() => edit('scatter', name, true)}>Run for each item</button>
                         )}
                         {def.type === 'boolean' && value == null && !sources.length && (

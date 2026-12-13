@@ -1,9 +1,8 @@
 import { useState, useMemo, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Form, Button } from 'react-bootstrap';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
-import { DOCKER_TAGS } from '../utils/toolAnnotations.js';
 import ExpressionEditor from './ExpressionEditor.jsx';
-import { VALID_OPERATORS, getLibraryFromDockerImage } from '../utils/cwlConstants.js';
+import { VALID_OPERATORS, dockerTagChoices, dockerTagFor } from '../utils/cwlConstants.js';
 import { topoSort } from '../utils/topoSort.js';
 import TagDropdown from './TagDropdown.jsx';
 import ParamControl from './ParamControl.jsx';
@@ -431,8 +430,7 @@ const CustomWorkflowParamPanel = forwardRef(function CustomWorkflowParamPanel(
         return warnings;
     }, [expressionValues]);
 
-    const library = dockerImage ? getLibraryFromDockerImage(dockerImage) : null;
-    const knownTags = library ? DOCKER_TAGS[library] || ['latest'] : ['latest'];
+    const knownTags = dockerTagChoices(tool);
 
     const validateDockerVersion = (version) => {
         const trimmed = version.trim();
@@ -583,7 +581,8 @@ const CustomWorkflowParamPanel = forwardRef(function CustomWorkflowParamPanel(
                                 onChange={setDockerVersion}
                                 onBlur={() => validateDockerVersion(dockerVersion)}
                                 tags={knownTags}
-                                placeholder="latest"
+                                placeholder={dockerTagFor('', tool)}
+                                defaultTag={dockerTagFor('', tool)}
                                 isValid={versionValid}
                                 prefix={`${dockerImage}:`}
                             />

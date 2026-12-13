@@ -1,39 +1,13 @@
 import { parse } from 'acorn';
 import { getToolConfigSync } from './toolRegistry.js';
-import { getPipelineDefinition } from '../data/pipelineDefinitions.js';
 import { equals, normalizeLiteral } from './parameterSchema.js';
+import { dockerTagFor } from './cwlConstants.js';
 
 export function toolFor(data) {
-    if (!data.isPipeline) return getToolConfigSync(data.label);
-    const p = getPipelineDefinition(data.pipelineId);
-    if (!p) return null;
-    return {
-        id: p.id,
-        fullName: p.name,
-        schemaLoaded: true,
-        requiredInputs: {},
-        optionalInputs: Object.fromEntries(
-            Object.entries(p.options).map(([key, s]) => [
-                key,
-                {
-                    ...s,
-                    schema:
-                        s.type === 'enum'
-                            ? { type: 'enum', symbols: s.symbols }
-                            : s.type === 'string[]'
-                              ? { type: 'array', items: 'string' }
-                              : s.type,
-                    options: s.symbols,
-                    hasDefault: true,
-                    defaultValue: s.default,
-                    description: s.description,
-                },
-            ]),
-        ),
-    };
+    return getToolConfigSync(data.label);
 }
 export function parameterValues(data) {
-    const p = data.isPipeline ? data.pipelineOptions : data.parameters;
+    const p = data.parameters;
     if (typeof p === 'string') {
         try {
             return JSON.parse(p) || {};
@@ -49,7 +23,8 @@ export function readSetting(data, kind, key) {
     if (kind === 'scatter') return (data.scatterInputs || []).includes(key);
     if (kind === 'merge') return data.linkMergeOverrides?.[key] || 'merge_flattened';
     if (kind === 'when') return data.whenExpression || '';
-    if (kind === 'docker') return data.dockerVersion || 'latest';
+    // The tag the step runs with: where none is picked, the one its tool's CWL file names.
+    if (kind === 'docker') return dockerTagFor(data.dockerVersion, toolFor(data));
     if (kind === 'order') return data.operationOrder || [];
     if (kind === 'method') return data.scatterMethod || 'dotproduct';
 }
@@ -109,8 +84,11 @@ export function normalizeEdit(edit, data) {
             return edit.value === undefined ? undefined : checkCode(edit.value, defs);
         case 'when':
             return conditionCode(edit.value, defs);
-        case 'docker':
-            return edit.value.trim() || 'latest';
+        case 'docker': {
+            // A step with no tag picked holds `latest`. Picking the tag its tool's CWL file names is that same state.
+            const tag = edit.value.trim();
+            return tag && tag !== tool?.dockerTag ? tag : 'latest';
+        }
         default:
             return edit.value;
     }
@@ -154,14 +132,8 @@ export function applyParameterEdits(node, edits, { inheritedScatter } = {}) {
                 else next[key] = value;
                 data[field] = next;
             };
-            if (kind === 'value') {
-                assign(data.isPipeline ? 'pipelineOptions' : 'parameters', parameterValues(data));
-                // An option decides which steps a pipeline has, so the steps
-                // edited while it was expanded, and where they were placed,
-                // no longer apply (see utils/pipelineGraph.js).
-                if (data.isPipeline && data.pipelineGraph) data.pipelineGraph = null;
-                if (data.isPipeline && data.pipelineLayout) data.pipelineLayout = null;
-            } else if (kind === 'expr') assign('expressions', data.expressions);
+            if (kind === 'value') assign('parameters', parameterValues(data));
+            else if (kind === 'expr') assign('expressions', data.expressions);
             else if (kind === 'merge') assign('linkMergeOverrides', data.linkMergeOverrides);
             else if (kind === 'scatter') {
                 const s = new Set(data.scatterInputs);

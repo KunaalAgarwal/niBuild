@@ -35,5 +35,6 @@ export const mixed = {
 };
 export const extras = [
     node('template', 'MNI152', 20, 360, { isDummy: true, isStandardTemplate: true, templateId: 'mni152_t1_1mm' }),
-    node('pipeline', 'fMRIPrep', 300, 360, { isPipeline: true, pipelineId: 'fmriprep' }),
+    // Stored while fMRIPrep was a pipeline node: it loads as the fmriprep tool node.
+    node('fmriprep', 'fMRIPrep', 300, 360, { isPipeline: true, pipelineId: 'fmriprep' }),
 ];

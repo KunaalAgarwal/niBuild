@@ -156,7 +156,7 @@ function WorkflowCanvas({
     // Sidebar selection + active-tab — written from ReactFlow's onSelectionChange
     // so the left sidebar's Params tab reflects whichever node is currently
     // selected.
-    const { setSelectedNode, setActiveTab: setActiveSidebarTab } = useSidebar();
+    const { setSelectedNode } = useSidebar();
 
     // BIDS node state and handlers. The BIDS editor is a full editor tab —
     // pass openAuxTab + workspaceId so the hook can open it.
@@ -218,13 +218,6 @@ function WorkflowCanvas({
                         // Reattach internal BIDS callback for custom workflow nodes
                         ...(node.data.isCustomWorkflow
                             ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(node.id, updates) }
-                            : {}),
-                        // Reattach pipeline callbacks for collapsed PipelineNode wrappers
-                        ...(node.data.isPipeline
-                            ? {
-                                  onExpand: () => handlePipelineExpand(node.id),
-                                  onOpenOptions: () => handlePipelineOpenOptions(node.id),
-                              }
                             : {}),
                         // Reattach I/O edit callback for dummy nodes
                         onSaveIO: node.data.isDummy ? (data) => handleIONodeUpdate(node.id, data) : null,
@@ -403,33 +396,15 @@ function WorkflowCanvas({
         return () => cleanups.forEach((c) => c && c());
     }, [paramNodeIdsKey, registerSaveHandler, updateNodeData]);
 
-    // Forward declaration: filled in after `expandPipelineNode` is returned
-    // from useCanvasDrop below. Used by the pipeline wrapper's Expand button.
-    const handlePipelineExpandRef = useRef(null);
-    const handlePipelineExpand = (nodeId) => handlePipelineExpandRef.current?.(nodeId);
-    const handlePipelineOpenOptions = (nodeId) => {
-        if (workspaceId) setSelectedNode(workspaceId, nodeId);
-        setActiveSidebarTab('params');
-    };
-
     const commitMappings = (next) => {
         markForSync();
         setEdges(next);
     };
 
-    // Keep the latest nodes and edges accessible to expandPipelineNode and
-    // collapsePipeline, which read the canvas as it is at click time.
-    const nodesRef = useRef(nodes);
-    nodesRef.current = nodes;
-    const edgesRef = useRef(edges);
-    edgesRef.current = edges;
-
     const {
         onDragOver: handleDragOver,
         onDrop: handleDrop,
         addNodeAtCenter,
-        expandPipelineNode,
-        collapsePipeline,
     } = useCanvasDrop({
         reactFlowInstance,
         reactFlowWrapper,
@@ -442,14 +417,9 @@ function WorkflowCanvas({
             handleBIDSNodeUpdate,
             handleInternalBIDSUpdate,
             handleIONodeUpdate,
-            handlePipelineExpand,
-            handlePipelineOpenOptions,
         },
         triggerBIDSDirectoryPicker,
-        nodesRef,
-        edgesRef,
     });
-    handlePipelineExpandRef.current = expandPipelineNode;
 
     // Delete nodes and corresponding edges.
     // Uses Set for O(1) lookups instead of O(n) array.some()
@@ -537,18 +507,9 @@ function WorkflowCanvas({
             const d = savedNode.data || {};
             const data = {
                 ...structuredClone(d),
-                // A copy of a pipeline's step is a plain step: its new id is
-                // not one the pipeline could collapse to.
-                pipelineMember: null,
                 ...(d.isBIDS ? { onUpdateBIDS: (updates) => handleBIDSNodeUpdate(newId, updates) } : {}),
                 ...(d.isCustomWorkflow
                     ? { onUpdateInternalBIDS: (updates) => handleInternalBIDSUpdate(newId, updates) }
-                    : {}),
-                ...(d.isPipeline
-                    ? {
-                          onExpand: () => handlePipelineExpand(newId),
-                          onOpenOptions: () => handlePipelineOpenOptions(newId),
-                      }
                     : {}),
                 onSaveIO: d.isDummy ? (data2) => handleIONodeUpdate(newId, data2) : null,
             };
@@ -626,7 +587,7 @@ function WorkflowCanvas({
     }, [addNodeAtCenter, onSetAddNode]);
 
     return (
-        <WorkflowMetaProvider workspaceId={workspaceId} collapsePipeline={collapsePipeline}>
+        <WorkflowMetaProvider workspaceId={workspaceId}>
             <div className="workflow-canvas">
                 <div
                     ref={reactFlowWrapper}

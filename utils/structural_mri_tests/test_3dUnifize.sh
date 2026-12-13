@@ -24,9 +24,8 @@ EOF
 run_tool "$TOOL" "${JOB_DIR}/${TOOL}.yml" "$CWL"
 
 # ── Verify outputs ─────────────────────────────────────────────
-# Note: cwltool does not capture AFNI .BRIK secondary files (known
-# limitation with '+' in filenames), so validation uses 3dinfo on
-# the .HEAD file which contains full header metadata.
+# The .BRIK data file is collected next to its .HEAD file. Validation uses
+# 3dinfo on the .HEAD file, which contains full header metadata.
 dir="${OUT_DIR}/${TOOL}"
 found=0
 for f in "$dir"/*.HEAD "$dir"/*.nii "$dir"/*.nii.gz; do

@@ -60,12 +60,52 @@ interpolation: NearestNeighbor
 EOF
 run_tool "${TOOL}_nn" "${JOB_DIR}/${TOOL}_nn.yml" "$CWL"
 
+# ── Test 3: Apply the inverse of the affine, written as 16-bit integers ──
+cat > "${JOB_DIR}/${TOOL}_inv.yml" <<EOF
+dimensionality: 3
+input_image:
+  class: File
+  path: ${T1_RES}
+reference_image:
+  class: File
+  path: ${T1_RES}
+output_image: aat_inv_out.nii.gz
+transforms:
+  - class: File
+    path: ${ANTS_AFFINE}
+invert_transforms: [true]
+output_data_type: short
+EOF
+run_tool "${TOOL}_inv" "${JOB_DIR}/${TOOL}_inv.yml" "$CWL"
+
+# ── Test 4: No transform given (identity): resample onto the reference ──
+cat > "${JOB_DIR}/${TOOL}_identity.yml" <<EOF
+dimensionality: 3
+input_image:
+  class: File
+  path: ${T1W_2MM}
+reference_image:
+  class: File
+  path: ${T1_RES}
+output_image: aat_identity_out.nii.gz
+EOF
+run_tool "${TOOL}_identity" "${JOB_DIR}/${TOOL}_identity.yml" "$CWL"
+
 # ── Verify outputs ────────────────────────────────────────────────
 echo "── Verifying ${TOOL} outputs ──"
 
-for t in linear nn; do
+for t in linear nn inv identity; do
   dir="${OUT_DIR}/${TOOL}_${t}"
   echo "  --- variant: ${t} ---"
   verify_nifti "${dir}/aat_${t}_out.nii.gz"
   verify_log "${TOOL}_${t}"
 done
+
+# The command line cwltool ran is in each case's log.
+grep -qF "$(basename "$ANTS_AFFINE"),1]" "${LOG_DIR}/${TOOL}_inv.log" \
+  || die "inv: the transform was not passed as [file,1]"
+grep -qx "    short \\\\" "${LOG_DIR}/${TOOL}_inv.log" \
+  || die "inv: --output-data-type short was not passed"
+grep -qx "    identity \\\\" "${LOG_DIR}/${TOOL}_identity.log" \
+  || die "identity: --transform identity was not passed"
+echo "  Arguments: [file,1], short and identity were passed as expected"

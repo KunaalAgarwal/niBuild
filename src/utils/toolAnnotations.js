@@ -14,7 +14,7 @@
 export const DOCKER_IMAGES = {
     fsl: 'brainlife/fsl',
     afni: 'brainlife/afni',
-    ants: 'antsx/ants',
+    ants: 'fnndsc/ants',
     freesurfer: 'freesurfer/freesurfer',
     mrtrix3: 'mrtrix3/mrtrix3',
     fmriprep: 'nipreps/fmriprep',
@@ -870,7 +870,7 @@ export const TOOL_ANNOTATIONS = {
             voxshift: ['.nii', '.nii.gz', '+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
         },
         outputExtensions: {
-            shifted: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
+            shifted: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
         },
         docUrl: 'https://afni.nimh.nih.gov/pub/dist/doc/program_help/3dTshift.html',
     },
@@ -1014,9 +1014,9 @@ export const TOOL_ANNOTATIONS = {
             input: ['.nii', '.nii.gz', '+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
         },
         outputExtensions: {
-            unifized: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
-            scale_factors: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
-            automask: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
+            unifized: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
+            scale_factors: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
+            automask: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
         },
         docUrl: 'https://afni.nimh.nih.gov/pub/dist/doc/program_help/3dUnifize.html',
     },
@@ -1036,9 +1036,9 @@ export const TOOL_ANNOTATIONS = {
             input: ['.nii', '.nii.gz', '+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
         },
         outputExtensions: {
-            mask: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
-            masked_input: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
-            depth_map: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK'],
+            mask: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
+            masked_input: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
+            depth_map: ['+orig.HEAD', '+orig.BRIK', '+tlrc.HEAD', '+tlrc.BRIK', '.nii', '.nii.gz'],
         },
         docUrl: 'https://afni.nimh.nih.gov/pub/dist/doc/program_help/3dAutomask.html',
     },
@@ -2150,6 +2150,156 @@ export const TOOL_ANNOTATIONS = {
         },
         docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/dmri_postreg',
     },
+    mri_robust_template: {
+        cwlPath: 'cwl/freesurfer/mri_robust_template.cwl',
+        fullName: 'FreeSurfer Robust Template Averaging',
+        function:
+            'Creates a robust, unbiased average template from multiple input volumes using median-based robust estimation to handle outliers and motion.',
+        modality: '3D structural MRI volumes (T1w or T2w, MGZ/NIfTI).',
+        keyParameters:
+            '--mov (input volumes), --template (output), --satit (outlier saturation), --fixtp (fixed timepoint), --subsample (threshold)',
+        keyPoints:
+            'Uses robust estimation to handle misalignment and outliers between timepoints. Used by fMRIPrep/sMRIPrep for multi-T1w averaging.',
+        typicalUse: 'Creating a robust within-subject T1w template from multiple acquisitions.',
+        inputExtensions: {
+            mov: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+        },
+        outputExtensions: {
+            out_template: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            out_transforms: ['.lta'],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/mri_robust_template',
+    },
+    mri_robust_register: {
+        cwlPath: 'cwl/freesurfer/mri_robust_register.cwl',
+        fullName: 'FreeSurfer Robust Registration',
+        function:
+            'Performs robust, inverse-consistent registration of two volumes using median-based estimation for outlier-resilient alignment.',
+        modality: '3D structural MRI volumes (MGZ/NIfTI).',
+        keyParameters:
+            '--mov (moving image), --dst (destination image), --lta (output LTA), --satit (robust saturation), --iscale (intensity scaling)',
+        keyPoints:
+            'Robust to outliers (lesions, artifacts). Estimates intensity scaling. Used in fMRIPrep for fsnative-to-T1w alignment.',
+        typicalUse: 'Registering FreeSurfer conformed volumes to native T1w space.',
+        inputExtensions: {
+            mov: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            dst: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            ixform: ['.lta'],
+        },
+        outputExtensions: {
+            out_lta: ['.lta'],
+            mapmov: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/mri_robust_register',
+    },
+    mri_vol2vol: {
+        cwlPath: 'cwl/freesurfer/mri_vol2vol.cwl',
+        fullName: 'FreeSurfer Volume-to-Volume Resampling',
+        function:
+            'Resamples a volume into the space of another volume using registration transforms (LTA, FSL matrix, or header geometry).',
+        modality: '3D/4D MRI volumes (MGZ/NIfTI) with transforms (LTA, FSL .mat).',
+        keyParameters:
+            '--mov (moving volume), --targ (target volume), --o (output), --lta (transform), --interp (interpolation method)',
+        keyPoints:
+            'Supports LTA, FSL, and MNI transform formats. Nearest-neighbor interpolation for label volumes. Used in fMRIPrep for aseg resampling.',
+        typicalUse: 'Resampling FreeSurfer segmentation (aseg) to native anatomical space.',
+        inputExtensions: {
+            mov: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            targ: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            lta: ['.lta'],
+            fsl: ['.mat'],
+        },
+        outputExtensions: {
+            out_file: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/mri_vol2vol',
+    },
+    mri_coreg: {
+        cwlPath: 'cwl/freesurfer/mri_coreg.cwl',
+        fullName: 'FreeSurfer Multi-Resolution Coregistration',
+        function:
+            'Multi-resolution, boundary-based coregistration of two volumes using configurable DOF, separation, and tolerance.',
+        modality: '3D MRI volumes (structural or functional, MGZ/NIfTI).',
+        keyParameters:
+            '--mov (moving volume), --ref (reference volume), --reg (output .dat), --lta (output .lta), --dof (degrees of freedom), --sep (separation)',
+        keyPoints:
+            'Faster than bbregister for initialization. Supports 6/9/12 DOF. Used in fMRIPrep as coregistration initializer before bbregister.',
+        typicalUse: 'Initializing BOLD-to-T1w coregistration before boundary-based refinement.',
+        inputExtensions: {
+            mov: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            ref: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            ref_mask: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+        },
+        outputExtensions: {
+            out_reg: ['.dat'],
+            out_lta: ['.lta'],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/mri_coreg',
+    },
+    mris_expand: {
+        cwlPath: 'cwl/freesurfer/mris_expand.cwl',
+        fullName: 'FreeSurfer Surface Expansion',
+        function:
+            'Expands a cortical surface outward along surface normals by a specified distance, used for generating midthickness surfaces.',
+        modality: 'FreeSurfer surface files (white, pial) in subject directory.',
+        keyParameters: '<input_surface> <distance> <output_surface>, -T (use thickness as distance)',
+        keyPoints:
+            'Primary use is generating the midthickness surface at 50% of cortical thickness. Used in fMRIPrep surface reconstruction pipeline.',
+        typicalUse: 'Creating midthickness surface from white surface for cortical analysis.',
+        inputExtensions: {
+            input_surface: ['', '.gii'],
+        },
+        outputExtensions: {
+            output_surface: ['', '.gii'],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/mris_expand',
+    },
+    mris_convert: {
+        cwlPath: 'cwl/freesurfer/mris_convert.cwl',
+        fullName: 'FreeSurfer Surface Format Conversion',
+        function:
+            'Converts between surface file formats (FreeSurfer binary, ASCII, GIFTI, VTK) with optional scanner-coordinate transforms and overlay extraction.',
+        modality: 'FreeSurfer surface files and overlays.',
+        keyParameters: '<input> <output>, --to-scanner (apply scanner transform), -c (convert curv/overlay file)',
+        keyPoints:
+            'Converts FS binary surfaces to GIFTI (.gii) for HCP/CIFTI pipelines. Handles thickness, curv, sulc overlays. Used in fMRIPrep surface workflow.',
+        typicalUse: 'Converting FreeSurfer surfaces and morphometric data to GIFTI format.',
+        inputExtensions: {
+            input_file: ['', '.gii', '.vtk', '.asc'],
+            curv_file: [''],
+        },
+        outputExtensions: {
+            output_file: ['.gii', '.vtk', '.asc', ''],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/mris_convert',
+    },
+    lta_convert: {
+        cwlPath: 'cwl/freesurfer/lta_convert.cwl',
+        fullName: 'FreeSurfer Transform Format Conversion',
+        function:
+            'Converts between linear transform formats: FreeSurfer LTA, FSL FLIRT .mat, MNI .xfm, and register.dat.',
+        modality: 'Linear transformation files (LTA, FSL .mat, MNI .xfm, register.dat).',
+        keyParameters:
+            '--inlta/--infsl/--inmni/--inreg (input), --outlta/--outfsl/--outmni/--outreg (output), --src/--trg (geometry volumes)',
+        keyPoints:
+            'Essential for interoperability between FreeSurfer, FSL, and other tools. Requires source and target geometry volumes for format conversion.',
+        typicalUse: 'Converting FSL registration matrices to FreeSurfer LTA format.',
+        inputExtensions: {
+            inlta: ['.lta'],
+            infsl: ['.mat'],
+            inmni: ['.xfm'],
+            inreg: ['.dat'],
+            src: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+            trg: ['.mgz', '.mgh', '.nii', '.nii.gz'],
+        },
+        outputExtensions: {
+            outlta: ['.lta'],
+            outfsl: ['.mat'],
+            outmni: ['.xfm'],
+            outreg: ['.dat'],
+        },
+        docUrl: 'https://surfer.nmr.mgh.harvard.edu/fswiki/lta_convert',
+    },
     N4BiasFieldCorrection: {
         cwlPath: 'cwl/ants/N4BiasFieldCorrection.cwl',
         fullName: 'ANTs N4 Bias Field Correction',
@@ -2275,6 +2425,26 @@ export const TOOL_ANNOTATIONS = {
         },
         docUrl: 'https://github.com/ANTsX/ANTs/wiki/antsJointLabelFusion',
     },
+    antsAI: {
+        cwlPath: 'cwl/ants/antsAI.cwl',
+        fullName: 'ANTs Affine Initializer',
+        function:
+            'Computes an initial affine alignment between two images using configurable search strategies (brute force, principal axes, local search).',
+        modality: '3D NIfTI volume pair (fixed and moving images).',
+        keyParameters:
+            '-d (dimension), -m (metric), -t (transform type), -s (search factor), -c (convergence), -o (output)',
+        keyPoints:
+            'Provides initialization for antsRegistration. Supports Mattes MI, brute-force search, principal axes, and local grid search. Used in fMRIPrep brain extraction.',
+        typicalUse: 'Initializing affine registration before full antsRegistration multi-stage pipeline.',
+        inputExtensions: {
+            fixed_image: ['.nii', '.nii.gz'],
+            moving_image: ['.nii', '.nii.gz'],
+        },
+        outputExtensions: {
+            output_transform_file: ['.mat'],
+        },
+        docUrl: 'https://github.com/ANTsX/ANTs',
+    },
     antsRegistration: {
         cwlPath: 'cwl/ants/antsRegistration.cwl',
         enumHints: {
@@ -2299,6 +2469,8 @@ export const TOOL_ANNOTATIONS = {
             inverse_warped_image: ['.nii.gz'],
             forward_transforms: ['.mat', '.nii.gz'],
             inverse_transforms: ['.nii.gz'],
+            composite_transform: ['.h5'],
+            inverse_composite_transform: ['.h5'],
         },
         docUrl: 'https://github.com/ANTsX/ANTs/wiki/Anatomy-of-an-antsRegistration-call',
     },
@@ -2952,12 +3124,13 @@ export const TOOL_ANNOTATIONS = {
             'Automated, robust preprocessing pipeline for task-based and resting-state fMRI, combining tools from FSL, FreeSurfer, ANTs, and AFNI with best practices.',
         modality: 'BIDS-formatted dataset containing T1w anatomical and BOLD fMRI data (NIfTI format).',
         keyParameters:
-            '<bids_dir> <output_dir> participant, --participant-label (subject IDs), --output-spaces (target spaces), --fs-license-file (FreeSurfer license)',
+            '<bids_dir> <output_dir> participant, --fs-license-file (FreeSurfer license, required), --participant-label (subject IDs), --output-spaces (target spaces), --ignore (parts of the dataset to skip), --fs-no-reconall (no surface reconstruction), --cifti-output (91k or 170k grayordinates)',
         keyPoints:
-            'Requires BIDS-formatted input. Handles brain extraction, segmentation, registration, motion correction, distortion correction, and confound estimation. Generates comprehensive visual QC reports.',
+            'Requires BIDS-formatted input. Handles brain extraction, segmentation, registration, motion correction, distortion correction, and confound estimation. Generates comprehensive visual QC reports. Runs without network access, so standard output spaces are limited to the templates in the image: MNI152NLin2009cAsym, MNI152NLin6Asym, OASIS30ANTs, fsaverage and fsLR.',
         typicalUse: 'Complete standardized fMRI preprocessing from BIDS data to analysis-ready outputs.',
         inputExtensions: {
             fs_license_file: ['.txt'],
+            bids_filter_file: ['.json'],
         },
         outputExtensions: {},
         docUrl: 'https://fmriprep.org/en/stable/',
@@ -2969,7 +3142,7 @@ export const TOOL_ANNOTATIONS = {
             'Multi-step quality control pipeline. Internally chains brain extraction, spatial normalization, and computation of dozens of image quality metrics (SNR, CNR, EFC, FBER, motion) with visual report generation.',
         modality: 'BIDS-formatted dataset containing T1w, T2w, and/or BOLD fMRI data (NIfTI format).',
         keyParameters:
-            '<bids_dir> <output_dir> participant, --participant-label (subject IDs), --modalities (T1w, T2w, bold), --no-sub (skip submission to web API)',
+            '<bids_dir> <output_dir> participant|group, --participant-label (subject IDs), --modalities (T1w, T2w, bold, dwi, FLAIR), --no-sub (skip submission to web API), --dry-run (build the workflow without running it)',
         keyPoints:
             'Requires BIDS-formatted input. Computes dozens of IQMs (SNR, CNR, EFC, FBER, motion metrics). Generates individual and group-level visual reports.',
         typicalUse: 'Automated quality assessment of MRI data before preprocessing.',
@@ -3243,6 +3416,248 @@ export const TOOL_ANNOTATIONS = {
         },
         docUrl: 'https://www.humanconnectome.org/software/workbench-command/-surface-sphere-project-unproject',
     },
+    wb_command_create_signed_distance_volume: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_create_signed_distance_volume.cwl',
+        fullName: 'Connectome Workbench Signed Distance Volume',
+        function:
+            'Creates a volume where each voxel contains the signed distance to a surface (negative inside, positive outside).',
+        modality: 'Surface GIFTI file and reference NIfTI volume.',
+        keyParameters: '<surface> <reference-volume> <output-volume>',
+        keyPoints:
+            'Used for ribbon-constrained volume-to-surface mapping. Signed distance is relative to surface normals.',
+        typicalUse: 'Computing distance fields from white/pial surfaces for CIFTI generation.',
+        inputExtensions: {
+            surface: ['.surf.gii'],
+            reference_volume: ['.nii', '.nii.gz'],
+        },
+        outputExtensions: {
+            output_volume: ['.nii', '.nii.gz'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-create-signed-distance-volume',
+    },
+    wb_command_surface_affine_regression: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_surface_affine_regression.cwl',
+        fullName: 'Connectome Workbench Surface Affine Regression',
+        function:
+            'Computes an affine transform that best aligns a source surface to a target surface using regression.',
+        modality: 'Surface GIFTI files (source and target meshes).',
+        keyParameters: '<source-surface> <target-surface> <output-affine>',
+        keyPoints: 'Part of MSM-Sulc registration pipeline. Computes initial affine alignment between surfaces.',
+        typicalUse: 'Affine initialization for MSM surface registration.',
+        inputExtensions: {
+            source_surface: ['.surf.gii'],
+            target_surface: ['.surf.gii'],
+        },
+        outputExtensions: {
+            output_affine: ['.txt'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-surface-affine-regression',
+    },
+    wb_command_surface_apply_affine: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_surface_apply_affine.cwl',
+        fullName: 'Connectome Workbench Surface Apply Affine',
+        function: 'Applies a 4x4 affine transform matrix to a surface file, transforming all vertex coordinates.',
+        modality: 'Surface GIFTI file and affine matrix.',
+        keyParameters: '<surface-in> <affine-file> <surface-out>',
+        keyPoints:
+            'Used after surface-affine-regression in MSM pipeline. Can apply FLIRT transforms with -flirt option.',
+        typicalUse: 'Applying affine transforms to surfaces in MSM-Sulc registration.',
+        inputExtensions: {
+            surface_in: ['.surf.gii'],
+            affine_file: ['.txt', '.mat'],
+        },
+        outputExtensions: {
+            output_surface: ['.surf.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-surface-apply-affine',
+    },
+    wb_command_surface_modify_sphere: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_surface_modify_sphere.cwl',
+        fullName: 'Connectome Workbench Surface Modify Sphere',
+        function: 'Adjusts a spherical surface to have a specified radius, optionally recentering it at the origin.',
+        modality: 'Spherical surface GIFTI file.',
+        keyParameters: '<sphere-in> <radius> <sphere-out>, -recenter',
+        keyPoints: 'Normalizes sphere radius after affine transforms. Part of MSM-Sulc registration pipeline.',
+        typicalUse: 'Normalizing sphere radius to 100mm for MSM registration.',
+        inputExtensions: {
+            sphere_in: ['.surf.gii'],
+        },
+        outputExtensions: {
+            output_sphere: ['.surf.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-surface-modify-sphere',
+    },
+    wb_command_surface_resample: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_surface_resample.cwl',
+        fullName: 'Connectome Workbench Surface Resample',
+        function:
+            'Resamples a surface from one mesh to another using spherical registration, with barycentric or area-corrected interpolation.',
+        modality: 'Surface GIFTI files with current and target sphere meshes.',
+        keyParameters: '<surface-in> <current-sphere> <new-sphere> <method> <surface-out>',
+        keyPoints:
+            'Methods: BARYCENTRIC (geometry), ADAP_BARY_AREA (area-preserving). Used for resampling to grayordinate meshes.',
+        typicalUse: 'Resampling native surfaces to 32k fs_LR mesh for CIFTI output.',
+        inputExtensions: {
+            surface_in: ['.surf.gii'],
+            current_sphere: ['.surf.gii'],
+            new_sphere: ['.surf.gii'],
+        },
+        outputExtensions: {
+            output_surface: ['.surf.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-surface-resample',
+    },
+    wb_command_metric_math: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_metric_math.cwl',
+        fullName: 'Connectome Workbench Metric Math',
+        function:
+            'Evaluates a mathematical expression on surface metric files, supporting arithmetic, comparison, and logical operations.',
+        modality: 'Surface metric GIFTI files (.func.gii).',
+        keyParameters: '<expression> <metric-out> -var <name> <metric>',
+        keyPoints:
+            'Expression syntax similar to C math. Variables bound via -var flags. Used for abs, threshold, binarize operations in cortex mask creation.',
+        typicalUse: 'Computing derived metrics (absolute thickness, ROI binarization) on cortical surfaces.',
+        inputExtensions: {
+            var_metric: ['.func.gii', '.shape.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-metric-math',
+    },
+    wb_command_metric_fill_holes: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_metric_fill_holes.cwl',
+        fullName: 'Connectome Workbench Metric Fill Holes',
+        function: 'Fills holes in a surface metric ROI by interpolating across gaps using surface geodesic distance.',
+        modality: 'Surface GIFTI file and metric ROI.',
+        keyParameters: '<surface> <metric-in> <metric-out>',
+        keyPoints: 'Used in cortex mask creation pipeline after binarization. Fills small gaps in cortical ROIs.',
+        typicalUse: 'Cleaning up cortex masks by filling holes in binary ROIs.',
+        inputExtensions: {
+            surface: ['.surf.gii'],
+            metric_in: ['.func.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-metric-fill-holes',
+    },
+    wb_command_metric_remove_islands: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_metric_remove_islands.cwl',
+        fullName: 'Connectome Workbench Metric Remove Islands',
+        function: 'Removes small isolated clusters (islands) from a surface metric ROI based on surface connectivity.',
+        modality: 'Surface GIFTI file and metric ROI.',
+        keyParameters: '<surface> <metric-in> <metric-out>',
+        keyPoints: 'Complement to metric-fill-holes. Removes isolated non-zero clusters. Used in cortex mask cleanup.',
+        typicalUse: 'Cleaning up cortex masks by removing small isolated regions.',
+        inputExtensions: {
+            surface: ['.surf.gii'],
+            metric_in: ['.func.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-metric-remove-islands',
+    },
+    wb_command_metric_dilate: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_metric_dilate.cwl',
+        fullName: 'Connectome Workbench Metric Dilate',
+        function:
+            'Dilates a surface metric by filling in missing values using data from nearby vertices within a distance.',
+        modality: 'Surface GIFTI file and surface metric.',
+        keyParameters: '<metric-in> <surface> <distance> <metric-out>, -nearest, -bad-vertex-roi',
+        keyPoints:
+            'Fills in missing data by interpolation or nearest-neighbor. Used before metric resampling to avoid edge artifacts.',
+        typicalUse: 'Dilating cortical metrics before resampling to grayordinate space.',
+        inputExtensions: {
+            metric_in: ['.func.gii', '.shape.gii'],
+            surface: ['.surf.gii'],
+            bad_vertex_roi: ['.func.gii'],
+            data_roi: ['.func.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-metric-dilate',
+    },
+    wb_command_metric_resample: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_metric_resample.cwl',
+        fullName: 'Connectome Workbench Metric Resample',
+        function: 'Resamples a surface metric from one mesh resolution to another using spherical registration.',
+        modality: 'Surface metric GIFTI with current and target sphere meshes.',
+        keyParameters: '<metric-in> <current-sphere> <new-sphere> <method> <metric-out>',
+        keyPoints:
+            'ADAP_BARY_AREA preserves integrated values (use with -area-surfs). BARYCENTRIC for point samples. Used for grayordinate resampling.',
+        typicalUse: 'Resampling native-resolution metrics to 32k fs_LR for CIFTI output.',
+        inputExtensions: {
+            metric_in: ['.func.gii', '.shape.gii'],
+            current_sphere: ['.surf.gii'],
+            new_sphere: ['.surf.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-metric-resample',
+    },
+    wb_command_metric_mask: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_metric_mask.cwl',
+        fullName: 'Connectome Workbench Metric Mask',
+        function: 'Masks a surface metric by zeroing out vertices where the mask metric is zero or negative.',
+        modality: 'Surface metric GIFTI files (data and mask).',
+        keyParameters: '<metric-in> <mask> <metric-out>',
+        keyPoints: 'Simple masking operation. Used to apply cortex ROI masks to resampled metrics in CIFTI pipelines.',
+        typicalUse: 'Applying cortex masks to grayordinate metrics before CIFTI creation.',
+        inputExtensions: {
+            metric_in: ['.func.gii', '.shape.gii'],
+            mask: ['.func.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-metric-mask',
+    },
+    wb_command_cifti_create_dense_scalar: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_cifti_create_dense_scalar.cwl',
+        fullName: 'Connectome Workbench CIFTI Dense Scalar Creation',
+        function:
+            'Creates a CIFTI dense scalar file (.dscalar.nii) from surface metrics and/or volume data for grayordinate analysis.',
+        modality: 'Surface metric GIFTI and/or subcortical NIfTI volumes.',
+        keyParameters: '<cifti-out> -left-metric <metric> -right-metric <metric> -volume <data> <labels>',
+        keyPoints:
+            'Creates dscalar files at 91k or 170k grayordinates. Accepts per-hemisphere metrics with optional ROI masks.',
+        typicalUse: 'Creating CIFTI dscalar files from cortical morphometric data (thickness, sulc, curv).',
+        inputExtensions: {
+            left_metric: ['.func.gii', '.shape.gii'],
+            right_metric: ['.func.gii', '.shape.gii'],
+            volume_data: ['.nii', '.nii.gz'],
+            structure_label_volume: ['.nii', '.nii.gz'],
+        },
+        outputExtensions: {
+            output_cifti: ['.dscalar.nii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-cifti-create-dense-scalar',
+    },
+    wb_command_volume_to_surface_mapping: {
+        cwlPath: 'cwl/connectome_workbench/wb_command_volume_to_surface_mapping.cwl',
+        fullName: 'Connectome Workbench Volume-to-Surface Mapping',
+        function:
+            'Maps volumetric data onto a cortical surface using trilinear, enclosing voxel, or ribbon-constrained methods.',
+        modality: 'NIfTI volume and surface GIFTI files.',
+        keyParameters: '<volume> <surface> <metric-out>, -trilinear, -ribbon-constrained <inner> <outer>',
+        keyPoints:
+            'Ribbon-constrained method uses white and pial surfaces for accurate cortical sampling. Used for BOLD-to-surface projection in CIFTI pipelines.',
+        typicalUse: 'Projecting BOLD timeseries onto cortical surface for CIFTI output.',
+        inputExtensions: {
+            volume_file: ['.nii', '.nii.gz'],
+            surface: ['.surf.gii'],
+            inner_surface: ['.surf.gii'],
+            outer_surface: ['.surf.gii'],
+        },
+        outputExtensions: {
+            output_metric: ['.func.gii'],
+        },
+        docUrl: 'https://www.humanconnectome.org/software/workbench-command/-volume-to-surface-mapping',
+    },
     amico_noddi: {
         cwlPath: 'cwl/amico/amico_noddi.cwl',
         fullName: 'AMICO NODDI Fitting',
@@ -3498,28 +3913,18 @@ export const dummyNodes = {
 export const DOCKER_TAGS = {
     FSL: ['latest', '6.0.4-patched2', '6.0.4-patched', '6.0.4', '6.0.4-xenial', '5.0.11', '6.0.0', '6.0.1', '5.0.9'],
     AFNI: ['latest', '16.3.0'],
-    ANTs: [
-        'latest',
-        'master',
-        'v2.6.5',
-        '2.6.5',
-        'v2.6.4',
-        '2.6.4',
-        'v2.6.3',
-        '2.6.3',
-        'v2.6.2',
-        '2.6.2',
-        'v2.6.1',
-        '2.6.1',
-        'v2.6.0',
-        '2.6.0',
-        'v2.5.4',
-    ],
-    FreeSurfer: ['latest', '8.1.0', '8.0.0', '7.2.0', '7.3.0', '7.3.1', '7.3.2', '7.4.1', '7.1.1', '6.0'],
+    ANTs: ['latest', '2.6.5-notshared', '2.5.3-notshared', '2.5.0-notshared', '2.5.0', '2.5.0-micromamba'],
+    FreeSurfer: ['8.1.0', '8.0.0', '7.2.0', '7.3.0', '7.3.1', '7.3.2', '7.4.1', '7.1.1', '6.0'],
     MRtrix3: ['latest', '3.0.8', '3.0.7', '3.0.5', '3.0.4', '3.0.3'],
     fMRIPrep: [
         'latest',
         'unstable',
+        '26.0.0rc1',
+        '25.2.8',
+        '25.2.7',
+        '25.2.7-rc1',
+        '25.2.6',
+        '25.2.5',
         '25.2.4',
         'premask',
         '25.2.3',
@@ -3527,32 +3932,26 @@ export const DOCKER_TAGS = {
         '25.2.1',
         '25.2.0',
         'pre-release',
-        '25.1.4',
-        '25.1.3',
-        '25.1.2',
-        '25.1.1',
-        '25.1.0',
-        '25.0.0',
     ],
     MRIQC: [
         'latest',
+        'experimental-amd64',
         'experimental',
-        '25.0.0rc0',
-        '24.0.2',
-        '24.0.1',
-        '24.0.0',
-        '24.0.0rc8',
-        '24.0.0rc7',
-        '24.0.0rc6',
-        '24.0.0rc5',
-        '24.0.0rc4',
-        '24.0.0rc3',
-        '24.0.0rc2',
-        '24.0.0rc1',
-        '23.1.1',
+        'experimental-arm64',
+        '26.1.1',
+        '26.1.1-arm64',
+        '26.1.1-amd64',
+        '26.1.0',
+        '26.1.0-arm64',
+        '26.1.0-amd64',
+        '26.0.0',
+        '26.0.0-arm64',
+        '26.0.0-amd64',
+        '26.0.0rc1',
+        '26.0.0rc1-arm64',
     ],
     'Connectome Workbench': ['latest'],
-    AMICO: ['latest', '0.1.2', '0.1.1', '0.0.4'],
+    AMICO: ['0.1.2', '0.1.1', '0.0.4'],
     dcm2niix: ['latest', '1.0.20240202'],
     'ICA-AROMA': ['latest'],
 };
@@ -3601,7 +4000,7 @@ export const MODALITY_ASSIGNMENTS = {
         ANTs: {
             'Brain Extraction': ['antsBrainExtraction.sh'],
             Segmentation: ['Atropos', 'antsAtroposN4.sh'],
-            Registration: ['antsRegistration', 'antsRegistrationSyN.sh', 'antsRegistrationSyNQuick.sh'],
+            Registration: ['antsRegistration', 'antsRegistrationSyN.sh', 'antsRegistrationSyNQuick.sh', 'antsAI'],
             'Cortical Thickness': ['antsCorticalThickness.sh', 'KellyKapowski'],
         },
         FreeSurfer: {
@@ -3613,9 +4012,14 @@ export const MODALITY_ASSIGNMENTS = {
                 'mri_segment',
                 'mris_inflate',
                 'mris_sphere',
+                'mris_expand',
+                'mris_convert',
+                'mri_robust_template',
+                'mri_robust_register',
             ],
             Parcellation: ['mri_aparc2aseg', 'mri_annotation2label', 'mris_ca_label', 'mri_label2vol'],
             Morphometry: ['mris_anatomical_stats', 'mri_segstats', 'aparcstats2table', 'asegstats2table'],
+            Registration: ['mri_coreg', 'mri_vol2vol', 'lta_convert'],
         },
         AFNI: {
             'Brain Extraction': ['3dSkullStrip', '@SSwarper'],
@@ -3623,7 +4027,21 @@ export const MODALITY_ASSIGNMENTS = {
             Registration: ['3dAllineate', '3dQwarp', '@auto_tlrc'],
         },
         'Connectome Workbench': {
-            'Surface Registration': ['wb_command_surface_sphere_project_unproject'],
+            'Surface Registration': [
+                'wb_command_surface_sphere_project_unproject',
+                'wb_command_surface_affine_regression',
+                'wb_command_surface_apply_affine',
+                'wb_command_surface_modify_sphere',
+            ],
+            'Surface Operations': ['wb_command_surface_resample', 'wb_command_create_signed_distance_volume'],
+            'Metric Operations': [
+                'wb_command_metric_math',
+                'wb_command_metric_dilate',
+                'wb_command_metric_resample',
+                'wb_command_metric_mask',
+                'wb_command_metric_fill_holes',
+                'wb_command_metric_remove_islands',
+            ],
         },
     },
     'Functional MRI': {
@@ -3675,8 +4093,13 @@ export const MODALITY_ASSIGNMENTS = {
             Denoising: ['ICA_AROMA'],
         },
         'Connectome Workbench': {
-            'CIFTI Operations': ['wb_command_cifti_create_dense_timeseries', 'wb_command_cifti_separate'],
+            'CIFTI Operations': [
+                'wb_command_cifti_create_dense_timeseries',
+                'wb_command_cifti_separate',
+                'wb_command_cifti_create_dense_scalar',
+            ],
             'Surface Smoothing': ['wb_command_cifti_smoothing', 'wb_command_metric_smoothing'],
+            'Volume-to-Surface': ['wb_command_volume_to_surface_mapping'],
         },
     },
     'Diffusion MRI': {

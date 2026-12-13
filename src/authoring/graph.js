@@ -1,6 +1,6 @@
 import { bidsSelectionPort, getToolIO } from '../utils/edgeMappingUtils.js';
 import { getTemplateById } from '../data/standardTemplates.js';
-import { filterPipelineByOptions, getPipelineDefinition, PIPELINE_DEFINITIONS } from '../data/pipelineDefinitions.js';
+import { convertLegacyPipelineGraph } from '../utils/legacyPipelines.js';
 import { CATALOG_VERSION } from './version.js';
 
 export function failure(code, message, status = 422, issues = []) {
@@ -18,7 +18,6 @@ const settings = [
     'expressions',
     'operationOrder',
     'linkMergeOverrides',
-    'stage',
 ];
 export function uniqueId(prefix, taken) {
     let id = prefix,
@@ -35,7 +34,7 @@ function ensureIds(items, kind) {
 }
 export function normalizeGraph(input = emptyGraph()) {
     const graph = structuredClone(input);
-    const edges =
+    const authored =
         graph.edges ??
         graph.connections.map(({ source, target }, i) => ({
             id: 'edge_' + (i + 1),
@@ -43,12 +42,18 @@ export function normalizeGraph(input = emptyGraph()) {
             target: target.nodeId,
             mappings: [{ sourceOutput: source.port, targetInput: target.port }],
         }));
-    ensureIds(graph.nodes, 'node');
+    // A revision stored while fMRIPrep was a pipeline node is read as it would be written now.
+    const { nodes, edges, outputs } = convertLegacyPipelineGraph({
+        nodes: graph.nodes,
+        edges: authored,
+        outputs: graph.outputs,
+    });
+    ensureIds(nodes, 'node');
     ensureIds(edges, 'edge');
-    if (graph.outputs !== null && graph.nodes.some((n) => n.kind === 'output'))
+    if (outputs !== null && nodes.some((n) => n.kind === 'output'))
         throw graphError('A graph with an Output node stores its selections on that node.');
-    for (const n of graph.nodes) if (n.kind === 'custom') n.graph = normalizeGraph(n.graph);
-    return { nodes: graph.nodes, edges, outputs: graph.outputs };
+    for (const n of nodes) if (n.kind === 'custom') n.graph = normalizeGraph(n.graph);
+    return { nodes, edges, outputs };
 }
 
 function readParameters(value) {
@@ -75,28 +80,6 @@ function readCanvasNode(node, context) {
             name: d.label,
             definition: ref,
             graph: fromCanvasGraph({ nodes: d.internalNodes || [], edges: d.internalEdges || [] }, context),
-        };
-    }
-    if (d.isPipeline) return { ...base, kind: 'pipeline', pipelineId: d.pipelineId, options: d.pipelineOptions || {} };
-    if (d._gap) {
-        // A step of an expanded pipeline records which step and pipeline it is
-        // (pipelineMember, see utils/pipelineGraph.js). Without that record the
-        // label and stage have to identify it, though steps can share both.
-        const stepId = d.gapStepId ?? d.pipelineMember?.stepId;
-        const definitions = Object.values(PIPELINE_DEFINITIONS);
-        const labelled = (s) => s._gap && s.label === d.label;
-        const def =
-            (stepId && definitions.find((p) => p.nodes.some((s) => s._gap && s.id === stepId))) ||
-            definitions.find((p) => p.nodes.some(labelled));
-        const step = def?.nodes.find((s) => labelled(s) && (!d.stage || s.stage === d.stage));
-        const pipelineId = d.pipelineId ?? d.pipelineMember?.collapsed?.pipelineId ?? def?.id;
-        if (!pipelineId || !(stepId ?? step)) throw graphError('Could not identify the pipeline gap ' + d.label);
-        return {
-            ...base,
-            kind: 'pipeline_gap',
-            pipelineId,
-            stepId: stepId ?? step.id,
-            ...pick(d, ['parameters', 'scatterInputs', 'scatterMethod', 'stage']),
         };
     }
     if (d.isBIDS) {
@@ -148,7 +131,6 @@ export function fromCanvasGraph({ nodes, edges }, context = {}) {
         nodes: nodes.map((n) => readCanvasNode(n, context)),
         edges: edges.map((e) => ({
             ...pick(e, ['id', 'source', 'target']),
-            ...pick(e.data || e, ['pipelineOrigin']),
             mappings: readMappings(e),
         })),
         outputs: null,
@@ -197,25 +179,6 @@ export function toCanvasNode(node, index = 0) {
                 templateId: node.templateId,
             };
             break;
-        case 'pipeline':
-            data = {
-                label: getPipelineDefinition(node.pipelineId)?.name || node.pipelineId,
-                isPipeline: true,
-                pipelineId: node.pipelineId,
-                pipelineOptions: node.options || {},
-            };
-            break;
-        case 'pipeline_gap': {
-            const step = getPipelineDefinition(node.pipelineId)?.nodes.find((n) => n.id === node.stepId);
-            data = {
-                label: step?.label || node.stepId,
-                _gap: true,
-                pipelineId: node.pipelineId,
-                gapStepId: node.stepId,
-                ...pick(node, ['parameters', 'stage', 'scatterInputs', 'scatterMethod']),
-            };
-            break;
-        }
         case 'custom': {
             const sub = toCanvasGraph(node.graph);
             data = {
@@ -246,7 +209,7 @@ export function toCanvasGraph(input) {
         id: e.id,
         source: e.source,
         target: e.target,
-        data: { mappings: e.mappings, ...pick(e, ['pipelineOrigin']) },
+        data: { mappings: e.mappings },
     }));
     if (graph.outputs !== null) {
         const id = uniqueId('workflow_output', new Set(nodes.map((n) => n.id)));
@@ -267,33 +230,3 @@ export function toCanvasGraph(input) {
 }
 export const selectionMap = (outputs) =>
     outputs === null ? null : Object.fromEntries(outputs.map((e) => [e.nodeId + '/' + e.port, true]));
-export function activePipeline(node) {
-    const def = getPipelineDefinition(node.pipelineId);
-    if (!def) throw graphError('Unknown pipeline: ' + node.pipelineId);
-    const active = filterPipelineByOptions(def, node.options || {});
-    const real = active.nodes.filter((n) => !n._gap);
-    const choose = (key, index) => real.find((n) => n.id === def.boundaryNodes[key]) ?? real.at(index);
-    return { ...active, first: choose('firstNonDummy', 0), last: choose('lastNonDummy', -1) };
-}
-export function pipelineChildren(node) {
-    const active = activePipeline(node);
-    const nodes = active.nodes.map((n) =>
-        n._gap
-            ? {
-                  id: n.id,
-                  kind: 'pipeline_gap',
-                  pipelineId: node.pipelineId,
-                  stepId: n.id,
-                  ...pick(n, ['notes', 'parameters', 'scatterInputs', 'scatterMethod', 'position', 'stage']),
-              }
-            : { id: n.id, kind: 'tool', toolId: n.label, ...pick(n, [...settings, 'notes', 'position']) },
-    );
-    const edges = active.edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        mappings: e.data?.mappings ?? [],
-        pipelineOrigin: { pipelineId: node.pipelineId, wrapperId: node.id, edgeId: e.id },
-    }));
-    return { nodes, edges, outputs: null };
-}

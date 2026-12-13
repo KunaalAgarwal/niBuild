@@ -1,6 +1,8 @@
 import JSZip from 'jszip';
 import YAML from 'js-yaml';
 import { deserializeNode } from './workflowDiff.js';
+import { executionToSave } from './executionSettings.js';
+import { convertLegacyPipelines } from './legacyPipelines.js';
 import { TOOL_ANNOTATIONS } from './toolAnnotations.js';
 
 const COLUMN_GAP = 300;
@@ -222,14 +224,17 @@ export async function importROCrate(file) {
         } catch {
             throw new Error('nibuild_workspace.json is not valid JSON');
         }
-        const nodes = (snapshot.nodes || []).map(deserializeNode);
-        const edges = (snapshot.edges || []).map((e) => ({
+        // A crate exported while fMRIPrep was a pipeline node holds it as one, or as its steps.
+        const saved = convertLegacyPipelines({ nodes: snapshot.nodes || [], edges: snapshot.edges || [] });
+        const nodes = saved.nodes.map(deserializeNode);
+        const edges = saved.edges.map((e) => ({
             id: e.id,
             source: e.source,
             target: e.target,
             data: e.data || { mappings: [] },
         }));
-        return { name: snapshot.name || workflowName, nodes, edges };
+        // The execution settings the crate was exported with (absent in older crates).
+        return { name: snapshot.name || workflowName, nodes, edges, execution: executionToSave(snapshot.execution) };
     }
 
     const mainEntity = graph.find(

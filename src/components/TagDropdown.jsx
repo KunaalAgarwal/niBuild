@@ -6,7 +6,16 @@ import '../styles/tagDropdown.css';
  * Custom dropdown for selecting Docker image tags.
  * Matches the project's dark theme UI patterns.
  */
-const TagDropdown = ({ value, onChange, onBlur, tags = [], placeholder = 'latest', isValid = true, prefix = '' }) => {
+const TagDropdown = ({
+    value,
+    onChange,
+    onBlur,
+    tags = [],
+    placeholder = 'latest',
+    defaultTag = 'latest',
+    isValid = true,
+    prefix = '',
+}) => {
     const [isOpen, setIsOpen] = useState(false);
     const [inputValue, setInputValue] = useState(value);
     const [filteredTags, setFilteredTags] = useState(tags);
@@ -137,7 +146,7 @@ const TagDropdown = ({ value, onChange, onBlur, tags = [], placeholder = 'latest
                         }}
                     >
                         {tag}
-                        {tag === 'latest' && <span className="tag-badge">default</span>}
+                        {tag === defaultTag && <span className="tag-badge">default</span>}
                     </div>
                 ))}
             </div>,

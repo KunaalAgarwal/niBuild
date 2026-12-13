@@ -32,16 +32,15 @@ function readNode(node) {
 /**
  * The canvas of a revision, with what only the editor holds.
  *
- * A revision does not record the steps of a pipeline that the user edited
- * (pipelineGraph), where those steps were placed (pipelineLayout), or which
- * pipeline an expanded step collapses back into (pipelineMember); see
- * utils/pipelineGraph.js. `canvas` is toCanvasGraph(snapshotGraph), so it has
- * none of them. `previous` is the canvas it replaces: canvas nodes, or saved
- * nodes for a library entry.
- *  - A canvas node the revision records exactly as it stands is kept as is.
- *  - A pipeline that is the same pipeline under the same options keeps its
- *    edited steps and their layout. Other options give other steps.
- *  - A step that is still the same tool keeps its pipeline.
+ * `canvas` is toCanvasGraph(snapshotGraph). `previous` is the canvas it
+ * replaces: canvas nodes, or saved nodes for a library entry. A canvas node
+ * that the revision records exactly as it stands is kept as it is, with the
+ * fields a revision does not record.
+ *
+ * A revision stored while fMRIPrep could expand into its steps holds those
+ * steps, and they read as one node (utils/legacyPipelines.js). The revision
+ * has no node of that id: the parameters and notes of the pipeline node were
+ * only recorded on the canvas, so they are taken from there.
  */
 export function keepCanvasOnlyFields(canvas, snapshotGraph, previous) {
     if (!previous?.nodes?.length) return canvas;
@@ -49,31 +48,12 @@ export function keepCanvasOnlyFields(canvas, snapshotGraph, previous) {
     const recorded = new Map(snapshotGraph.nodes.map((n) => [n.id, n]));
     const nodes = canvas.nodes.map((node) => {
         const old = before.get(node.id);
-        if (!old) return node;
         const record = recorded.get(node.id);
-        if (old.data && record && readNode(old) === canonicalJSON(record)) return old;
-        const was = old.data ?? old;
-        const data = { ...node.data };
-        if (
-            data.isPipeline &&
-            was.isPipeline &&
-            was.pipelineId === data.pipelineId &&
-            canonicalJSON(was.pipelineOptions || {}) === canonicalJSON(data.pipelineOptions || {})
-        ) {
-            if (was.pipelineGraph) data.pipelineGraph = was.pipelineGraph;
-            if (was.pipelineLayout) data.pipelineLayout = was.pipelineLayout;
-        }
-        if (was.pipelineMember && !data.isPipeline && !data.isDummy && data.label === was.label) {
-            data.pipelineMember = was.pipelineMember;
-            // A step without a CWL wrapper is identified by pipelineMember alone, as
-            // the editor wrote it. The revision's own identifiers would make the
-            // step differ from its pipeline's definition when it collapses.
-            if (data._gap) {
-                delete data.gapStepId;
-                data.pipelineId = was.pipelineId ?? null;
-            }
-        }
-        return { ...node, data };
+        if (old?.data && record && readNode(old) === canonicalJSON(record)) return old;
+        const kept = !record && old && (old.data ?? old);
+        if (kept?.label !== node.data.label) return node;
+        const { parameters = node.data.parameters, notes = node.data.notes } = kept;
+        return { ...node, data: { ...node.data, parameters, notes } };
     });
     return { ...canvas, nodes };
 }
@@ -93,7 +73,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
 
     // The canvas that holds the slot's latest durable revision, or else the one on
     // screen. An edit that was rejected is not in the first, so replacing the canvas
-    // from it brings back the pipeline data of a step that the edit removed.
+    // from it brings back what that edit removed.
     const canvasOf = (slot) => slot?.durable?.canvas ?? slot?.workspace;
 
     function project(slot, snapshot, create = false, previous = canvasOf(slot)) {
@@ -287,7 +267,9 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
             await slot.pending;
             if (slot.error && revision === undefined) throw slot.error;
         }
-        return store.get(workflowId, revision);
+        // A revision stored while fMRIPrep was a pipeline node is served as it would be written now.
+        const snapshot = await store.get(workflowId, revision);
+        return { ...snapshot, graph: normalizeGraph(snapshot.graph) };
     }
 
     async function applyWorkflowEdits({ workflowId, ...payload }, { signal } = {}) {

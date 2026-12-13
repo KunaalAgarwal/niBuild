@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import RadialNodeInfo from './radial/RadialNodeInfo.jsx';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { annotationByName } from '../utils/toolAnnotations.js';
+import { dockerTagFor } from '../utils/cwlConstants.js';
 import { usePinnableTooltip } from '../hooks/usePinnableTooltip.js';
 import { useWorkflowMeta } from '../context/WorkflowMetaContext.jsx';
 import { useSidebar } from '../context/SidebarContext.jsx';
@@ -12,20 +13,15 @@ import RadialNode from './radial/RadialNode.jsx';
  * conditional, expressions, etc.) renders in the left sidebar's "Params" tab
  * — see SidebarParamContent / ToolParamPanel. Click "Params" or double-click
  * the node to edit its shared workspace draft.
- *
- * A step of an expanded pipeline (`data.pipelineMember`) also names its
- * pipeline and has a Collapse button, which puts the whole pipeline back as
- * one node.
  */
 const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
-    const { workspaceId, collapsePipeline } = useWorkflowMeta();
-    const pipeline = data.pipelineMember;
+    const { workspaceId } = useWorkflowMeta();
     const { setSelectedNode, setActiveTab } = useSidebar();
     const infoTip = usePinnableTooltip();
 
     const tool = getToolConfigSync(data.label);
     const dockerImage = tool?.dockerImage || null;
-    const dockerVersion = data.dockerVersion || 'latest';
+    const dockerVersion = dockerTagFor(data.dockerVersion, tool);
 
     const toolInfo = useMemo(() => annotationByName.get(data.label) || null, [data.label]);
 
@@ -37,11 +33,7 @@ const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
     const handleOpenTab = () => {
         if (workspaceId) setSelectedNode(workspaceId, id);
         setActiveTab('params');
-    };
-
-    const handleCollapse = (e) => {
-        e.stopPropagation();
-        collapsePipeline?.(pipeline.instanceId);
+        window.dispatchEvent(new Event('parameter-return'));
     };
 
     return (
@@ -49,7 +41,6 @@ const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
             <RadialNode
                 data={data}
                 onDoubleClick={handleOpenTab}
-                summary={pipeline && <span className="node-pipeline-badge-text">{pipeline.collapsed?.label}</span>}
                 version={dockerImage && dockerVersion}
                 flags={{
                     scatter: isScatterInherited,
@@ -70,11 +61,6 @@ const ToolNodeComponent = ({ data, id, isScatterInherited, isGatherNode }) => {
                                 aria-expanded={infoTip.show}
                             >
                                 Info
-                            </button>
-                        )}
-                        {pipeline && (
-                            <button type="button" onClick={handleCollapse}>
-                                Collapse
                             </button>
                         )}
                     </>

@@ -12,6 +12,8 @@ import { getToolDefinitionSync } from './cwlParser.js';
  *   id:              string,
  *   cwlPath:         string,
  *   dockerImage:     string,
+ *   dockerTag:       string | null,   the image tag the tool's CWL file names
+ *   resources:       { requirement, strict } | null,   the tool's own ResourceRequirement
  *   requiredInputs:  { [name]: { type, label, acceptedExtensions?, flag? } },
  *   optionalInputs:  { [name]: { type, label, flag?, bounds?, options?, isEnum?, enumSymbols? } },
  *   outputs:         { [name]: { type, label, glob, requires?, extensions? } },
@@ -140,6 +142,8 @@ function mergeToolData(toolName, parsed, annotation) {
         id: toolName,
         cwlPath: annotation.cwlPath,
         dockerImage: parsed.dockerImage || null,
+        dockerTag: parsed.dockerTag || null,
+        resources: parsed.resources || null,
         requiredInputs,
         optionalInputs,
         outputs,
@@ -166,6 +170,7 @@ function annotationOnlyFallback(toolName, annotation) {
         id: toolName,
         cwlPath: annotation.cwlPath,
         dockerImage: null,
+        dockerTag: null,
         requiredInputs: {},
         optionalInputs: {},
         outputs: {},

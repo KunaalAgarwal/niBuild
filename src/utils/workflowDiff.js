@@ -4,8 +4,9 @@
  */
 import { computeScatteredNodes, buildArrayTypedInputs } from './scatterPropagation.js';
 import { topoSort } from './topoSort.js';
-import { collapsePipelines, definedSteps, memberId, stepsOf } from './pipelineGraph.js';
-import { getPipelineDefinition, getDefaultPipelineOptions } from '../data/pipelineDefinitions.js';
+import { executionChanges, normalizeResources } from './executionSettings.js';
+import { getToolConfigSync } from './toolRegistry.js';
+import { dockerTagFor } from './cwlConstants.js';
 
 /** Get the Set of IDs for dummy nodes (supports both flat and data-nested shapes). */
 export const getDummyIds = (nodes) => new Set(nodes.filter((n) => n.isDummy || n.data?.isDummy).map((n) => n.id));
@@ -43,8 +44,11 @@ export function computeBoundaryNodes(nodes, edges) {
  * Strips non-serializable data (callbacks) and normalizes shape.
  */
 function instanceMetadata(data) {
-    const keys = ['authoringDefinition', 'authoringLabel', 'datasetId', 'stage', '_gap', 'gapStepId'];
+    const keys = ['authoringDefinition', 'authoringLabel', 'datasetId'];
     const fields = Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+    // Cores and memory set for the step in the Execution tab; absent when none are.
+    const resources = normalizeResources(data.resources);
+    if (Object.keys(resources).length > 0) fields.resources = resources;
     if (data.isCustomWorkflow) {
         fields.isCustomWorkflow = true;
         fields.customWorkflowId = data.customWorkflowId;
@@ -70,20 +74,6 @@ export function serializeNodes(nodes) {
         // { "<nodeId>/<outputName>": boolean } (null until first configured).
         isOutputNode: n.data?.isOutputNode || n.isOutputNode || false,
         selectedOutputs: n.data?.selectedOutputs ?? n.selectedOutputs ?? null,
-        // A collapsed pipeline: its pipelineId and pipelineOptions look its
-        // steps up in PIPELINE_DEFINITIONS. Once a step was edited it keeps
-        // the steps themselves (pipelineGraph), and where they were placed
-        // (pipelineLayout). See utils/pipelineGraph.js.
-        isPipeline: n.data?.isPipeline || n.isPipeline || false,
-        pipelineId: n.data?.pipelineId || n.pipelineId || null,
-        pipelineOptions: n.data?.pipelineOptions || n.pipelineOptions || null,
-        pipelineGraph: n.data?.pipelineGraph || n.pipelineGraph || null,
-        pipelineLayout: n.data?.pipelineLayout || n.pipelineLayout || null,
-        // A step of an expanded pipeline: the pipeline it collapses back into,
-        // its stage, and whether niBuild lacks a CWL wrapper for it.
-        pipelineMember: n.data?.pipelineMember || n.pipelineMember || null,
-        stage: n.data?.stage || n.stage,
-        _gap: n.data?._gap || n._gap || false,
         notes: n.data?.notes || n.notes || '',
         parameters: n.data?.parameters || n.parameters || {},
         dockerVersion: n.data?.dockerVersion || n.dockerVersion || 'latest',
@@ -116,14 +106,6 @@ export function deserializeNode(n) {
             templateId: n.templateId || null,
             isOutputNode: n.isOutputNode || false,
             selectedOutputs: n.selectedOutputs ?? null,
-            isPipeline: n.isPipeline || false,
-            pipelineId: n.pipelineId || null,
-            pipelineOptions: n.pipelineOptions || null,
-            pipelineGraph: n.pipelineGraph || null,
-            pipelineLayout: n.pipelineLayout || null,
-            pipelineMember: n.pipelineMember || null,
-            stage: n.stage,
-            _gap: n._gap || false,
             notes: n.notes || '',
             parameters: n.parameters || {},
             dockerVersion: n.dockerVersion || 'latest',
@@ -144,10 +126,7 @@ export function serializeEdges(edges) {
         id: e.id,
         source: e.source,
         target: e.target,
-        data: {
-            mappings: e.data?.mappings || [],
-            ...(e.data?.pipelineOrigin ? { pipelineOrigin: e.data.pipelineOrigin } : {}),
-        },
+        data: { mappings: e.data?.mappings || [] },
     }));
 }
 
@@ -205,26 +184,20 @@ function pickEntries(value, keep) {
  *    defaults to dot product;
  *  - "merge flattened" is the merge method of an input with no stored one;
  *  - an Output node's selection is read as the outputs it marks selected on
- *    nodes that exist (see `selectedOutputKeys`).
+ *    nodes that exist (see `selectedOutputKeys`);
+ *  - `resources` is absent until cores or memory are set for the step.
  * `isOutputNode` marks the node's kind and is not compared: entries saved
- * before the selection was stored do not have it. A collapsed pipeline's
- * steps are compared one by one (see `compareSteps`), and where they were
- * placed is layout.
+ * before the selection was stored do not have it.
  *
  * `nodeIds` holds the ids of every node on the same side.
  */
 function toComparable(node, nodeIds) {
-    const {
-        position: _position,
-        isOutputNode: _isOutputNode,
-        pipelineGraph: _pipelineGraph,
-        pipelineLayout: _pipelineLayout,
-        ...settings
-    } = node;
+    const { position: _position, isOutputNode: _isOutputNode, ...settings } = node;
     const scatterInputs = Array.isArray(settings.scatterInputs) ? settings.scatterInputs : [];
     return {
         ...settings,
         parameters: pickEntries(settings.parameters, (v) => v !== undefined && v !== null && v !== ''),
+        resources: normalizeResources(settings.resources),
         scatterInputs,
         scatterMethod: scatterInputs.length > 1 ? settings.scatterMethod || DEFAULT_SCATTER_METHOD : null,
         linkMergeOverrides: pickEntries(settings.linkMergeOverrides, (v) => v && v !== DEFAULT_MERGE_METHOD),
@@ -248,11 +221,6 @@ function selectedOutputKeys(selectedOutputs, nodeIds) {
 /** Saved (flat) nodes in comparable form, keyed by id. */
 function comparableNodes(serialized) {
     const nodeIds = new Set(serialized.map((n) => n.id));
-    // An Output node can select the outputs of a pipeline's steps. The steps
-    // keep the ids they have on the canvas while the pipeline is collapsed.
-    for (const node of serialized) {
-        if (node.isPipeline) for (const step of stepsOf(node).nodes) nodeIds.add(memberId(node.id, step.id));
-    }
     return new Map(serialized.map((n) => [n.id, toComparable(n, nodeIds)]));
 }
 
@@ -347,68 +315,10 @@ function compareGraphs(saved, current) {
     return { nodes, edges, savedNodes, currentNodes, savedEdges, currentEdges };
 }
 
-/** The differences between two step graphs (see `stepsOf`), as `compareGraphs` returns them; null when none. */
-function compareStepGraphs(savedSteps, currentSteps) {
-    if (savedSteps === currentSteps) return null;
-    const flat = ({ nodes, edges }) => ({ nodes: serializeNodes(nodes), edges: serializeEdges(edges) });
-    const compared = compareGraphs(flat(savedSteps), flat(currentSteps));
-    return hasEntries(compared.nodes) || hasEntries(compared.edges) ? compared : null;
-}
-
-/** True when two step graphs hold the same steps, settings and connections. */
-export function sameSteps(a, b) {
-    return compareStepGraphs(a, b) === null;
-}
-
-/**
- * The differences between the steps of one pipeline as saved and as it is
- * now; null when there are none. The steps an option switches on or off are
- * left out with their connections, on both sides: the option's own row tells
- * that change, and what it does to the steps that stay is part of it.
- */
-function compareSteps(savedPipeline, currentPipeline) {
-    const before = definedSteps(savedPipeline);
-    const after = definedSteps(currentPipeline);
-    if (before === after) return compareStepGraphs(stepsOf(savedPipeline), stepsOf(currentPipeline));
-
-    const was = new Set(before.nodes.map((s) => s.id));
-    const is = new Set(after.nodes.map((s) => s.id));
-    const stays = (id) => was.has(id) === is.has(id);
-    const staying = ({ nodes, edges }) => ({
-        nodes: nodes.filter((n) => stays(n.id)),
-        edges: edges.filter((e) => stays(e.source) && stays(e.target)),
-    });
-    return compareStepGraphs(staying(stepsOf(savedPipeline)), staying(stepsOf(currentPipeline)));
-}
-
-/**
- * Compare a workspace with a saved entry. A pipeline counts the same whether
- * it is expanded or collapsed: both sides are compared collapsed, and a
- * pipeline on both sides then has its steps compared (`steps` on its
- * modified entry). `saved` and `current` are the two sides as compared.
- */
+/** Compare a workspace with a saved entry (see `compareGraphs`). */
 function compareContent(savedWorkflow, workspace) {
-    const collapsed = ({ nodes, edges }) => collapsePipelines(serializeNodes(nodes || []), serializeEdges(edges || []));
-    const saved = collapsed(savedWorkflow);
-    const current = collapsed(workspace);
-    const compared = compareGraphs(saved, current);
-
-    const savedPipelines = new Map(saved.nodes.filter((n) => n.isPipeline).map((n) => [n.id, n]));
-    for (const pipeline of current.nodes) {
-        const steps = savedPipelines.has(pipeline.id) && compareSteps(savedPipelines.get(pipeline.id), pipeline);
-        if (!steps) continue;
-        let entry = compared.nodes.modified.find((m) => m.current.id === pipeline.id);
-        if (!entry) {
-            entry = {
-                saved: compared.savedNodes.get(pipeline.id),
-                current: compared.currentNodes.get(pipeline.id),
-                settings: [],
-            };
-            compared.nodes.modified.push(entry);
-        }
-        entry.steps = steps;
-    }
-    return { ...compared, saved, current };
+    const flat = ({ nodes, edges }) => ({ nodes: serializeNodes(nodes || []), edges: serializeEdges(edges || []) });
+    return compareGraphs(flat(savedWorkflow), flat(workspace));
 }
 
 /**
@@ -419,6 +329,7 @@ function compareContent(savedWorkflow, workspace) {
  */
 export function hasUnsavedChanges(workspace, savedWorkflow) {
     if (!workspace || !savedWorkflow) return false;
+    if (executionChanges(savedWorkflow.execution, workspace.execution).length > 0) return true;
     const { nodes, edges } = compareContent(savedWorkflow, workspace);
     return hasEntries(nodes) || hasEntries(edges);
 }
@@ -426,7 +337,6 @@ export function hasUnsavedChanges(workspace, savedWorkflow) {
 /* ── Diff rows ────────────────────────────────────────────────── */
 
 const SETTING_NAMES = {
-    pipelineOptions: 'Options',
     parameters: 'Parameters',
     dockerVersion: 'Docker Version',
     whenExpression: 'Conditional',
@@ -435,6 +345,7 @@ const SETTING_NAMES = {
     scatterMethod: 'Scatter Method',
     linkMergeOverrides: 'Multiple Input',
     operationOrder: 'Operation Order',
+    resources: 'Resources',
     bidsStructure: 'Dataset',
     bidsSubjects: 'Subjects',
     bidsSelections: 'Outputs',
@@ -446,8 +357,8 @@ const SETTING_NAMES = {
  * Settings itemised for a modified node as "old → new", by node type. I/O,
  * template and BIDS nodes have notes only (a BIDS node's data is listed by
  * `bidsDataRows`, an Output node's selection by `outputSelectionRow`). A
- * pipeline lists its options first. A rename is reported through the entry's
- * `label` / `savedLabel` instead of a row.
+ * rename is reported through the entry's `label` / `savedLabel` instead of a
+ * row.
  */
 const IO_NODE_SETTINGS = ['notes'];
 const OPERATIONAL_NODE_SETTINGS = [
@@ -459,22 +370,19 @@ const OPERATIONAL_NODE_SETTINGS = [
     'scatterMethod',
     'linkMergeOverrides',
     'operationOrder',
+    'resources',
     'notes',
 ];
 
-const PIPELINE_NODE_SETTINGS = ['pipelineOptions', ...OPERATIONAL_NODE_SETTINGS];
-
 function itemisedSettings(node) {
-    if (node.isPipeline) return PIPELINE_NODE_SETTINGS;
     return node.isDummy || node.isBIDS ? IO_NODE_SETTINGS : OPERATIONAL_NODE_SETTINGS;
 }
 
 /** Key-value settings, itemised one key per row. */
-const KEYED_SETTINGS = new Set(['pipelineOptions', 'parameters', 'expressions', 'linkMergeOverrides']);
+const KEYED_SETTINGS = new Set(['parameters', 'expressions', 'linkMergeOverrides', 'resources']);
 
 /** Order of a modified node's rows, including the rows derived from the graph. */
 const ROW_ORDER = [
-    'pipelineOptions',
     'parameters',
     'dockerVersion',
     'whenExpression',
@@ -485,6 +393,7 @@ const ROW_ORDER = [
     'gatherStatus',
     'linkMergeOverrides',
     'operationOrder',
+    'resources',
     'bidsStructure',
     'bidsSubjects',
     'bidsSelections',
@@ -614,6 +523,10 @@ function settingRows({ saved, current, settings }) {
         if (KEYED_SETTINGS.has(property)) {
             const subChanges = diffEntries(saved[property], current[property]);
             if (subChanges.length > 0) rows.set(property, { property, displayName, subChanges });
+        } else if (property === 'dockerVersion') {
+            // A step with no tag picked holds `latest`; show the tag it runs with.
+            const shown = (node) => dockerTagFor(node.dockerVersion, getToolConfigSync(node.label));
+            rows.set(property, { property, displayName, saved: shown(saved), current: shown(current) });
         } else {
             rows.set(property, {
                 property,
@@ -640,12 +553,7 @@ function addedNodeRows(node) {
     for (const property of itemisedSettings(node)) {
         const value = node[property];
         const displayName = SETTING_NAMES[property];
-        if (property === 'pipelineOptions') {
-            // A new pipeline lists the options that are not at their default.
-            const defaults = getDefaultPipelineOptions(getPipelineDefinition(node.pipelineId) || {});
-            const subChanges = diffEntries(defaults, value).map((sub) => ({ ...sub, saved: null }));
-            if (subChanges.length > 0) rows.set(property, { property, displayName, subChanges });
-        } else if (KEYED_SETTINGS.has(property)) {
+        if (KEYED_SETTINGS.has(property)) {
             const subChanges = diffEntries({}, value);
             if (subChanges.length > 0) rows.set(property, { property, displayName, subChanges });
         } else if (value !== null && value !== undefined && value !== '' && value !== 'latest') {
@@ -733,13 +641,7 @@ function describeComparison(compared, nameOf) {
     const { savedNodes, currentNodes, savedEdges, currentEdges } = compared;
 
     // ── Rows per modified node ────────────────────────────────
-    // A pipeline that differs only in its steps has no entry of its own: its
-    // steps are listed instead (see `computeWorkflowDiff`).
-    const rowsByNode = new Map(
-        compared.nodes.modified
-            .filter((entry) => entry.settings.length > 0)
-            .map((entry) => [entry.current.id, settingRows(entry)]),
-    );
+    const rowsByNode = new Map(compared.nodes.modified.map((entry) => [entry.current.id, settingRows(entry)]));
     const rowsFor = (id) => {
         if (!rowsByNode.has(id)) rowsByNode.set(id, new Map());
         return rowsByNode.get(id);
@@ -748,13 +650,8 @@ function describeComparison(compared, nameOf) {
     const onBothSides = (id) => savedNodes.has(id) && currentNodes.has(id);
 
     // ── Output node selection (named through the canvas, so added here) ──
-    // What an Output node can select from, in canvas order: every node, and
-    // the steps of every pipeline (see `comparableNodes`).
-    const selectableIds = compared.current
-        ? compared.current.nodes.flatMap((n) =>
-              n.isPipeline ? [n.id, ...stepsOf(n).nodes.map((step) => memberId(n.id, step.id))] : [n.id],
-          )
-        : [...currentNodes.keys()];
+    // What an Output node can select from: every node, in canvas order.
+    const selectableIds = [...currentNodes.keys()];
     for (const { current, settings } of compared.nodes.modified) {
         if (!settings.includes('selectedOutputs')) continue;
         rowsFor(current.id).set('selectedOutputs', outputSelectionRow(current.selectedOutputs, selectableIds, nameOf));
@@ -885,17 +782,6 @@ function describeComparison(compared, nameOf) {
     };
 }
 
-/** The labels a pipeline's definition gives to more than one step. */
-function repeatedStepLabels(pipelineId) {
-    const seen = new Set();
-    const repeated = new Set();
-    for (const { label } of getPipelineDefinition(pipelineId)?.nodes || []) {
-        if (seen.has(label)) repeated.add(label);
-        seen.add(label);
-    }
-    return repeated;
-}
-
 /**
  * Structured diff between a saved workflow and the current workspace.
  *
@@ -912,11 +798,11 @@ function repeatedStepLabels(pipelineId) {
  *     removed: Array<{ id, sourceName, targetName, mappings }>,
  *     modified: Array<{ id, sourceName, targetName, addedMappings, removedMappings }>,
  *   },
+ *   execution: Array<Object>,
  *   hasDifferences: boolean,
  * }} `changes` holds the rows described at `settingRows`. A modified node
- * whose only difference is its label has no rows. Changes to the steps of a
- * pipeline are entries of the same lists, named "<pipeline> › <step>",
- * whether the pipeline is expanded or collapsed.
+ * whose only difference is its label has no rows. `execution` holds rows of the
+ * same shapes for the workflow's execution settings (see `executionChanges`).
  */
 export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
     const compared = compareContent(savedWorkflow, currentWorkspace);
@@ -929,40 +815,10 @@ export function computeWorkflowDiff(savedWorkflow, currentWorkspace) {
         if (name) canvasNames.set(node.id, name);
     }
     const labelOf = (id) => compared.currentNodes.get(id)?.label || compared.savedNodes.get(id)?.label;
-
-    // A step is named after its pipeline. While the pipeline is collapsed its
-    // steps have no canvas name, and a tool the pipeline runs more than once
-    // is told apart by its step id.
-    const stepNames = new Map();
-    for (const side of [compared.saved, compared.current]) {
-        for (const pipeline of side.nodes.filter((n) => n.isPipeline)) {
-            const pipelineName = canvasNames.get(pipeline.id) || pipeline.label;
-            const repeated = repeatedStepLabels(pipeline.pipelineId);
-            for (const step of stepsOf(pipeline).nodes) {
-                const id = memberId(pipeline.id, step.id);
-                const ownName =
-                    canvasNames.get(id) || (repeated.has(step.label) ? `${step.label} (${step.id})` : step.label);
-                stepNames.set(id, `${pipelineName} › ${ownName}`);
-            }
-        }
-    }
-    const nameOf = (id) => stepNames.get(id) || canvasNames.get(id) || labelOf(id) || id;
+    const nameOf = (id) => canvasNames.get(id) || labelOf(id) || id;
 
     const result = describeComparison(compared, nameOf);
-
-    // Changes to a pipeline's steps follow the workflow's own, in the same lists.
-    for (const { current: pipeline, steps } of compared.nodes.modified) {
-        if (!steps) continue;
-        const inPipeline = (id) => memberId(pipeline.id, id);
-        const inner = describeComparison(steps, (stepId) => nameOf(inPipeline(stepId)));
-        for (const section of ['nodes', 'edges']) {
-            for (const kind of ['added', 'removed', 'modified']) {
-                const entries = inner[section][kind].map((entry) => ({ ...entry, id: inPipeline(entry.id) }));
-                result[section][kind].push(...entries);
-            }
-        }
-    }
-
-    result.hasDifferences = hasEntries(result.nodes) || hasEntries(result.edges);
+    result.execution = executionChanges(savedWorkflow.execution, currentWorkspace.execution);
+    result.hasDifferences = hasEntries(result.nodes) || hasEntries(result.edges) || result.execution.length > 0;
     return result;
 }
