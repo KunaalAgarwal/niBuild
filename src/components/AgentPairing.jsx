@@ -1,18 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { browserAPI } from '../authoring/browserApi.js';
 import { openBridge } from '../authoring/bridge.js';
-import { CATALOG_VERSION } from '../authoring/version.js';
 import '../styles/agentPairing.css';
 
 const relay = new URL(import.meta.env.VITE_NIBUILD_RELAY_URL || window.location.origin).origin;
 
-export default function AgentPairing({ authoring, workspaceId, ready, historical, onOpenWorkspace }) {
+export default function AgentPairing({ authoring, workspaceId, ready, onOpenWorkspace }) {
     const [open, setOpen] = useState(false);
     const [state, setState] = useState({ status: 'idle' });
     const [approval, setApproval] = useState(null);
     const [download, setDownload] = useState(null);
     const [message, setMessage] = useState('');
-    const [copying, setCopying] = useState(false);
     const [created, setCreated] = useState([]);
     const transfer = useRef(null);
     const panelRef = useRef(null);
@@ -41,7 +39,6 @@ export default function AgentPairing({ authoring, workspaceId, ready, historical
         setDownload(null);
         setApproval(null);
         setMessage(keep ? 'Agent access moved to this workspace.' : '');
-        setCopying(false);
         const scope = new AbortController();
         const inputs = { sharedDefinitions: new Map(), grantedDatasets: new Map() };
         grants.current = inputs;
@@ -163,46 +160,9 @@ export default function AgentPairing({ authoring, workspaceId, ready, historical
             setMessage(e.message);
         }
     }
-    async function copyHistorical() {
-        if (copying) return;
-        setCopying(true);
-        try {
-            const { workflow, graph } = await authoring.getWorkflow({ workflowId: workspaceId });
-            // The copy holds the same graph, so its canvas keeps what this one
-            // holds beyond the graph (a pipeline's edited steps, for one).
-            const copy = await authoring.createWorkflow(
-                {
-                    workflowId: crypto.randomUUID(),
-                    name: workflow.name + ' (copy)',
-                    kind: workflow.kind,
-                    notes: workflow.notes,
-                    graph,
-                    catalogVersion: CATALOG_VERSION,
-                },
-                { canvasFrom: workspaceId },
-            );
-            onOpenWorkspace(copy.workflowId);
-        } catch (e) {
-            setMessage(e.message);
-            setOpen(true);
-        } finally {
-            setCopying(false);
-        }
-    }
     if (!workspaceId) return null;
     return (
         <aside className="agent-pairing" aria-label="Agent pairing">
-            {historical && (
-                <section className="agent-version-notice" role="status">
-                    <p>
-                        This workflow was saved with a different version of niBuild. Open a copy to edit it with this
-                        build.
-                    </p>
-                    <button type="button" onClick={copyHistorical} disabled={copying}>
-                        Create editable copy
-                    </button>
-                </section>
-            )}
             <button
                 ref={toggleRef}
                 type="button"

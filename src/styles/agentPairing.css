@@ -92,22 +92,3 @@
     gap: 6px;
     margin-top: 8px;
 }
-
-.agent-version-notice {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 8px);
-    max-width: 280px;
-    padding: 10px;
-    background-color: var(--bg-inset);
-    border-radius: 8px;
-    box-shadow: var(--shadow-md);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    z-index: 10;
-}
-.agent-version-notice p {
-    margin: 0 0 6px;
-}

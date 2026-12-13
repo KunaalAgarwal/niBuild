@@ -9,7 +9,7 @@ import CWLPreviewPanel from './components/CWLPreviewPanel';
 import AuxTabRenderer from './components/AuxTabRenderer.jsx';
 import CommandPalette from './components/CommandPalette';
 import AgentPairing from './components/AgentPairing.jsx';
-import { createBrowserWorkspaces, currentVersions } from './authoring/browserWorkspaces.js';
+import { createBrowserWorkspaces } from './authoring/browserWorkspaces.js';
 import { useWorkspaces, primaryBoundId, boundEntryName } from './hooks/useWorkspaces';
 import { useGenerateWorkflow } from './hooks/generateWorkflow';
 import { LogProvider, useLog } from './context/LogContext.jsx';
@@ -112,15 +112,12 @@ function App() {
 
     // Preview and export both read the committed workspace, including while its canvas is hidden.
     const graphWorkspace = workspaces[currentWorkspace];
-    const historicalCanvas = graphWorkspace?.authoringVersions && !currentVersions(graphWorkspace.authoringVersions);
     const [addNode, setAddNode] = useState(null);
     const [cwlReady, setCwlReady] = useState(false);
     const getWorkflowData = useMemo(
         () =>
-            cwlReady && graphWorkspace && !historicalCanvas
-                ? () => ({ nodes: graphWorkspace.nodes, edges: graphWorkspace.edges })
-                : null,
-        [cwlReady, graphWorkspace, historicalCanvas],
+            cwlReady && graphWorkspace ? () => ({ nodes: graphWorkspace.nodes, edges: graphWorkspace.edges }) : null,
+        [cwlReady, graphWorkspace],
     );
     const [showCommandPalette, setShowCommandPalette] = useState(false);
     const [searchAnchorEl, setSearchAnchorEl] = useState(null);
@@ -649,11 +646,6 @@ function App() {
     const handleOpenWorkflowWithAction = useCallback(
         (workflow, action) => {
             if (!workflow) return;
-            if (action && workflow.authoringVersions && !currentVersions(workflow.authoringVersions)) {
-                handleEditWorkflow(workflow);
-                showWarning('Open an editable copy to generate artifacts with this version of niBuild.');
-                return;
-            }
 
             if (action === 'crate') {
                 // Synthesize a getWorkflowData() from the saved workflow itself
@@ -681,7 +673,7 @@ function App() {
                 setActiveTabKey(`aux-${auxId}`);
             }
         },
-        [handleEditWorkflow, openAuxTab, setActiveTabKey, generateWorkflow, showWarning],
+        [handleEditWorkflow, openAuxTab, setActiveTabKey, generateWorkflow],
     );
 
     // Resolve the two per-kind bindings to live saved entries (or null). The
@@ -962,10 +954,6 @@ function App() {
                                 <AgentPairing
                                     authoring={authoring}
                                     workspaceId={pairingWorkspace?.id}
-                                    historical={
-                                        !!pairingWorkspace?.authoringVersions &&
-                                        !currentVersions(pairingWorkspace.authoringVersions)
-                                    }
                                     onOpenWorkspace={(id) => {
                                         const index = authoringBindings.current.workspaces.findIndex(
                                             (ws) => ws.id === id,

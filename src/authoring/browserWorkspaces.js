@@ -4,23 +4,12 @@ import { authoringError, canonicalJSON, createRevisionStore } from './revisionSt
 import { serializeEdges, serializeNodes } from '../utils/workflowDiff.js';
 
 function initialSnapshot({ workflowId, name, notes = '', kind = 'workflow', catalogVersion, graph }) {
-    if (catalogVersion !== CATALOG_VERSION)
-        throw authoringError('VERSION_UNAVAILABLE', 'This catalog version is unavailable in this browser.', 409);
     const workflow = { workflowId, name, notes, kind, catalogVersion, builderVersion: BUILDER_VERSION, revision: 1 };
     return { schemaVersion: 1, workflow, graph: normalizeGraph(graph) };
 }
 
 export function currentVersions(workflow) {
     return workflow.catalogVersion === CATALOG_VERSION && workflow.builderVersion === BUILDER_VERSION;
-}
-
-function checkVersion(snapshot) {
-    if (!currentVersions(snapshot.workflow))
-        throw authoringError(
-            'VERSION_UNAVAILABLE',
-            'This workflow uses a different catalog or builder. Create an editable copy to use this version of niBuild.',
-            409,
-        );
 }
 
 function readCanvas(workspace) {
@@ -237,10 +226,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                 const { snapshot } = await store.commit(
                     ws.id,
                     { baseRevision, requestId: crypto.randomUUID(), operations },
-                    (current, edits) => {
-                        checkVersion(current);
-                        return applyEdits(current, edits);
-                    },
+                    (current, edits) => applyEdits(current, edits),
                 );
                 settle(slot, signature, ws);
                 publish(snapshot);
@@ -254,17 +240,12 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                 async (error) => {
                     if (slot.closed || epoch !== slot.epoch) return;
                     slot.error = error;
-                    if (error.code === 'REVISION_CONFLICT' || error.code === 'VERSION_UNAVAILABLE') {
+                    if (error.code === 'REVISION_CONFLICT') {
                         try {
                             const head = await store.get(ws.id);
                             if (slot.closed || epoch !== slot.epoch) return;
                             project(slot, head);
                             slot.error = null;
-                            warn(
-                                error.code === 'VERSION_UNAVAILABLE'
-                                    ? error.message
-                                    : 'This canvas changed in another editor. Your stale edit was rejected. Review the latest revision and retry.',
-                            );
                         } catch (reloadError) {
                             warn(reloadError.message);
                         }
@@ -319,10 +300,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
             const { snapshot, replayed } = await store.commit(
                 workflowId,
                 payload,
-                (current, ops) => {
-                    checkVersion(current);
-                    return applyEdits(current, ops);
-                },
+                (current, ops) => applyEdits(current, ops),
                 { signal },
             );
             if (!replayed && snapshot.workflow.revision !== payload.baseRevision) {

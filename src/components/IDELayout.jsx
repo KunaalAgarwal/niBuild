@@ -21,7 +21,7 @@ const CWL_PREVIEW_MIN_SIZE = '320px'; // ~35 chars of code per line; header on o
 // list; the Parameters and Changes panels hold forms and diffs, so the sidebar
 // opens at twice that width for them.
 const SIDEBAR_TOOLS_DEFAULT_SIZE = '20%';
-const SIDEBAR_WIDE_SIZE = '40%';
+const SIDEBAR_PARAMS_SIZE = '25%';
 const SIDEBAR_STAGED_SIZE = '20%';
 
 // Display label for a workspace tab; unnamed workspaces get an index-based
@@ -82,7 +82,7 @@ function IDELayout({
     onUpdateCustomNode,
     onRevertToBinding,
 }) {
-    const { logEntries, clearLog } = useLog();
+    const { logEntries, clearLog, setScope } = useLog();
     const { activeTab: activeSidebarTab, setActiveTab: setActiveSidebarTab, getSelectedNode } = useSidebar();
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [cwlCollapsed, setCwlCollapsed] = useState(true);
@@ -107,12 +107,31 @@ function IDELayout({
     const isManagerActive = activeTabKey === 'manager';
     const isAuxActive = typeof activeTabKey === 'string' && activeTabKey.startsWith('aux-');
 
+    const activeScope = useMemo(() => {
+        if (activeTabKey === 'manager') return 'manager';
+        if (activeTabKey?.startsWith('ws-')) return activeTabKey.slice(3);
+        if (activeTabKey?.startsWith('aux-')) {
+            const auxId = activeTabKey.slice(4);
+            const t = auxTabs.find((tt) => tt.id === auxId);
+            return t?.workspaceId ?? 'manager';
+        }
+        return 'manager';
+    }, [activeTabKey, auxTabs]);
+
+    useEffect(() => {
+        setScope(activeScope);
+    }, [activeScope, setScope]);
+
+    const scopedEntries = useMemo(() => logEntries.filter((e) => e.scope === activeScope), [logEntries, activeScope]);
+
+    const clearScopedLog = useCallback(() => clearLog(activeScope), [clearLog, activeScope]);
+
     const layoutRef = useRef(null);
     const animTimer = useRef(null);
     const prevSidebar = useRef(false);
     // Sidebar width for the Tools tab: the default until the user drags the edge
     // there. Parameters and Changes have no remembered width; they open at
-    // SIDEBAR_WIDE_SIZE every time.
+    // their tab-specific default every time.
     const toolsSidebarSize = useRef(SIDEBAR_TOOLS_DEFAULT_SIZE);
     // The sidebar view ('menu' | 'params' | 'staged') the panel was last sized for.
     const sizedSidebarView = useRef('menu');
@@ -247,12 +266,6 @@ function IDELayout({
         }
         onCloseAuxTab?.(tab.id);
     };
-    useEffect(() => {
-        const expand = () => sidebarRef.current?.expand();
-        window.addEventListener('parameter-return', expand);
-        return () => window.removeEventListener('parameter-return', expand);
-    }, [sidebarRef]);
-
     // Keep heldParamsNode on whatever the open Params tab is showing, and drop
     // it once the tab is left, so a closed tab is enabled by selection alone.
     useEffect(() => {
@@ -285,6 +298,15 @@ function IDELayout({
         }, 350);
     }, []);
 
+    useEffect(() => {
+        const expand = () => {
+            enableAnimation();
+            sidebarRef.current?.expand();
+        };
+        window.addEventListener('parameter-return', expand);
+        return () => window.removeEventListener('parameter-return', expand);
+    }, [sidebarRef, enableAnimation]);
+
     // The sidebar is wider while Parameters or Changes is showing. Each time one
     // of them opens, the panel goes to SIDEBAR_WIDE_SIZE, whatever width it was
     // dragged to the time before; going back to Tools restores the Tools width.
@@ -308,50 +330,42 @@ function IDELayout({
                 ? toolsSidebarSize.current
                 : sidebarView === 'staged'
                   ? SIDEBAR_STAGED_SIZE
-                  : SIDEBAR_WIDE_SIZE,
+                  : SIDEBAR_PARAMS_SIZE,
         );
     }, [sidebarView, sidebarCollapsed, sidebarRef, enableAnimation]);
 
-    const prevLogLen = useRef(0);
+    const prevScopedLen = useRef(0);
     useEffect(() => {
-        if (logEntries.length > prevLogLen.current) {
-            // While the Workflow Manager tab is active, never programmatically
-            // expand the utility bar — it must stay locked alongside the side
-            // panels. Tab switch is also suppressed since the panel isn't visible.
-            if (!isManagerActive) {
-                const newEntries = logEntries.slice(prevLogLen.current);
-                if (newEntries.some((e) => e.variant === 'danger')) {
-                    setActiveUtilityTab('log');
-                    if (utilityCollapsed) {
-                        enableAnimation();
-                        utilityRef.current?.expand();
-                    }
+        if (scopedEntries.length > prevScopedLen.current) {
+            const newEntries = scopedEntries.slice(prevScopedLen.current);
+            if (newEntries.some((e) => e.variant === 'danger')) {
+                setActiveUtilityTab('log');
+                if (utilityCollapsed) {
+                    enableAnimation();
+                    utilityRef.current?.expand();
                 }
             }
         }
-        prevLogLen.current = logEntries.length;
-    }, [logEntries, utilityCollapsed, utilityRef, enableAnimation, isManagerActive]);
+        prevScopedLen.current = scopedEntries.length;
+    }, [scopedEntries, utilityCollapsed, utilityRef, enableAnimation]);
 
-    // While the Workflow Manager tab is active, collapse the side/utility panels and
-    // remember their prior state. Restore that prior state when the user switches back
-    // to a workspace tab. CSS (.ide-manager-mode) additionally locks them while active.
+    // While the Workflow Manager tab is active, collapse the side/CWL panels and
+    // remember their prior state. The utility bar stays independent so errors
+    // (e.g. invalid RO-Crate) can auto-expand the log on the manager page.
     useEffect(() => {
         if (isManagerActive) {
             beforeManagerState.current = {
                 sidebar: sidebarCollapsed,
                 cwl: cwlCollapsed,
-                utility: utilityCollapsed,
             };
             enableAnimation();
             sidebarRef.current?.collapse();
             cwlRef.current?.collapse();
-            utilityRef.current?.collapse();
         } else if (beforeManagerState.current) {
             const prev = beforeManagerState.current;
             enableAnimation();
             if (!prev.sidebar) sidebarRef.current?.expand();
             if (!prev.cwl) cwlRef.current?.expand();
-            if (!prev.utility) utilityRef.current?.expand();
             beforeManagerState.current = null;
         }
         // Reason: panel refs and enableAnimation are stable; this effect intentionally fires only on isManagerActive transitions.
@@ -418,9 +432,6 @@ function IDELayout({
     };
 
     const handleUtilityTabClick = (tab) => {
-        // Hard lock while the Workflow Manager is active — defense in depth on
-        // top of the CSS pointer-events lock and the disabled Panel/Separator.
-        if (isManagerActive) return;
         if (utilityCollapsed) {
             enableAnimation();
             utilityRef.current?.expand();
@@ -895,7 +906,6 @@ function IDELayout({
                                 maxSize="75%"
                                 defaultSize="25%"
                                 onResize={handleUtilityResize}
-                                disabled={isManagerActive}
                             >
                                 <div className="ide-panel-content ide-utility-bar">
                                     <div className="ide-utility-tabs">
@@ -923,35 +933,40 @@ function IDELayout({
                                             onClick={() => handleUtilityTabClick('log')}
                                         >
                                             Log
-                                            {!isManagerActive && logEntries.length > 0 && (
+                                            {scopedEntries.length > 0 && (
                                                 <span
-                                                    className={`ide-badge-count ${logEntries.some((e) => e.variant === 'danger') ? 'error' : logEntries.some((e) => e.variant === 'warning') ? 'warning' : 'info'}`}
+                                                    className={`ide-badge-count ${scopedEntries.some((e) => e.variant === 'danger') ? 'error' : scopedEntries.some((e) => e.variant === 'warning') ? 'warning' : 'info'}`}
                                                 >
-                                                    {logEntries.length}
+                                                    {scopedEntries.length}
                                                 </span>
                                             )}
                                         </span>
-                                        {!isManagerActive && (
-                                            <button
-                                                className="ide-utility-collapse-btn"
-                                                onClick={() => {
-                                                    enableAnimation();
-                                                    utilityCollapsed
-                                                        ? utilityRef.current?.expand()
-                                                        : utilityRef.current?.collapse();
-                                                }}
-                                                title={utilityCollapsed ? 'Expand panel' : 'Collapse panel'}
+                                        <button
+                                            className="ide-utility-collapse-btn"
+                                            onClick={() => {
+                                                enableAnimation();
+                                                utilityCollapsed
+                                                    ? utilityRef.current?.expand()
+                                                    : utilityRef.current?.collapse();
+                                            }}
+                                            title={utilityCollapsed ? 'Expand panel' : 'Collapse panel'}
+                                        >
+                                            <svg
+                                                className={`ide-utility-chevron${utilityCollapsed ? '' : ' ide-utility-chevron-expanded'}`}
+                                                width="10"
+                                                height="10"
+                                                viewBox="0 0 16 16"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="1.8"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
                                             >
-                                                {utilityCollapsed ? '▴' : '▾'}
-                                            </button>
-                                        )}
+                                                <polyline points="4 6 8 10 12 6" />
+                                            </svg>
+                                        </button>
                                     </div>
                                     <div className="ide-utility-content">
-                                        {isManagerActive && (
-                                            <span className="ide-placeholder-text">
-                                                Open a workflow to view problems, I/O, and logs.
-                                            </span>
-                                        )}
                                         {!isManagerActive &&
                                             activeUtilityTab === 'problems' &&
                                             (validationProblems.length === 0 ? (
@@ -1028,34 +1043,30 @@ function IDELayout({
                                                     )}
                                                 </div>
                                             ))}
-                                        {!isManagerActive &&
-                                            activeUtilityTab === 'log' &&
-                                            (logEntries.length === 0 ? (
-                                                <span className="ide-placeholder-text">No log entries.</span>
-                                            ) : (
-                                                <div className="ide-log-list">
-                                                    <div className="ide-log-header">
-                                                        <button className="ide-log-clear" onClick={clearLog}>
-                                                            Clear
-                                                        </button>
-                                                    </div>
-                                                    {[...logEntries].reverse().map((entry) => (
-                                                        <div key={entry.id} className="ide-log-item">
-                                                            <span
-                                                                className={`ide-problem-icon ${entry.variant === 'danger' ? 'error' : entry.variant}`}
-                                                            />
-                                                            <span className="ide-log-time">
-                                                                {new Date(entry.timestamp).toLocaleTimeString([], {
-                                                                    hour: '2-digit',
-                                                                    minute: '2-digit',
-                                                                    second: '2-digit',
-                                                                })}
-                                                            </span>
-                                                            <span className="ide-log-message">{entry.message}</span>
-                                                        </div>
-                                                    ))}
+                                        {activeUtilityTab === 'log' && scopedEntries.length > 0 && (
+                                            <div className="ide-log-list">
+                                                <div className="ide-log-header">
+                                                    <button className="ide-log-clear" onClick={clearScopedLog}>
+                                                        Clear
+                                                    </button>
                                                 </div>
-                                            ))}
+                                                {[...scopedEntries].reverse().map((entry) => (
+                                                    <div key={entry.id} className="ide-log-item">
+                                                        <span
+                                                            className={`ide-problem-icon ${entry.variant === 'danger' ? 'error' : entry.variant}`}
+                                                        />
+                                                        <span className="ide-log-time">
+                                                            {new Date(entry.timestamp).toLocaleTimeString([], {
+                                                                hour: '2-digit',
+                                                                minute: '2-digit',
+                                                                second: '2-digit',
+                                                            })}
+                                                        </span>
+                                                        <span className="ide-log-message">{entry.message}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </Panel>
