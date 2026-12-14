@@ -61,23 +61,25 @@ inputs:
     label: Output moving volume mapped via header only
     inputBinding:
       prefix: --mapmovhdr
-  mapdst:
-    type: ['null', string]
-    label: Output resampled destination volume
-    inputBinding:
-      prefix: --mapdst
   weights:
     type: ['null', string]
     label: Output weights volume
     inputBinding:
       prefix: --weights
 
-  # Robustness
+  # Robustness: the robust cost functions (ROB, the default, and ROBENT) need one of the two
   satit:
     type: ['null', boolean]
     label: Auto-detect sensitivity for outlier rejection
+    doc: With the default cost function the tool needs either this or sat.
     inputBinding:
       prefix: --satit
+  sat:
+    type: ['null', double]
+    label: Outlier sensitivity, set by hand (e.g. 4.685)
+    doc: With the default cost function the tool needs either this or satit. Higher values mean less sensitivity.
+    inputBinding:
+      prefix: --sat
   iscale:
     type: ['null', boolean]
     label: Estimate and correct intensity scale factor
@@ -94,7 +96,7 @@ inputs:
     type:
       - 'null'
       - type: enum
-        symbols: [ROB, MI, NMI, ECC, SCR, LS]
+        symbols: [ROB, ROBENT, MI, NMI, SB, ECC, NCC, SCR, LS]
     label: Cost function
     inputBinding:
       prefix: --cost
@@ -171,10 +173,18 @@ outputs:
     type: ['null', File]
     outputBinding:
       glob: $(inputs.mapmov)
+  out_mapmovhdr:
+    type: ['null', File]
+    outputBinding:
+      glob: $(inputs.mapmovhdr)
   out_weights:
     type: ['null', File]
     outputBinding:
       glob: $(inputs.weights)
+  out_iscale:
+    type: ['null', File]
+    outputBinding:
+      glob: $(inputs.iscaleout)
   log:
     type: File
     outputBinding:

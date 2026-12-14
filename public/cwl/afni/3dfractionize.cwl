@@ -49,6 +49,9 @@ inputs:
     label: Use voting mechanism (same as -preserve)
     inputBinding: {prefix: -vote}
 
+# Outputs follow AFNI's naming. A plain prefix gives <prefix>+orig.HEAD (or
+# +tlrc.HEAD) with its data in <prefix>+orig.BRIK, collected as a secondary
+# file. A prefix ending in .nii or .nii.gz gives that one NIfTI file.
 outputs:
   fractionized:
     type: File
@@ -56,9 +59,10 @@ outputs:
       glob:
         - $(inputs.prefix)+orig.HEAD
         - $(inputs.prefix)+tlrc.HEAD
+        - $(inputs.prefix)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

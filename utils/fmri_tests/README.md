@@ -14,7 +14,7 @@ Individual CWL test scripts for 84 fMRI tools across FSL, ANTs, FreeSurfer, and 
 Docker images are pulled automatically on first run:
 - `brainlife/fsl:latest`
 - `brainlife/afni:latest`
-- `nibuild/afni-test:latest` (for 3dMEMA, 3dLME, 3dLMEr, 3dMVM)
+- `afni/afni_docker_universal:AFNI_26.3.16` (for 3dMEMA, 3dLME, 3dLMEr, 3dMVM)
 - `fnndsc/ants:latest`
 - `freesurfer/freesurfer:7.4.1`
 
@@ -206,7 +206,7 @@ Tests run in 4 phases based on dependencies:
 |----------|---------|-------------|
 | `FSL_DOCKER_IMAGE` | `brainlife/fsl:latest` | FSL Docker image |
 | `AFNI_DOCKER_IMAGE` | `brainlife/afni:latest` | AFNI Docker image |
-| `AFNI_TEST_IMAGE` | `nibuild/afni-test:latest` | AFNI test image (R-enabled) |
+| `AFNI_TEST_IMAGE` | `afni/afni_docker_universal:AFNI_26.3.16` | AFNI image with R and its packages (3dMEMA, 3dLME, 3dLMEr, 3dMVM) |
 | `ANTS_DOCKER_IMAGE` | `fnndsc/ants:latest` | ANTs Docker image |
 | `FREESURFER_DOCKER_IMAGE` | `freesurfer/freesurfer:7.4.1` | FreeSurfer Docker image |
 | `DOCKER_PLATFORM` | *(empty)* | Docker platform override (e.g. `linux/amd64`) |
@@ -216,3 +216,7 @@ Tests run in 4 phases based on dependencies:
 | `AFNI_BOLD_CLIP_LEN` | `20` | Number of BOLD volumes to keep |
 | `ANTS_NUM_THREADS` | `1` | ANTs thread count |
 | `CWLTOOL_BIN` | `cwltool` | Path to cwltool binary |
+| `CONTAINER_ENGINE` | `docker` | `docker` or `singularity` (Apptainer): the engine for cwltool and the helper commands |
+| `CWL_SINGULARITY_CACHE` | `~/.cache/nibuild/singularity_images` | Folder of the `.sif` images, with `CONTAINER_ENGINE=singularity` |
+| `FMRIPOST_AROMA_IMAGE` | `nipreps/fmripost-aroma:26.0.0` | Image whose Python writes the synthetic input of `test_fmripost_aroma.sh` |
+| `FMRIPOST_AROMA_QUICK_ONLY` | *(empty)* | `1` skips the complete run of `test_fmripost_aroma.sh` |

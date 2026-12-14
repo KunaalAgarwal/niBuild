@@ -32,16 +32,18 @@ run_tool "$TOOL" "${JOB_DIR}/${TOOL}.yml" "$CWL"
 echo "── Verifying ${TOOL} outputs ──"
 TOOL_OUT="${OUT_DIR}/${TOOL}"
 
-# auto_tlrc produces +tlrc version of input
-found_tlrc=0
-for f in "${TOOL_OUT}"/*+tlrc.HEAD; do
-  [[ -f "$f" ]] || continue
-  verify_afni "$f"
-  found_tlrc=1
-  break
-done
-if [[ "$found_tlrc" -eq 0 ]]; then
-  echo "  WARN: no +tlrc output found"
-fi
+# The wrapper copies its input to a NIfTI file, so the result is <copy>_at.nii
+verify_nifti "${TOOL_OUT}/auto_tlrc_input_at.nii"
+verify_file "${TOOL_OUT}/auto_tlrc_input_at.Xat.1D"
 verify_log "$TOOL"
 verify_file_optional "${TOOL_OUT}/auto_tlrc_stderr.log"
+
+# ── Test 2: a custom suffix names the output ─────────────────
+sed 's|^maxite: 1$|maxite: 1\nsuffix: _mni|' "${JOB_DIR}/${TOOL}.yml" > "${JOB_DIR}/${TOOL}_suffix.yml"
+
+run_tool "${TOOL}_suffix" "${JOB_DIR}/${TOOL}_suffix.yml" "$CWL"
+
+echo "── Verifying ${TOOL}_suffix outputs ──"
+verify_nifti "${OUT_DIR}/${TOOL}_suffix/auto_tlrc_input_mni.nii"
+verify_file "${OUT_DIR}/${TOOL}_suffix/auto_tlrc_input_mni.Xat.1D"
+verify_log "${TOOL}_suffix"

@@ -95,7 +95,7 @@ inputs:
       prefix: --keep-precision
   reg_final:
     type: ['null', string]
-    label: Output final registration file
+    label: Output final registration file (reg.dat format)
     inputBinding:
       prefix: --reg-final
 
@@ -128,6 +128,10 @@ outputs:
     type: File
     outputBinding:
       glob: $(inputs.o)
+  out_reg_final:
+    type: ['null', File]
+    outputBinding:
+      glob: $(inputs.reg_final)
   log:
     type: File
     outputBinding:

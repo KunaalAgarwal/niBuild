@@ -2,6 +2,7 @@ import { STANDARD_TEMPLATES } from '../data/standardTemplates.js';
 import { TOOL_ANNOTATIONS } from '../utils/toolAnnotations.js';
 import { getToolDefinition, getToolDefinitionSync } from '../utils/cwlParser.js';
 import { getToolConfigSync, invalidateMergeCache } from '../utils/toolRegistry.js';
+import { TOIL_OPTIONS, TOIL_OPTIONS_VERSION, describeSettings } from '../utils/executionSettings.js';
 import { CATALOG_VERSION } from './version.js';
 import { failure, pick } from './graph.js';
 
@@ -94,6 +95,19 @@ export async function catalogOperation(name, args = {}, context = {}) {
             const t = STANDARD_TEMPLATES.find((t) => t.id === args.templateId);
             if (!t) throw failure('TEMPLATE_NOT_FOUND', 'Unknown template: ' + args.templateId, 404);
             return { catalogVersion, template: await templateAsset(t, context.checkAsset) };
+        }
+        // What an agent can set about how the exported workflow runs: the settings
+        // the Execution tab has, and the Toil options it offers by name.
+        case 'nibuild_get_execution_options': {
+            const q = (args.query || '').toLowerCase();
+            return {
+                catalogVersion,
+                toilVersion: TOIL_OPTIONS_VERSION,
+                ...describeSettings(),
+                toilOptions: TOIL_OPTIONS.filter((o) =>
+                    [o.flag, o.group, o.help].some((v) => v.toLowerCase().includes(q)),
+                ),
+            };
         }
         default:
             throw failure('INVALID_REQUEST', 'Unknown catalog operation.', 400);

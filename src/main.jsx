@@ -175,7 +175,10 @@ function App() {
     const authoring = useMemo(
         () =>
             createBrowserWorkspaces({
-                install(workflow, canvas, create, libraryOnly) {
+                // `settings` is { execution } when the revision records the workflow's
+                // execution settings (undefined when none are set). It is {} for a
+                // revision that predates them: what the editor holds then stays.
+                install(workflow, canvas, create, libraryOnly, settings = {}) {
                     const bindings = authoringBindings.current;
                     if (create || libraryOnly) {
                         const nodes = serializeNodes(canvas.nodes);
@@ -192,6 +195,7 @@ function App() {
                             nodes,
                             edges,
                             boundaryNodes: computeBoundaryNodes(nodes, edges),
+                            ...settings,
                         });
                     }
                     if (libraryOnly) return;
@@ -199,7 +203,7 @@ function App() {
                     const boundId = ws && primaryBoundId(ws, bindings.entryNameById);
                     if (boundId && bindings.entryNameById.get(boundId) !== workflow.name)
                         bindings.renameWorkflow(boundId, workflow.name);
-                    installAuthoringSnapshot(workflow, canvas, create);
+                    installAuthoringSnapshot(workflow, canvas, create, settings);
                 },
                 warn: showWarning,
             }),

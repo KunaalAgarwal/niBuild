@@ -8,7 +8,7 @@ baseCommand: '3dLME'
 
 hints:
   DockerRequirement:
-    dockerPull: nibuild/afni-test:latest
+    dockerPull: afni/afni_docker_universal:AFNI_26.3.16
 
 requirements:
   InlineJavascriptRequirement: {}

@@ -28,10 +28,11 @@ from toil.version import baseVersion
 
 OUTPUT = Path(__file__).resolve().parent.parent / "src" / "data" / "toilOptions.json"
 
-# Options that run_workflow.sh sets itself or that decide which of the exported
-# scripts is in use. Writing them a second time would work against the script.
-# (--workDir and --outdir are not among them: the script only gives defaults
-# for the two, which an option set in the Execution tab replaces.)
+# Options that run_workflow.sh sets itself. Writing them a second time would
+# work against the script.
+# (--workDir is not among them: the script only gives a default for it, which
+# an option set in the Execution tab replaces. --outdir has no description in
+# Toil, so it is not listed either way: the results folder has its own setting.)
 OWNED_BY_THE_SCRIPTS = {
     "--help",
     "--version",
@@ -40,7 +41,7 @@ OWNED_BY_THE_SCRIPTS = {
     "--podman",
     "--no-container",
     "--user-space-docker-cmd",
-    "--batchSystem",  # chosen by the script that is run (slurm.sh, pbs.sh, sge.sh)
+    "--batchSystem",  # slurm, or single_machine when the script is run with --local
     "--restart",  # given when a failed run is continued, never on a first run
 }
 

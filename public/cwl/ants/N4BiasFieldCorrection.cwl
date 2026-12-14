@@ -10,6 +10,9 @@ hints:
   DockerRequirement:
     dockerPull: fnndsc/ants:latest
 
+requirements:
+  InlineJavascriptRequirement: {}
+
 stdout: N4BiasFieldCorrection.log
 stderr: N4BiasFieldCorrection.log
 
@@ -63,7 +66,7 @@ inputs:
     label: Enable verbose output
     inputBinding:
       prefix: -v
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   corrected_image:

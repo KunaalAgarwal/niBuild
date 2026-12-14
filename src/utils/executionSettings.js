@@ -4,11 +4,12 @@
  * They are edited in the Execution tab of the utility bar and kept in two places:
  *  - a tool node's `data.resources`: the cores and memory that its step asks for,
  *    as { cores, memoryGB };
- *  - the workspace's `execution`: the defaults for all steps, the scheduler job
- *    settings, setup commands, environment variables and Toil options.
+ *  - the workspace's `execution`: the defaults for all steps, the Slurm
+ *    settings of the step jobs, the results folder, what to do about an
+ *    unfinished run, setup commands, environment variables and Toil options.
  * Both are saved with the workflow and built into the exported crate: the
  * resources go into the workflow's CWL (buildWorkflow.js), everything else into
- * run_workflow.sh and the scheduler scripts (workflowTemplates.js).
+ * run_workflow.sh (workflowTemplates.js).
  *
  * Whatever reads the stored settings goes through `normalizeExecution` or
  * `normalizeResources` first. They keep the values that are valid and complete
@@ -41,11 +42,23 @@ const MAX_CORES = 1024;
 const MAX_MEMORY_GB = 65536;
 const MIB_PER_GB = 1024;
 
-/** What a step gets when neither the workflow nor its tool asks for anything (the CWL defaults). */
+/** The cores a step gets when neither the workflow nor its tool asks for any (the CWL default). */
 export const CWL_DEFAULT_CORES = 1;
-export const CWL_DEFAULT_RAM_MIB = 256;
 
-/** A queue, partition, account, project or parallel environment: one word that needs no quoting. */
+/**
+ * The memory a step gets when the step, its tool and the default for all steps
+ * give none. CWL's own default of 256 MiB is too little for neuroimaging tools,
+ * and a scheduler stops a job that goes over what it asked for.
+ */
+export const BASELINE_STEP_MEMORY_GB = 4;
+
+/** Where an exported workflow writes its results when no folder is set: inside the bundle folder. */
+export const DEFAULT_RESULTS_DIR = 'results';
+
+/** What an exported workflow does when it finds a previous run that did not finish. */
+export const UNFINISHED_RUN_POLICIES = ['ask', 'restart', 'fresh'];
+
+/** A Slurm partition or account: one word that needs no quoting. */
 const SCHEDULER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.@:,+/-]{0,63}$/;
 const TIME_LIMIT = /^(\d{1,4}):([0-5]\d):([0-5]\d)$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -53,33 +66,49 @@ const TOIL_FLAG = /^--[A-Za-z][A-Za-z0-9-]*$/;
 /** Characters that would end the line a value is written on. */
 const LINE_BREAK = /[\r\n\0]/;
 
+/**
+ * What each kind of single value has to be, in words. It is the message for a
+ * value that is not, and what callers are told to send (the authoring API).
+ */
+const EXPECTED = {
+    cores: `A whole number from 1 to ${MAX_CORES}.`,
+    memoryGB: 'A number of gigabytes, for example 4 or 0.5.',
+    name: 'One name without spaces: letters, digits and . _ - , : @ + /',
+    time: 'Hours, minutes and seconds as HH:MM:SS, for example 12:00:00.',
+    path: 'One folder path on one line.',
+    unfinishedRun: `One of: ${UNFINISHED_RUN_POLICIES.join(', ')}.`,
+};
+
 const PARSERS = {
     cores(text) {
         const cores = Number(text);
-        if (!/^\d+$/.test(text) || cores < 1 || cores > MAX_CORES) {
-            return { error: `A whole number from 1 to ${MAX_CORES}.` };
-        }
+        if (!/^\d+$/.test(text) || cores < 1 || cores > MAX_CORES) return { error: EXPECTED.cores };
         return { value: cores };
     },
     memoryGB(text) {
         const gb = Number(text);
         if (!/^(\d+\.?\d*|\.\d+)$/.test(text) || gb * MIB_PER_GB < 1 || gb > MAX_MEMORY_GB) {
-            return { error: 'A number of gigabytes, for example 4 or 0.5.' };
+            return { error: EXPECTED.memoryGB };
         }
         return { value: gb };
     },
     name(text) {
-        if (!SCHEDULER_NAME.test(text)) {
-            return { error: 'One name without spaces: letters, digits and . _ - , : @ + /' };
-        }
+        if (!SCHEDULER_NAME.test(text)) return { error: EXPECTED.name };
         return { value: text };
     },
     time(text) {
         const parts = TIME_LIMIT.exec(text);
-        if (!parts || parts.slice(1).every((part) => Number(part) === 0)) {
-            return { error: 'Hours, minutes and seconds as HH:MM:SS, for example 12:00:00.' };
-        }
+        if (!parts || parts.slice(1).every((part) => Number(part) === 0)) return { error: EXPECTED.time };
         return { value: `${parts[1].padStart(2, '0')}:${parts[2]}:${parts[3]}` };
+    },
+    path(text) {
+        if (LINE_BREAK.test(text)) return { error: EXPECTED.path };
+        return { value: text };
+    },
+    unfinishedRun(text) {
+        if (!UNFINISHED_RUN_POLICIES.includes(text)) return { error: EXPECTED.unfinishedRun };
+        // "ask" is what happens with nothing set, so it is stored as nothing.
+        return { value: text === 'ask' ? undefined : text };
     },
 };
 
@@ -98,13 +127,36 @@ export function parseSetting(kind, input) {
 export const EXECUTION_FIELDS = [
     { key: 'stepCores', kind: 'cores', label: 'Default Cores' },
     { key: 'stepMemoryGB', kind: 'memoryGB', label: 'Default Memory (GB)' },
-    { key: 'partition', kind: 'name', label: 'Partition or Queue' },
-    { key: 'account', kind: 'name', label: 'Account or Project' },
-    { key: 'leaderTime', kind: 'time', label: 'Workflow Time Limit' },
-    { key: 'leaderMemoryGB', kind: 'memoryGB', label: 'Workflow Job Memory (GB)' },
+    { key: 'partition', kind: 'name', label: 'Partition' },
+    { key: 'account', kind: 'name', label: 'Account' },
     { key: 'stepTime', kind: 'time', label: 'Step Time Limit' },
-    { key: 'parallelEnv', kind: 'name', label: 'Parallel Environment' },
+    { key: 'resultsDir', kind: 'path', label: 'Results Folder' },
+    { key: 'onUnfinishedRun', kind: 'unfinishedRun', label: 'Unfinished Run' },
 ];
+
+/**
+ * The other settings of a workspace's `execution`, a text or a list each, by
+ * key: the name the Changes tab gives it, and what its value has to be.
+ */
+const OTHER_EXECUTION_FIELDS = {
+    setup: {
+        label: 'Setup Commands',
+        expects: 'Shell lines as one text. They run before the workflow, on the machine that starts it.',
+    },
+    env: {
+        label: 'Environment',
+        expects: 'A list of { name, value }: the name of an environment variable, and a one-line text.',
+    },
+    toilOptions: {
+        label: 'Toil Options',
+        expects:
+            'A list of { flag, value }: an option of toil-cwl-runner, and true for an option without a value, one of the choices of an option that has them, or a one-line text.',
+    },
+    extraArgs: {
+        label: 'Other Toil Arguments',
+        expects: 'More arguments for toil-cwl-runner on one line, quoted the way a shell reads them.',
+    },
+};
 
 /** The settings of a node's `resources`. */
 export const RESOURCE_FIELDS = [
@@ -245,9 +297,9 @@ export function toilOptionValue({ flag, value }) {
  * equal objects, and {} means "nothing set":
  *   {
  *     stepCores, stepMemoryGB,                       defaults for every step
- *     partition, account,                            leader and step jobs
- *     leaderTime, leaderMemoryGB,                    the job that runs Toil
- *     stepTime, parallelEnv,                         step jobs
+ *     partition, account, stepTime,                  the Slurm jobs of the steps
+ *     resultsDir,                                    where the results go ("results" when unset)
+ *     onUnfinishedRun: 'restart' | 'fresh',          unset means "ask"
  *     setup: 'line\nline',                           commands run before the workflow
  *     env: [{ name, value }],                        exported before the workflow
  *     toilOptions: [{ flag, value: string | true }], true marks a switch (see toilOptionValue)
@@ -286,6 +338,179 @@ export function normalizeExecution(raw) {
 export function executionToSave(raw) {
     const settings = normalizeExecution(raw);
     return Object.keys(settings).length > 0 ? settings : undefined;
+}
+
+/* ── Strict checks ────────────────────────────────────────────── */
+
+/** A JSON Pointer to a value inside the object that is being checked. */
+const pointer = (...keys) => keys.map((key) => `/${String(key).replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
+
+const NOT_SET = 'Empty. Leave the setting out to clear it.';
+
+/** Problems with the single values of `fields` that `raw` holds. */
+function fieldProblems(fields, raw, problems) {
+    for (const { key, kind } of fields) {
+        if (!(key in raw)) continue;
+        const given = raw[key];
+        if (typeof given !== 'string' && typeof given !== 'number') {
+            problems.push({ path: pointer(key), message: 'A text or a number.' });
+        } else if (String(given).trim() === '') {
+            problems.push({ path: pointer(key), message: NOT_SET });
+        } else {
+            const { error } = parseSetting(kind, given);
+            if (error) problems.push({ path: pointer(key), message: error });
+        }
+    }
+    return problems;
+}
+
+/** Problems with a list of rows: each row an object with exactly `keys`, and `nameKey` not repeated. */
+function rowProblems(listKey, rows, keys, nameKey, checkRow, problems) {
+    if (!Array.isArray(rows)) {
+        problems.push({ path: pointer(listKey), message: 'A list.' });
+        return;
+    }
+    const seen = new Set();
+    rows.forEach((row, index) => {
+        if (!isPlainObject(row)) {
+            problems.push({ path: pointer(listKey, index), message: `An object with ${keys.join(' and ')}.` });
+            return;
+        }
+        for (const key of Object.keys(row)) {
+            if (!keys.includes(key))
+                problems.push({ path: pointer(listKey, index, key), message: 'Not expected here.' });
+        }
+        const before = problems.length;
+        checkRow(row, (key, message) => problems.push({ path: pointer(listKey, index, key), message }));
+        if (problems.length > before) return;
+        if (seen.has(row[nameKey])) {
+            problems.push({
+                path: pointer(listKey, index, nameKey),
+                message: `${row[nameKey]} is given more than once.`,
+            });
+        }
+        seen.add(row[nameKey]);
+    });
+}
+
+/** What a Toil option takes, for the message about a value it cannot take. */
+function expectedOptionValue(flag) {
+    const option = findToilOption(flag);
+    if (!option) return 'true for an option without a value, or a one-line text.';
+    if (option.type === 'switch') return 'This option takes no value: true.';
+    if (option.type === 'choice') return `One of: ${option.choices.join(', ')}.`;
+    return 'A one-line text.';
+}
+
+/**
+ * What is wrong with a node's raw `resources`, for callers that have to answer
+ * with errors (the authoring API) where the Execution tab keeps an unusable
+ * value and leaves it out. Each problem is { path, message }: `path` is a JSON
+ * Pointer into the object, '' for the object itself. An empty list means that
+ * `normalizeResources` keeps everything that was given.
+ */
+export function resourceProblems(raw) {
+    if (!isPlainObject(raw)) return [{ path: '', message: 'An object with cores and memoryGB.' }];
+    const problems = fieldProblems(RESOURCE_FIELDS, raw, []);
+    for (const key of Object.keys(raw)) {
+        if (!RESOURCE_FIELDS.some((field) => field.key === key)) {
+            problems.push({ path: pointer(key), message: 'Not a resource setting: cores or memoryGB.' });
+        }
+    }
+    return problems;
+}
+
+/**
+ * What is wrong with a workspace's raw `execution`, in the form
+ * `resourceProblems` describes. An empty list means that `normalizeExecution`
+ * keeps everything that was given.
+ */
+export function executionProblems(raw) {
+    if (!isPlainObject(raw)) return [{ path: '', message: 'An object of execution settings.' }];
+    const problems = fieldProblems(EXECUTION_FIELDS, raw, []);
+    for (const key of Object.keys(raw)) {
+        if (!Object.hasOwn(OTHER_EXECUTION_FIELDS, key) && !EXECUTION_FIELDS.some((field) => field.key === key)) {
+            problems.push({ path: pointer(key), message: 'Not an execution setting.' });
+        }
+    }
+
+    if ('setup' in raw) {
+        if (typeof raw.setup !== 'string' || raw.setup.includes('\0')) {
+            problems.push({ path: pointer('setup'), message: 'Shell lines as one text.' });
+        } else if (cleanSetup(raw.setup) === '') {
+            problems.push({ path: pointer('setup'), message: NOT_SET });
+        }
+    }
+    if ('env' in raw) {
+        rowProblems(
+            'env',
+            raw.env,
+            ['name', 'value'],
+            'name',
+            (row, problem) => {
+                if (!isEnvName(row.name)) problem('name', 'Letters, digits and _, not starting with a digit.');
+                if (!isSingleLine(row.value)) problem('value', 'A one-line text.');
+            },
+            problems,
+        );
+    }
+    if ('toilOptions' in raw) {
+        rowProblems(
+            'toilOptions',
+            raw.toilOptions,
+            ['flag', 'value'],
+            'flag',
+            (row, problem) => {
+                if (typeof row.flag !== 'string' || !TOIL_FLAG.test(row.flag)) {
+                    problem('flag', 'An option name such as --retryCount.');
+                } else if (toilOptionValue(row) === undefined) {
+                    problem('value', expectedOptionValue(row.flag));
+                }
+            },
+            problems,
+        );
+    }
+    if ('extraArgs' in raw) {
+        if (typeof raw.extraArgs !== 'string' || LINE_BREAK.test(raw.extraArgs)) {
+            problems.push({ path: pointer('extraArgs'), message: 'Arguments on one line.' });
+        } else if (raw.extraArgs.trim() === '') {
+            problems.push({ path: pointer('extraArgs'), message: NOT_SET });
+        } else if (!isArgumentLine(raw.extraArgs)) {
+            problems.push({ path: pointer('extraArgs'), message: 'A quote is not closed.' });
+        }
+    }
+    return problems;
+}
+
+/* ── What can be set ──────────────────────────────────────────── */
+
+/**
+ * Every setting there is, for a caller that has to be told what it can send
+ * (the authoring API):
+ *   {
+ *     resources,  the settings of a node's `resources`
+ *     execution,  the settings of a workspace's `execution`
+ *     baseline,   { cores, memoryGB }: what a step runs with when the step,
+ *                 its tool and the defaults for all steps give none
+ *   }
+ * A setting is { key, label, expects }, where `expects` says in words what
+ * its value has to be. One with a fixed set of values lists them as `choices`,
+ * and `default` is what applies while a setting is left out.
+ */
+export function describeSettings() {
+    const extras = {
+        resultsDir: { default: DEFAULT_RESULTS_DIR },
+        onUnfinishedRun: { choices: UNFINISHED_RUN_POLICIES, default: 'ask' },
+    };
+    const single = ({ key, kind, label }) => ({ key, label, expects: EXPECTED[kind], ...extras[key] });
+    return {
+        resources: RESOURCE_FIELDS.map(single),
+        execution: [
+            ...EXECUTION_FIELDS.map(single),
+            ...Object.entries(OTHER_EXECUTION_FIELDS).map(([key, field]) => ({ key, ...field })),
+        ],
+        baseline: { cores: CWL_DEFAULT_CORES, memoryGB: BASELINE_STEP_MEMORY_GB },
+    };
 }
 
 /* ── Changes tab ──────────────────────────────────────────────── */
@@ -328,7 +553,7 @@ export function executionChanges(savedRaw, currentRaw) {
         const lines = (text) => (text ? text.split('\n') : null);
         rows.push({
             property: 'setup',
-            displayName: 'Setup Commands',
+            displayName: OTHER_EXECUTION_FIELDS.setup.label,
             saved: lines(saved.setup),
             current: lines(current.setup),
         });
@@ -340,7 +565,9 @@ export function executionChanges(savedRaw, currentRaw) {
         // An empty value is still a set variable.
         (row) => row.value || '(empty)',
     );
-    if (env.length > 0) rows.push({ property: 'env', displayName: 'Environment', subChanges: env });
+    if (env.length > 0) {
+        rows.push({ property: 'env', displayName: OTHER_EXECUTION_FIELDS.env.label, subChanges: env });
+    }
 
     const toilOptions = listChanges(
         saved.toilOptions,
@@ -349,12 +576,16 @@ export function executionChanges(savedRaw, currentRaw) {
         (row) => (row.value === true ? 'on' : row.value),
     );
     if (toilOptions.length > 0) {
-        rows.push({ property: 'toilOptions', displayName: 'Toil Options', subChanges: toilOptions });
+        rows.push({
+            property: 'toilOptions',
+            displayName: OTHER_EXECUTION_FIELDS.toilOptions.label,
+            subChanges: toilOptions,
+        });
     }
     if (saved.extraArgs !== current.extraArgs) {
         rows.push({
             property: 'extraArgs',
-            displayName: 'Other Toil Arguments',
+            displayName: OTHER_EXECUTION_FIELDS.extraArgs.label,
             saved: saved.extraArgs ?? null,
             current: current.extraArgs ?? null,
         });
@@ -381,36 +612,63 @@ export function toolOwnRequest(toolResources) {
 }
 
 /**
- * The `ResourceRequirement` to write on a workflow step, or null when the step
- * needs none of its own.
- *
- * Each of cores and memory comes from the first source that has it: the node's
- * own setting, the request in the tool's CWL file, the workspace's default for
- * all steps. CWL does not merge two ResourceRequirements field by field (the
- * step's replaces the tool's as a whole), so the result is complete: it
- * carries over whatever the tool's own request holds.
+ * The cores and memory a workflow step runs with, and where each comes from:
+ *   { cores: { value, source }, memoryMiB: { value, source } }
+ * Each is taken from the first source that has it, named by `source`:
+ *   'step'     the node's own setting
+ *   'tool'     the request in the tool's CWL file (a number, or the text of a
+ *              CWL expression that works it out at run time)
+ *   'default'  the workspace's default for all steps
+ *   'baseline' nothing gives one: CWL's default of one core, and
+ *              BASELINE_STEP_MEMORY_GB of memory
  *
  * @param {Object} nodeResources - the node's `resources`
  * @param {Object|null} toolResources - `resources` of the tool's definition:
  *        { requirement: <the tool file's ResourceRequirement>, strict }
  * @param {Object} execution - the workspace's `execution` (its step defaults are read)
  */
-export function stepResourceRequirement(nodeResources, toolResources, execution) {
+export function stepResources(nodeResources, toolResources, execution) {
     const node = normalizeResources(nodeResources);
     const defaults = normalizeExecution(execution);
-    const own = toolResources?.requirement || {};
     const asked = toolOwnRequest(toolResources);
+    const mib = (gb) => (gb === undefined ? undefined : gbToMiB(gb));
+    const first = (candidates) => candidates.find(({ value }) => value !== undefined);
+    return {
+        cores: first([
+            { value: node.cores, source: 'step' },
+            { value: asked.cores, source: 'tool' },
+            { value: defaults.stepCores, source: 'default' },
+            { value: CWL_DEFAULT_CORES, source: 'baseline' },
+        ]),
+        memoryMiB: first([
+            { value: mib(node.memoryGB), source: 'step' },
+            { value: asked.ramMiB, source: 'tool' },
+            { value: mib(defaults.stepMemoryGB), source: 'default' },
+            { value: mib(BASELINE_STEP_MEMORY_GB), source: 'baseline' },
+        ]),
+    };
+}
+
+/**
+ * The `ResourceRequirement` to write on a workflow step, or null when the step
+ * needs none of its own. It states what `stepResources` finds, except what the
+ * tool's own file already asks for and the one core that CWL gives anyway.
+ *
+ * CWL does not merge two ResourceRequirements field by field (the step's
+ * replaces the tool's as a whole), so the result is complete: it carries over
+ * whatever the tool's own request holds.
+ *
+ * The parameters are those of `stepResources`.
+ */
+export function stepResourceRequirement(nodeResources, toolResources, execution) {
+    const own = toolResources?.requirement || {};
+    const { cores, memoryMiB } = stepResources(nodeResources, toolResources, execution);
     const requirement = { ...own };
 
-    if (node.cores !== undefined) requirement.coresMin = node.cores;
-    else if (asked.cores === undefined && defaults.stepCores !== undefined) requirement.coresMin = defaults.stepCores;
+    if (cores.source === 'step' || cores.source === 'default') requirement.coresMin = cores.value;
+    if (memoryMiB.source !== 'tool') requirement.ramMin = memoryMiB.value;
 
-    if (node.memoryGB !== undefined) requirement.ramMin = gbToMiB(node.memoryGB);
-    else if (asked.ramMiB === undefined && defaults.stepMemoryGB !== undefined) {
-        requirement.ramMin = gbToMiB(defaults.stepMemoryGB);
-    }
-
-    // Nothing set in the Execution tab applies here: the tool's own request stands as it is.
+    // Nothing applies here that the tool's own request does not already say.
     if (requirement.coresMin === own.coresMin && requirement.ramMin === own.ramMin) return null;
 
     // A maximum below the new minimum would make the request impossible to meet.
@@ -421,19 +679,6 @@ export function stepResourceRequirement(nodeResources, toolResources, execution)
         if (typeof requirement[max] === 'number' && requirement[max] < requirement[min]) delete requirement[max];
     }
     return requirement;
-}
-
-/**
- * The cores a workflow step asks for: `stepRequirement` is the
- * ResourceRequirement written on the step, if any, which otherwise leaves it to
- * the tool's own. Infinity when a CWL expression decides it at run time.
- */
-export function stepCores(stepRequirement, toolResources) {
-    const cores = stepRequirement
-        ? (stepRequirement.coresMin ?? stepRequirement.coresMax)
-        : toolOwnRequest(toolResources).cores;
-    if (cores === undefined) return CWL_DEFAULT_CORES;
-    return typeof cores === 'number' ? cores : Infinity;
 }
 
 /**
@@ -470,35 +715,8 @@ export function moveResourceRequirementToHints(cwlDoc) {
 
 /* ── Exported scripts ─────────────────────────────────────────── */
 
-/** Gigabytes as a scheduler writes them: whole gigabytes, or megabytes when there is a fraction. */
-const schedulerMemory = (gb, gigabyteUnit, megabyteUnit) =>
-    Number.isInteger(gb) ? `${gb}${gigabyteUnit}` : `${gbToMiB(gb)}${megabyteUnit}`;
-
-/**
- * What the scheduler scripts (slurm.sh, pbs.sh, sge.sh) take from the settings
- * for the job that runs Toil. Unset values are null, except `time` and the
- * memory amounts, which fall back to what the scripts have always asked for.
- */
-export function leaderJobSettings(execution) {
-    const settings = normalizeExecution(execution);
-    const memoryGB = settings.leaderMemoryGB ?? 4;
-    return {
-        time: settings.leaderTime ?? '12:00:00',
-        hasOwnTime: settings.leaderTime !== undefined,
-        memory: {
-            slurm: schedulerMemory(memoryGB, 'G', 'M'),
-            pbs: schedulerMemory(memoryGB, 'gb', 'mb'),
-            sge: schedulerMemory(memoryGB, 'G', 'M'),
-        },
-        partition: settings.partition ?? null,
-        account: settings.account ?? null,
-        parallelEnv: settings.parallelEnv ?? 'smp',
-        hasSetup: settings.setup !== undefined,
-    };
-}
-
 /** One Toil option as the bash words that pass it to toil-cwl-runner. */
-function toilOptionWords({ flag, value }) {
+function wordsOfToilOption({ flag, value }) {
     if (value === true) return [flag];
     // An option that takes several words: --preserve-environment VAR1 VAR2
     if (findToilOption(flag)?.multiple) return [flag, ...value.split(/\s+/).map(shDouble)];
@@ -507,26 +725,28 @@ function toilOptionWords({ flag, value }) {
 }
 
 /**
- * The parts of run_workflow.sh that come from the execution settings, each as
- * script text ending in a blank line, or '' when the settings ask for nothing:
- *   { setup, toilOptions, schedulers }
- * `setup` runs early (setup commands, then environment variables). The other
- * two run just before Toil starts, in this order: `toilOptions` declares the
- * bash array `toil_options`, which `schedulers` reads.
- *
- * `maxStepCores` is the largest number of cores any step asks for: Grid Engine
- * needs a parallel environment as soon as it is more than one.
+ * What run_workflow.sh takes from the execution settings:
+ *   {
+ *     setup,            script text that runs first: the setup commands, then the
+ *                       environment variables ('' when there are none)
+ *     toilOptionWords,  the bash words that pass the Toil options and the other
+ *                       arguments to toil-cwl-runner
+ *     slurmExports,     script lines that hand the partition, account and step
+ *                       time limit to Toil, for a run on Slurm
+ *     resultsDir,       the results folder as a bash word (a relative path is
+ *                       read from the bundle folder by the script)
+ *     resultsDirText,   the results folder as it was typed, for text to read
+ *     onUnfinishedRun,  'ask', 'restart' or 'fresh'
+ *   }
  */
-export function runScriptSections(execution, { maxStepCores = 1 } = {}) {
+export function runScriptSections(execution) {
     const settings = normalizeExecution(execution);
-    const section = (lines) => (lines.length > 0 ? `${lines.join('\n')}\n\n` : '');
 
     const setup = [];
     if (settings.setup) {
         setup.push(
-            "# ── Setup commands (set in niBuild's Execution tab) ──",
-            '# They run without "set -eu", which module and activation scripts often do',
-            '# not allow for.',
+            "# Setup commands (set in niBuild's Execution tab). They run without",
+            '# "set -eu", which module and activation scripts often do not allow for.',
             'set +eu',
             ...settings.setup.split('\n'),
             'set -eu',
@@ -535,96 +755,46 @@ export function runScriptSections(execution, { maxStepCores = 1 } = {}) {
     if (settings.env) {
         if (setup.length > 0) setup.push('');
         setup.push(
-            "# ── Environment variables (set in niBuild's Execution tab) ──",
+            "# Environment variables (set in niBuild's Execution tab).",
             ...settings.env.map(({ name, value }) => `export ${name}=${shDouble(expandTilde(value))}`),
         );
     }
 
-    // Toil takes scheduler settings for the step jobs from the environment. A
+    // Toil takes the Slurm settings of the step jobs from the environment. A
     // value that is already there, from the caller or from the lines above,
-    // wins over the single values and is added to the argument lists.
+    // wins over the single values and is added to the argument list.
     const { partition, account, stepTime } = settings;
     const explicitSlurmArgs = settings.toilOptions?.find((option) => option.flag === '--slurmArgs');
-    const added = (name, separator = ' ') => `\${${name}:+${separator}$${name}}`;
     const fallback = (name, value) => `export ${name}="\${${name}:-${value}}"`;
 
-    const slurm = [];
-    if (partition) slurm.push(fallback('TOIL_SLURM_PARTITION', partition));
-    if (stepTime) slurm.push(fallback('TOIL_SLURM_TIME', stepTime));
+    const slurmExports = [];
+    if (partition) slurmExports.push(fallback('TOIL_SLURM_PARTITION', partition));
+    if (stepTime) slurmExports.push(fallback('TOIL_SLURM_TIME', stepTime));
     // With --slurmArgs among the Toil options, the account travels in that option (see below).
     if (account && !explicitSlurmArgs) {
-        slurm.push(`export TOIL_SLURM_ARGS="--account=${account}${added('TOIL_SLURM_ARGS')}"`);
+        slurmExports.push(`export TOIL_SLURM_ARGS="--account=${account}\${TOIL_SLURM_ARGS:+ $TOIL_SLURM_ARGS}"`);
     }
 
-    const torque = [];
-    const torqueArgs = [partition && `-q ${partition}`, account && `-A ${account}`].filter(Boolean);
-    if (torqueArgs.length > 0) {
-        torque.push(`export TOIL_TORQUE_ARGS="${torqueArgs.join(' ')}${added('TOIL_TORQUE_ARGS')}"`);
-    }
-    if (stepTime) torque.push(`export TOIL_TORQUE_REQS="walltime=${stepTime}${added('TOIL_TORQUE_REQS', ',')}"`);
-
-    const gridEngine = [];
-    const gridEngineArgs = [
-        partition && `-q ${partition}`,
-        account && `-P ${account}`,
-        stepTime && `-l h_rt=${stepTime}`,
-    ].filter(Boolean);
-    if (gridEngineArgs.length > 0) {
-        gridEngine.push(`export TOIL_GRIDENGINE_ARGS="${gridEngineArgs.join(' ')}${added('TOIL_GRIDENGINE_ARGS')}"`);
-    }
-    if (settings.parallelEnv || maxStepCores > 1) {
-        gridEngine.push(fallback('TOIL_GRIDENGINE_PE', settings.parallelEnv ?? 'smp'));
-    }
-
-    const words = [];
+    const toilOptionWords = [];
     for (const option of settings.toilOptions || []) {
         if (option === explicitSlurmArgs && account) {
-            words.push(...toilOptionWords({ flag: option.flag, value: `--account=${account} ${option.value}` }));
+            // Toil refuses an account given both in TOIL_SLURM_ARGS and in --slurmArgs.
+            toilOptionWords.push(
+                ...wordsOfToilOption({ flag: option.flag, value: `--account=${account} ${option.value}` }),
+            );
         } else {
-            words.push(...toilOptionWords(option));
+            toilOptionWords.push(...wordsOfToilOption(option));
         }
     }
-    if (settings.extraArgs) words.push(...shellWords(settings.extraArgs));
-    const toilOptions = [];
-    if (words.length > 0) {
-        toilOptions.push(
-            "# ── Toil options (set in niBuild's Execution tab) ──",
-            "# They are passed after this script's own --workDir and --outdir and before",
-            '# the options given on the command line. Where two name the same option, the',
-            '# later one wins.',
-            'toil_options=(',
-            ...words.map((word) => `  ${word}`),
-            ')',
-        );
-    }
+    if (settings.extraArgs) toilOptionWords.push(...shellWords(settings.extraArgs));
 
-    const schedulers = [];
-    const cases = [
-        ['slurm', slurm],
-        ['torque', torque],
-        ['grid_engine', gridEngine],
-    ].filter(([, lines]) => lines.length > 0);
-    if (cases.length > 0) {
-        schedulers.push(
-            "# ── Scheduler settings for the step jobs (set in niBuild's Execution tab) ──",
-            '# Toil reads them from the environment. They depend on the batch system of',
-            '# this run: single_machine unless --batchSystem names another one.',
-            'batch_system=single_machine',
-            'previous_arg=""',
-            `for arg in ${words.length > 0 ? '"${toil_options[@]}" ' : ''}"$@"; do`,
-            '  if [ "$previous_arg" = "--batchSystem" ]; then',
-            '    batch_system="$arg"',
-            '  fi',
-            '  case "$arg" in',
-            '    --batchSystem=*) batch_system="${arg#--batchSystem=}" ;;',
-            '  esac',
-            '  previous_arg="$arg"',
-            'done',
-            'case "$batch_system" in',
-            ...cases.flatMap(([name, lines]) => [`  ${name})`, ...lines.map((line) => `    ${line}`), '    ;;']),
-            'esac',
-        );
-    }
-
-    return { setup: section(setup), toilOptions: section(toilOptions), schedulers: section(schedulers) };
+    const resultsDir = settings.resultsDir ?? DEFAULT_RESULTS_DIR;
+    return {
+        setup: setup.join('\n'),
+        toilOptionWords,
+        slurmExports,
+        resultsDir: shDouble(expandTilde(resultsDir)),
+        resultsDirText: resultsDir,
+        onUnfinishedRun: settings.onUnfinishedRun ?? 'ask',
+    };
 }

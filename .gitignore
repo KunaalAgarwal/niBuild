@@ -21,6 +21,8 @@ notes/
 /public/*.log
 /public/temp/
 /public/templates/
+# Written by scripts/fetchImageDigests.mjs in `npm run build`
+/public/image-digests.json
 
 # Testing artifacts (downloaded datasets and tool outputs)
 tests/data/

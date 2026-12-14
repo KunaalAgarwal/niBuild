@@ -68,10 +68,23 @@ inputs:
       position: 9
   exponent:
     type: ['null', float]
-    label: Exponent for weighting function (default 7)
+    label: Exponent for weighting function (default 6)
     inputBinding:
       prefix: -exponent
       position: 10
+  linear:
+    type: ['null', boolean]
+    label: Fill in values with linear interpolation along the strongest gradient
+    doc: Cannot be combined with nearest.
+    inputBinding:
+      prefix: -linear
+      position: 11
+  corrected_areas:
+    type: ['null', File]
+    label: Vertex area metric to use instead of areas computed from the surface
+    inputBinding:
+      prefix: -corrected-areas
+      position: 12
 
 outputs:
   output_metric:

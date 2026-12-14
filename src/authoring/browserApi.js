@@ -1,6 +1,7 @@
 import { bidsOperation, catalogOperation, getNodePorts, prepareCompilation, validateWorkflow } from './domain.js';
 import { validateToolArguments } from './arguments.js';
 import { buildWorkflowCrate } from '../hooks/generateWorkflow.js';
+import { IMAGE_DIGESTS } from '../utils/imageDigests.js';
 import { BUILDER_VERSION, CATALOG_VERSION } from './version.js';
 
 const problem = (code, message) => Object.assign(new Error(message), { code });
@@ -92,7 +93,9 @@ export function browserAPI(
                 if (name === 'nibuild_get_node_ports') value = getNodePorts(s, args.nodeId);
                 else if (name === 'nibuild_validate_workflow') value = validateWorkflow(s);
                 else {
-                    const prepared = prepareCompilation(s);
+                    // The compiled workflow names its images as the crate of this revision
+                    // does: by the builds that this copy of niBuild knows for their tags.
+                    const prepared = prepareCompilation(s, { imageDigests: IMAGE_DIGESTS });
                     if (name === 'nibuild_compile_workflow') value = prepared.compilation;
                     else if (name === 'nibuild_export_crate') {
                         const { blob, fileName, warnings } = await buildWorkflowCrate(

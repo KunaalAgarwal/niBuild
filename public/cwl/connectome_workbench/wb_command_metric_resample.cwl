@@ -83,12 +83,6 @@ inputs:
     inputBinding:
       prefix: -largest
       position: 12
-  column:
-    type: ['null', string]
-    label: Select a single column by number or name
-    inputBinding:
-      prefix: -column
-      position: 13
 
 outputs:
   output_metric:

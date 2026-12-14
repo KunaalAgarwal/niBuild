@@ -30,4 +30,20 @@ for f in "$dir"/*.HEAD "$dir"/*.nii*; do
     echo "  Header: $(docker_afni 3dinfo "$f" 2>&1 | head -3 || true)"
   fi
 done
+# The data file comes with the header
+for f in "$dir"/*.HEAD; do
+  verify_afni_data "$f"
+done
 verify_log "${TOOL}_default"
+
+# ── Test 2: NIfTI output (the new prefix names a .nii.gz file) ──
+cat > "${JOB_DIR}/${TOOL}_nifti.yml" <<EOF
+old_dataset:
+  class: File
+  path: ${T1W}
+new_prefix: copy_nii.nii.gz
+EOF
+run_tool "${TOOL}_nifti" "${JOB_DIR}/${TOOL}_nifti.yml" "$CWL"
+
+verify_nifti "${OUT_DIR}/${TOOL}_nifti/copy_nii.nii.gz"
+verify_log "${TOOL}_nifti"

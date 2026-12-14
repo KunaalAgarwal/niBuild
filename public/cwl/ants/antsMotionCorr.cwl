@@ -70,19 +70,19 @@ inputs:
     label: Use fixed reference for all time points
     inputBinding:
       prefix: -u
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   use_scale_estimator:
     type: ['null', boolean]
     label: Use scale estimator
     inputBinding:
       prefix: -e
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   write_displacement:
     type: ['null', boolean]
     label: Write 4D displacement field
     inputBinding:
       prefix: -w
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   average_image:
     type: ['null', boolean]
     label: Average the input time series
@@ -92,7 +92,7 @@ inputs:
     label: Enable verbose output
     inputBinding:
       prefix: -v
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   corrected_image:

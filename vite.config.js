@@ -19,10 +19,24 @@ function fingerprint(paths) {
     return JSON.stringify(hash.digest('hex').slice(0, 16));
 }
 
+/**
+ * The image digest table that `npm run build` writes before Vite starts
+ * (scripts/fetchImageDigests.mjs). Without the file, or with one that is not
+ * JSON, the app gets no table and exports every image by its tag.
+ */
+function imageDigests(path) {
+    try {
+        return JSON.stringify(JSON.parse(readFileSync(path, 'utf8')));
+    } catch {
+        return 'null';
+    }
+}
+
 export default defineConfig({
     plugins: [react()],
     base: '/niBuild/',
     define: {
+        'import.meta.env.VITE_NIBUILD_IMAGE_DIGESTS': imageDigests('public/image-digests.json'),
         'import.meta.env.VITE_NIBUILD_CATALOG_VERSION': fingerprint([
             'public/cwl',
             'src/data',
@@ -40,6 +54,7 @@ export default defineConfig({
             'src/authoring/edits.js',
             'src/utils',
             'public/scripts/resolve_bids.py',
+            'public/scripts/toil-constraints.txt',
         ]),
     },
 });

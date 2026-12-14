@@ -33,4 +33,14 @@ echo "── Verifying ${TOOL} outputs ──"
 TOOL_OUT="${OUT_DIR}/${TOOL}"
 
 verify_afni "${TOOL_OUT}/resample+orig.HEAD"
+verify_afni_data "${TOOL_OUT}/resample+orig.HEAD"
 verify_log "$TOOL"
+
+# ── Test 2: NIfTI output (the prefix names a .nii.gz file) ────────
+sed 's|^prefix: "resample"$|prefix: "resample_nii.nii.gz"|' "${JOB_DIR}/${TOOL}.yml" > "${JOB_DIR}/${TOOL}_nifti.yml"
+
+run_tool "${TOOL}_nifti" "${JOB_DIR}/${TOOL}_nifti.yml" "$CWL"
+
+echo "── Verifying ${TOOL}_nifti outputs ──"
+verify_nifti "${OUT_DIR}/${TOOL}_nifti/resample_nii.nii.gz"
+verify_log "${TOOL}_nifti"

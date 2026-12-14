@@ -4,6 +4,8 @@
  *
  * Returns a JSON string — no external dependencies needed.
  */
+import { runScriptSections } from './executionSettings.js';
+import { TESTED_TOIL_VERSION, TOIL_PINNED_CWLTOOL } from './workflowTemplates.js';
 
 /* ========== URL constants ========== */
 const RO_CRATE_SPEC = 'https://w3id.org/ro/crate/1.1';
@@ -14,6 +16,33 @@ const CWL_SITE_URL = 'https://www.commonwl.org/';
 const MIT_LICENSE_URL = 'https://spdx.org/licenses/MIT';
 const DOCKER_HUB_URL = 'https://hub.docker.com/r';
 const PYTHON_URL = 'https://www.python.org/';
+const TOIL_URL = 'https://toil.readthedocs.io/';
+const APPTAINER_URL = 'https://apptainer.org/';
+
+/**
+ * What has to be there to run the workflow: the runner and the container
+ * runtime, as software entities with the name, url and version that RO-Crate
+ * asks of them. The workflow entity names them as its softwareRequirements.
+ */
+const RUNNER_REQUIREMENTS = [
+    {
+        '@id': '#toil',
+        '@type': 'SoftwareApplication',
+        name: 'Toil',
+        version: TESTED_TOIL_VERSION,
+        url: { '@id': TOIL_URL },
+        description: `Workflow runner (toil-cwl-runner, with cwltool ${TOIL_PINNED_CWLTOOL}). run_workflow.sh uses this release, and installs it on the first run where it is missing.`,
+    },
+    {
+        '@id': '#container-runtime',
+        '@type': 'SoftwareApplication',
+        name: 'Apptainer or Singularity',
+        version: 'Apptainer 1.0 or newer, or Singularity 3.0 or newer',
+        url: { '@id': APPTAINER_URL },
+        description:
+            'Container runtime that runs each tool in its image. It has to be on the machine that runs the workflow: run_workflow.sh does not install it.',
+    },
+];
 
 /* ========== Sub-functions ========== */
 
@@ -47,6 +76,7 @@ function buildWorkflowEntity(workflowName, mainWorkflowPath, jobTemplatePath) {
             '@type': ['File', 'SoftwareSourceCode', 'ComputationalWorkflow'],
             name: workflowName,
             programmingLanguage: { '@id': '#cwl' },
+            softwareRequirements: RUNNER_REQUIREMENTS.map((entity) => ({ '@id': entity['@id'] })),
         },
         {
             '@id': '#cwl',
@@ -82,41 +112,37 @@ function buildToolEntities(toolCWLPaths, toolMetadata) {
     });
 }
 
-/** Build entities for Docker images. */
+/**
+ * Build entities for Docker images. Each image is what `imageReference`
+ * (cwlConstants.js) returns: it is named the way the crate's CWL names it, by
+ * its build where that is known, with the tag it was picked by as its version.
+ */
 function buildDockerEntities(dockerImages) {
-    return dockerImages.map((img) => {
-        const [repo] = img.split(':');
-        return {
-            '@id': `${DOCKER_HUB_URL}/${repo}`,
-            '@type': 'SoftwareApplication',
-            name: img,
-            url: `${DOCKER_HUB_URL}/${repo}`,
-        };
-    });
+    return dockerImages.map(({ image, tag, reference, digest }) => ({
+        '@id': `${DOCKER_HUB_URL}/${image}`,
+        '@type': 'SoftwareApplication',
+        name: reference,
+        version: tag,
+        ...(digest && { identifier: digest }),
+        url: `${DOCKER_HUB_URL}/${image}`,
+    }));
 }
 
-/** Names and descriptions of the execution support files, by file name. */
-const SINGULARITY_FILE_INFO = {
+/** Names and descriptions of the files that run the workflow, by file name. */
+const runFileInfo = (resultsDir) => ({
     'run_workflow.sh': {
         name: 'Workflow run script',
-        description: 'Run the workflow using Toil (toil-cwl-runner) with Singularity/Apptainer containers',
+        description: `Prepares what the workflow needs on the first run (Python, Toil ${TESTED_TOIL_VERSION} and the tool images) and runs it with Toil on a Slurm cluster, the tools in Singularity/Apptainer containers. The results are written to the folder "${resultsDir}"; a path that does not start with / is inside the unpacked crate.`,
     },
-    'slurm.sh': {
-        name: 'SLURM job script',
-        description: 'Launch the Toil leader under SLURM with native per-step batch job distribution',
+    'toil-constraints.txt': {
+        name: 'Toil installation constraints',
+        description: `The versions of the Python packages that run_workflow.sh installs Toil ${TESTED_TOIL_VERSION} with`,
+        encodingFormat: 'text/plain',
     },
-    'pbs.sh': {
-        name: 'PBS/Torque job script',
-        description: 'Launch the Toil leader under PBS/Torque with native per-step batch job distribution',
-    },
-    'sge.sh': {
-        name: 'SGE/UGE job script',
-        description: 'Launch the Toil leader under SGE/UGE with native per-step batch job distribution',
-    },
-};
+});
 
-/** Build entities for support files (README, summary, prefetch and run scripts). */
-function buildSupportEntities(singularityFiles) {
+/** Build entities for support files (README, summary, run script and what it installs with). */
+function buildSupportEntities(runFiles, resultsDir) {
     const entities = [
         {
             '@id': 'README.md',
@@ -128,7 +154,8 @@ function buildSupportEntities(singularityFiles) {
             '@id': 'workflow_summary.md',
             '@type': 'File',
             name: 'Workflow summary',
-            description: 'Human-readable summary of workflow nodes, parameters, and edges',
+            description:
+                'Human-readable summary of the workflow: its nodes with their parameters, images and resources, the edges, and how it is set up to run',
             encodingFormat: 'text/markdown',
         },
     ];
@@ -141,8 +168,9 @@ function buildSupportEntities(singularityFiles) {
             'Directory for supplementary files needed by the workflow at runtime. Provided at the convenience for the user to organize their supplementary files',
     });
 
-    for (const file of singularityFiles) {
-        entities.push({ '@id': file, '@type': 'File', ...(SINGULARITY_FILE_INFO[file] || { name: file }) });
+    const info = runFileInfo(resultsDir);
+    for (const file of runFiles) {
+        entities.push({ '@id': file, '@type': 'File', ...(info[file] || { name: file }) });
     }
 
     return entities;
@@ -199,9 +227,11 @@ function buildBIDSEntities() {
  * @param {string} params.jobTemplatePath   - e.g. "workflows/my_pipeline_job.yml"
  * @param {string[]} params.toolCWLPaths    - e.g. ["cwl/fsl/bet.cwl", ...]
  * @param {Object}  params.toolMetadata     - { [cwlPath]: { fullName, docUrl } }
- * @param {string[]} params.dockerImages    - e.g. ["brainlife/fsl:6.0.5", ...]
- * @param {string[]} params.singularityFiles - e.g. ["run_workflow.sh", ...]
+ * @param {Object[]} params.dockerImages    - the images the crate names, each as `imageReference` returns it
+ * @param {string[]} params.runFiles        - e.g. ["run_workflow.sh", "toil-constraints.txt"]
  * @param {boolean} params.hasBIDS          - Whether BIDS integration is enabled
+ * @param {boolean} params.hasWorkspace     - Whether the crate carries nibuild_workspace.json
+ * @param {Object}  params.execution        - the workspace's execution settings (the results folder is read from them)
  * @returns {string} JSON string for ro-crate-metadata.json
  */
 export function buildROCrateMetadata({
@@ -211,19 +241,22 @@ export function buildROCrateMetadata({
     toolCWLPaths,
     toolMetadata,
     dockerImages,
-    singularityFiles = [],
+    runFiles = [],
     hasBIDS = false,
     hasSnapshot = false,
+    hasWorkspace = false,
+    execution = null,
     bidsFiles = hasBIDS ? ['bids_query.json'] : [],
     standardTemplates = [],
 }) {
     const hasPart = [
         { '@id': mainWorkflowPath },
         { '@id': jobTemplatePath },
+        ...(hasWorkspace ? [{ '@id': 'nibuild_workspace.json' }] : []),
         ...(hasSnapshot ? [{ '@id': 'nibuild-workflow.json' }] : []),
         { '@id': 'README.md' },
         { '@id': 'workflow_summary.md' },
-        ...singularityFiles.map((f) => ({ '@id': f })),
+        ...runFiles.map((f) => ({ '@id': f })),
         ...toolCWLPaths.map((p) => ({ '@id': p })),
         { '@id': 'additional_inputs/' },
         ...standardTemplates.map((tpl) => ({ '@id': `additional_inputs/${tpl.filename}` })),
@@ -233,6 +266,18 @@ export function buildROCrateMetadata({
 
     const graph = [
         ...buildRootEntities(workflowName, mainWorkflowPath, hasPart),
+        ...(hasWorkspace
+            ? [
+                  {
+                      '@id': 'nibuild_workspace.json',
+                      '@type': 'File',
+                      name: 'Editable niBuild workspace',
+                      description:
+                          'The workflow as niBuild edits it: the canvas, the settings of every node and the execution settings. niBuild reads this file when the crate is uploaded, and opens the workflow from it.',
+                      encodingFormat: 'application/json',
+                  },
+              ]
+            : []),
         ...(hasSnapshot
             ? [
                   {
@@ -246,7 +291,8 @@ export function buildROCrateMetadata({
         ...buildWorkflowEntity(workflowName, mainWorkflowPath, jobTemplatePath),
         ...buildToolEntities(toolCWLPaths, toolMetadata),
         ...buildDockerEntities(dockerImages),
-        ...buildSupportEntities(singularityFiles),
+        ...RUNNER_REQUIREMENTS,
+        ...buildSupportEntities(runFiles, runScriptSections(execution).resultsDirText),
         ...buildStandardTemplateEntities(standardTemplates),
         ...(hasBIDS ? buildBIDSEntities() : []),
         ...bidsFiles

@@ -1,6 +1,7 @@
 import { bidsSelectionPort, getToolIO } from '../utils/edgeMappingUtils.js';
 import { getTemplateById } from '../data/standardTemplates.js';
 import { convertLegacyPipelineGraph } from '../utils/legacyPipelines.js';
+import { normalizeResources } from '../utils/executionSettings.js';
 import { CATALOG_VERSION } from './version.js';
 
 export function failure(code, message, status = 422, issues = []) {
@@ -18,7 +19,19 @@ const settings = [
     'expressions',
     'operationOrder',
     'linkMergeOverrides',
+    'resources',
 ];
+/**
+ * A tool node's `resources` as a graph holds them: the cores and memory that
+ * can be used, as numbers, and no `resources` at all when there are none. The
+ * canvas can hold a value that is still being typed, which is left out here.
+ * A request is checked before it gets this far (executionIssues.js).
+ */
+export function keepUsableResources(node) {
+    const resources = normalizeResources(node.resources);
+    if (Object.keys(resources).length > 0) node.resources = resources;
+    else delete node.resources;
+}
 export function uniqueId(prefix, taken) {
     let id = prefix,
         i = 1;
@@ -52,7 +65,10 @@ export function normalizeGraph(input = emptyGraph()) {
     ensureIds(edges, 'edge');
     if (outputs !== null && nodes.some((n) => n.kind === 'output'))
         throw graphError('A graph with an Output node stores its selections on that node.');
-    for (const n of nodes) if (n.kind === 'custom') n.graph = normalizeGraph(n.graph);
+    for (const n of nodes) {
+        if (n.kind === 'custom') n.graph = normalizeGraph(n.graph);
+        else if (n.kind === 'tool') keepUsableResources(n);
+    }
     return { nodes, edges, outputs };
 }
 

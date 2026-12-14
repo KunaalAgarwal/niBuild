@@ -17,6 +17,11 @@ export function canonicalJSON(value) {
     );
 }
 
+// A revision records the workflow's execution settings as `execution`, {} when
+// none are set. A revision that was stored before they were recorded has no
+// such key: it says nothing about them, which is not the same as none set.
+const settingsOf = (snapshot) => canonicalJSON(snapshot.execution ?? {});
+
 function requestValue(request) {
     return new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
@@ -102,6 +107,9 @@ export function createRevisionStore(databaseName = 'niBuild-authoring-v1') {
                         ...snapshot,
                         workflow: { ...snapshot.workflow, builderVersion: saved.workflow.builderVersion },
                     };
+                    // The same request made again of a revision that predates the settings.
+                    if (!Object.hasOwn(saved, 'execution') && settingsOf(initial) === settingsOf({}))
+                        delete initial.execution;
                     if ((creator?.owner ?? null) !== owner || canonicalJSON(saved) !== canonicalJSON(initial))
                         throw authoringError('WORKFLOW_EXISTS', 'A different workflow already uses this ID.', 409);
                 }
@@ -140,10 +148,11 @@ export function createRevisionStore(databaseName = 'niBuild-authoring-v1') {
             if (
                 updated.name !== head.name ||
                 updated.notes !== head.notes ||
-                canonicalJSON(updated.graph) !== canonicalJSON(current.graph)
+                canonicalJSON(updated.graph) !== canonicalJSON(current.graph) ||
+                settingsOf(updated) !== settingsOf(current)
             ) {
                 const workflow = { ...head, name: updated.name, notes: updated.notes, revision: head.revision + 1 };
-                snapshot = { ...current, workflow, graph: updated.graph };
+                snapshot = { ...current, workflow, graph: updated.graph, execution: updated.execution ?? {} };
                 revisions.add(snapshot, [id, workflow.revision]);
                 heads.put(workflow, id);
             }

@@ -31,5 +31,15 @@ echo "── Verifying ${TOOL} outputs ──"
 TOOL_OUT="${OUT_DIR}/${TOOL}"
 
 verify_afni "${TOOL_OUT}/volreg+orig.HEAD"
+verify_afni_data "${TOOL_OUT}/volreg+orig.HEAD"
 verify_file_optional "${TOOL_OUT}/volreg.1D"
 verify_log "$TOOL"
+
+# ── Test 2: NIfTI output (the prefix names a .nii.gz file) ────────
+sed 's|^prefix: "volreg"$|prefix: "volreg_nii.nii.gz"|' "${JOB_DIR}/${TOOL}.yml" > "${JOB_DIR}/${TOOL}_nifti.yml"
+
+run_tool "${TOOL}_nifti" "${JOB_DIR}/${TOOL}_nifti.yml" "$CWL"
+
+echo "── Verifying ${TOOL}_nifti outputs ──"
+verify_nifti "${OUT_DIR}/${TOOL}_nifti/volreg_nii.nii.gz"
+verify_log "${TOOL}_nifti"

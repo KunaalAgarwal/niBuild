@@ -10,6 +10,9 @@ hints:
   DockerRequirement:
     dockerPull: fnndsc/ants:latest
 
+requirements:
+  InlineJavascriptRequirement: {}
+
 stdout: antsRegistrationSyN.log
 stderr: antsRegistrationSyN.log
 
@@ -63,19 +66,22 @@ inputs:
     label: Use histogram matching
     inputBinding:
       prefix: -j
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   reproducible:
     type: ['null', boolean]
     label: Enable reproducible mode with fixed random seed
     inputBinding:
       prefix: -y
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   collapse_transforms:
     type: ['null', boolean]
     label: Collapse output transforms
+    doc: |
+      On by default in the tool. Set to false to keep the transforms separate (-z 0):
+      affine_transform is then empty and linear_transforms lists one file per stage.
     inputBinding:
       prefix: -z
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   warped_image:
@@ -86,18 +92,26 @@ outputs:
     type: ['null', File]
     outputBinding:
       glob: $(inputs.output_prefix)InverseWarped.nii.gz
+  # With collapsed transforms (the default) the linear part is one file,
+  # <prefix>0GenericAffine.mat. With collapse_transforms off each stage writes
+  # its own file (0DerivedInitialMovingTranslation.mat, 1Rigid.mat, 2Affine.mat)
+  # and the warp is numbered after them.
   affine_transform:
-    type: File
+    type: ['null', File]
     outputBinding:
       glob: $(inputs.output_prefix)0GenericAffine.mat
+  linear_transforms:
+    type: File[]
+    outputBinding:
+      glob: $(inputs.output_prefix)[0-9]*.mat
   warp_field:
     type: ['null', File]
     outputBinding:
-      glob: $(inputs.output_prefix)1Warp.nii.gz
+      glob: $(inputs.output_prefix)[0-9]Warp.nii.gz
   inverse_warp_field:
     type: ['null', File]
     outputBinding:
-      glob: $(inputs.output_prefix)1InverseWarp.nii.gz
+      glob: $(inputs.output_prefix)[0-9]InverseWarp.nii.gz
   log:
     type: File
     outputBinding:

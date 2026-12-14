@@ -61,6 +61,15 @@ inputs:
     inputBinding:
       prefix: -approx-neighborhood
       position: 8
+  winding:
+    type:
+      - 'null'
+      - type: enum
+        symbols: [EVEN_ODD, NEGATIVE, NONZERO, NORMALS]
+    label: Winding method for the inside-surface test (default EVEN_ODD)
+    inputBinding:
+      prefix: -winding
+      position: 9
 
 outputs:
   output_file:

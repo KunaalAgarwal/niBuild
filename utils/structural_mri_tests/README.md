@@ -144,3 +144,7 @@ The test verifies that the subject output directory is created with expected sub
 | `ANTS_TEST_RES_MM` | `6` | ANTs test image resolution in mm |
 | `ANTS_NUM_THREADS` | `1` | ANTs thread count |
 | `CWLTOOL_BIN` | `cwltool` | Path to cwltool binary |
+| `CONTAINER_ENGINE` | `docker` | `docker` or `singularity` (Apptainer): the engine for cwltool and the helper commands |
+| `CWL_SINGULARITY_CACHE` | `~/.cache/nibuild/singularity_images` | Folder of the `.sif` images, with `CONTAINER_ENGINE=singularity` |
+| `RECON_ALL_QUICK_ONLY` | *(empty)* | `1` stops `test_recon-all.sh` after its quick case, before the full run (6 to 24 hours) |
+| `MRIS_EXPAND_QUICK_ONLY` | *(empty)* | `1` skips the 8-minute thickness case of `test_mris_expand.sh` |

@@ -119,6 +119,8 @@ inputs:
     label: Suppress informational messages
     inputBinding: {prefix: -quiet}
 
+# An AFNI-format output is <name>+orig.HEAD (or +tlrc.HEAD) with its data in
+# <name>+orig.BRIK, collected as a secondary file.
 outputs:
   filtered:
     type: File
@@ -127,8 +129,8 @@ outputs:
         - $(inputs.prefix)_LFF+orig.HEAD
         - $(inputs.prefix)_LFF+tlrc.HEAD
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   alff:
     type: ['null', File]
     outputBinding:
@@ -136,8 +138,8 @@ outputs:
         - $(inputs.prefix)_ALFF+orig.HEAD
         - $(inputs.prefix)_ALFF+tlrc.HEAD
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   falff:
     type: ['null', File]
     outputBinding:
@@ -145,8 +147,8 @@ outputs:
         - $(inputs.prefix)_fALFF+orig.HEAD
         - $(inputs.prefix)_fALFF+tlrc.HEAD
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   rsfa:
     type: ['null', File]
     outputBinding:
@@ -154,8 +156,8 @@ outputs:
         - $(inputs.prefix)_RSFA+orig.HEAD
         - $(inputs.prefix)_RSFA+tlrc.HEAD
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

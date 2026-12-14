@@ -44,6 +44,12 @@ inputs:
     inputBinding:
       prefix: -enclosing
       position: 4
+  cubic:
+    type: ['null', boolean]
+    label: Use cubic splines
+    inputBinding:
+      prefix: -cubic
+      position: 4
 
   # Ribbon-constrained mapping
   ribbon_inner_surf:
@@ -58,8 +64,8 @@ inputs:
     inputBinding:
       position: 5
   ribbon_volume_roi:
-    type: ['null', string]
-    label: Output volume ROI for ribbon-constrained mapping
+    type: ['null', File]
+    label: Volume ROI that limits the voxels used (ribbon-constrained mapping)
     inputBinding:
       prefix: -volume-roi
       position: 6
@@ -74,7 +80,7 @@ inputs:
     type: ['null', string]
     label: Select a single subvolume by number or name
     inputBinding:
-      prefix: -subvol
+      prefix: -subvol-select
       position: 8
 
 outputs:
@@ -82,10 +88,6 @@ outputs:
     type: File
     outputBinding:
       glob: $(inputs.metric_out)
-  ribbon_roi_file:
-    type: ['null', File]
-    outputBinding:
-      glob: $(inputs.ribbon_volume_roi)
   log:
     type: File
     outputBinding:

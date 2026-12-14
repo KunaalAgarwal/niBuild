@@ -1,4 +1,9 @@
-import { buildCWLWorkflowObject, buildJobTemplate, mergeOutputSelections } from '../hooks/buildWorkflow.js';
+import {
+    buildCWLWorkflowObject,
+    buildJobTemplate,
+    mergeOutputSelections,
+    withExportedImages,
+} from '../hooks/buildWorkflow.js';
 import { getTemplateById } from '../data/standardTemplates.js';
 import { takesArray } from '../utils/parameterSchema.js';
 import { dockerTagFor, pickedDockerTag } from '../utils/cwlConstants.js';
@@ -377,7 +382,10 @@ function checkCompiledWires(plan, build, issues) {
         }
     }
 }
-function result(snapshot) {
+// `imageDigests`, when given, is a table that turns image tags into builds
+// (src/utils/imageDigests.js). The compiled workflow then names each image the way
+// a crate exported with that table does. Without a table the images keep their tags.
+function result(snapshot, { imageDigests } = {}) {
     const { workflowId, revision, catalogVersion, builderVersion } = snapshot.workflow;
     const plan = flatten(snapshot.graph, catalogVersion),
         issues = plan.issues;
@@ -445,7 +453,9 @@ function result(snapshot) {
     if (!issues.some((i) => i.severity === 'error')) {
         try {
             const { inputBindings, directoryTargets } = planBindings(plan);
-            build = buildCWLWorkflowObject(plan.canvasGraph);
+            // The revision's execution settings give the steps their default cores and
+            // memory, as the workspace's do in the editor (each node carries its own).
+            build = buildCWLWorkflowObject({ ...plan.canvasGraph, execution: snapshot.execution });
             patchDirectories(build, plan, directoryTargets);
             checkCompiledWires(plan, build, issues);
             const { wf, jobDefaults, cwlDefaultKeys } = build;
@@ -465,7 +475,8 @@ function result(snapshot) {
                 ...base,
                 builderVersion,
                 catalogVersion,
-                cwl: wf,
+                // `build.wf`, from which a crate is made, keeps the tags in either case.
+                cwl: imageDigests ? withExportedImages(wf, build.stepImages, imageDigests) : wf,
                 jobTemplate: buildJobTemplate(wf, jobDefaults, cwlDefaultKeys),
                 stepIds,
                 inputBindings,
@@ -483,13 +494,13 @@ function result(snapshot) {
     };
 }
 export const validateWorkflow = (snapshot) => result(snapshot).validation;
-export function prepareCompilation(snapshot) {
-    const r = result(snapshot);
+export function prepareCompilation(snapshot, options) {
+    const r = result(snapshot, options);
     if (!r.validation.valid)
         throw failure('VALIDATION_FAILED', 'Workflow validation failed.', 422, r.validation.issues);
     return r;
 }
-export const compileWorkflow = (snapshot) => prepareCompilation(snapshot).compilation;
+export const compileWorkflow = (snapshot, options) => prepareCompilation(snapshot, options).compilation;
 
 export function getNodePorts(snapshot, nodeId) {
     const ports = instancePorts(snapshot, nodeId);

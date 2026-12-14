@@ -1,11 +1,14 @@
-import { applyEdits, fromCanvasGraph, normalizeGraph, toCanvasGraph } from './domain.js';
+import { applyEdits, checkGraphResources, fromCanvasGraph, normalizeGraph, toCanvasGraph } from './domain.js';
 import { BUILDER_VERSION, CATALOG_VERSION } from './version.js';
 import { authoringError, canonicalJSON, createRevisionStore } from './revisionStore.js';
 import { serializeEdges, serializeNodes } from '../utils/workflowDiff.js';
+import { executionToSave, normalizeExecution } from '../utils/executionSettings.js';
 
-function initialSnapshot({ workflowId, name, notes = '', kind = 'workflow', catalogVersion, graph }) {
+// A revision holds the workflow's execution settings beside its graph: the
+// ones that can be used, {} when none are set.
+function initialSnapshot({ workflowId, name, notes = '', kind = 'workflow', catalogVersion, graph, execution }) {
     const workflow = { workflowId, name, notes, kind, catalogVersion, builderVersion: BUILDER_VERSION, revision: 1 };
-    return { schemaVersion: 1, workflow, graph: normalizeGraph(graph) };
+    return { schemaVersion: 1, workflow, graph: normalizeGraph(graph), execution: normalizeExecution(execution) };
 }
 
 export function currentVersions(workflow) {
@@ -17,7 +20,53 @@ function readCanvas(workspace) {
         name: workspace.name || 'Untitled workflow',
         notes: workspace.authoringNotes || '',
         graph: fromCanvasGraph(workspace),
+        // What the Execution tab holds that can be used. A value still being typed is not recorded.
+        execution: normalizeExecution(workspace.execution),
     };
+}
+
+// Revisions stored before execution settings were recorded have no `execution`
+// and no node of theirs has `resources`. Such a revision says nothing about
+// either, so what the editor holds stays: the step resources are written onto
+// the nodes that the revision and the canvas share (same id and tool, also
+// inside a custom node), and the workspace keeps its settings. The next
+// revision then records both.
+function withEditorResources(graph, previous) {
+    if (!previous?.nodes?.length) return graph;
+    let held;
+    try {
+        held = fromCanvasGraph({ nodes: previous.nodes, edges: [] }).nodes;
+    } catch {
+        return graph;
+    }
+    const carry = (nodes, editorNodes) => {
+        const byId = new Map(editorNodes.map((n) => [n.id, n]));
+        return nodes.map((node) => {
+            const own = byId.get(node.id);
+            if (own?.kind !== node.kind) return node;
+            if (node.kind === 'custom')
+                return { ...node, graph: { ...node.graph, nodes: carry(node.graph.nodes, own.graph.nodes) } };
+            const same = node.kind === 'tool' && own.toolId === node.toolId;
+            return same && own.resources ? { ...node, resources: own.resources } : node;
+        });
+    };
+    return { ...graph, nodes: carry(graph.nodes, held) };
+}
+const withoutResources = (graph) => ({
+    ...graph,
+    nodes: graph.nodes.map(({ resources: _resources, ...node }) =>
+        node.kind === 'custom' ? { ...node, graph: withoutResources(node.graph) } : node,
+    ),
+});
+
+// Whether the canvas of `workspace` reads as `graph` does.
+function showsGraph(workspace, graph) {
+    if (!workspace?.nodes) return false;
+    try {
+        return canonicalJSON(fromCanvasGraph(workspace)) === canonicalJSON(graph);
+    } catch {
+        return false;
+    }
 }
 
 // How a revision would record one canvas node, or null when it cannot be read.
@@ -39,8 +88,8 @@ function readNode(node) {
  *
  * A revision stored while fMRIPrep could expand into its steps holds those
  * steps, and they read as one node (utils/legacyPipelines.js). The revision
- * has no node of that id: the parameters and notes of the pipeline node were
- * only recorded on the canvas, so they are taken from there.
+ * has no node of that id: the parameters, notes and step resources of the
+ * pipeline node were only recorded on the canvas, so they are taken from there.
  */
 export function keepCanvasOnlyFields(canvas, snapshotGraph, previous) {
     if (!previous?.nodes?.length) return canvas;
@@ -52,8 +101,8 @@ export function keepCanvasOnlyFields(canvas, snapshotGraph, previous) {
         if (old?.data && record && readNode(old) === canonicalJSON(record)) return old;
         const kept = !record && old && (old.data ?? old);
         if (kept?.label !== node.data.label) return node;
-        const { parameters = node.data.parameters, notes = node.data.notes } = kept;
-        return { ...node, data: { ...node.data, parameters, notes } };
+        const { parameters = node.data.parameters, notes = node.data.notes, resources } = kept;
+        return { ...node, data: { ...node.data, parameters, notes, ...(resources !== undefined && { resources }) } };
     });
     return { ...canvas, nodes };
 }
@@ -76,16 +125,37 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
     // from it brings back what that edit removed.
     const canvasOf = (slot) => slot?.durable?.canvas ?? slot?.workspace;
 
+    // Writes a revision to the editor. `install` gets, last, what the revision
+    // records besides the graph: { execution } with the settings to show
+    // (undefined when none are set), or {} for a revision that predates them.
+    //
+    // A revision that changed the settings, the name or the notes leaves the graph
+    // as the canvas on screen holds it. `install` then gets the nodes and edges of
+    // that canvas, the same arrays, so that the editor has nothing to draw again
+    // and keeps its undo steps.
     function project(slot, snapshot, create = false, previous = canvasOf(slot)) {
-        const canvas = keepCanvasOnlyFields(toCanvasGraph(snapshot.graph), snapshot.graph, previous);
+        const recorded = Object.hasOwn(snapshot, 'execution');
+        const graph = recorded ? snapshot.graph : withEditorResources(snapshot.graph, previous);
+        const built = keepCanvasOnlyFields(toCanvasGraph(graph), graph, previous);
         const { name, notes, revision } = snapshot.workflow;
+        const onScreen = !create && !slot.libraryOnly && showsGraph(slot.workspace, fromCanvasGraph(built));
+        const canvas = onScreen ? { nodes: slot.workspace.nodes, edges: slot.workspace.edges } : built;
         const view = slot.libraryOnly
             ? { nodes: serializeNodes(canvas.nodes), edges: serializeEdges(canvas.edges) }
             : canvas;
-        slot.signature = canonicalJSON({ graph: fromCanvasGraph(view), name, notes });
+        // The signature is that of the revision. Where the editor kept settings or
+        // resources of its own, the canvas reads differently and they are committed.
+        const shown = fromCanvasGraph(view);
+        slot.signature = canonicalJSON({
+            graph: recorded ? shown : withoutResources(shown),
+            name,
+            notes,
+            execution: normalizeExecution(snapshot.execution),
+        });
         slot.durable = { signature: slot.signature, canvas: view };
         slot.base = Promise.resolve(revision);
-        install(snapshot.workflow, canvas, create, slot.libraryOnly);
+        const settings = recorded ? { execution: executionToSave(snapshot.execution) } : {};
+        install(snapshot.workflow, canvas, create, slot.libraryOnly, settings);
     }
 
     function newSlot() {
@@ -154,6 +224,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                 previous.edges === ws.edges &&
                 previous.name === ws.name &&
                 previous.authoringNotes === ws.authoringNotes &&
+                previous.execution === ws.execution &&
                 Boolean(previous.libraryOnly) === Boolean(ws.libraryOnly)
             )
                 continue;
@@ -186,7 +257,8 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                     // Reopen durable data after a reload, even if the legacy localStorage
                     // debounce never ran. An edit made during hydration retains its old base.
                     const { name, notes } = snapshot.workflow;
-                    const same = canonicalJSON({ name, notes, graph: snapshot.graph }) === signature;
+                    const execution = normalizeExecution(snapshot.execution);
+                    const same = canonicalJSON({ name, notes, graph: snapshot.graph, execution }) === signature;
                     if (!same || !currentVersions(snapshot.workflow)) {
                         if (slot.epoch === epoch && !slot.closed) project(slot, snapshot);
                         else
@@ -202,6 +274,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
                 const operations = [
                     { op: 'replace_graph', graph: content.graph },
                     { op: 'set_metadata', name: content.name, notes: content.notes },
+                    { op: 'set_execution', execution: content.execution },
                 ];
                 const { snapshot } = await store.commit(
                     ws.id,
@@ -267,9 +340,14 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
             await slot.pending;
             if (slot.error && revision === undefined) throw slot.error;
         }
-        // A revision stored while fMRIPrep was a pipeline node is served as it would be written now.
+        // A revision stored while fMRIPrep was a pipeline node is served as it would be written now,
+        // and one stored before execution settings were recorded as having none.
         const snapshot = await store.get(workflowId, revision);
-        return { ...snapshot, graph: normalizeGraph(snapshot.graph) };
+        return {
+            ...snapshot,
+            graph: normalizeGraph(snapshot.graph),
+            execution: normalizeExecution(snapshot.execution),
+        };
     }
 
     async function applyWorkflowEdits({ workflowId, ...payload }, { signal } = {}) {
@@ -297,6 +375,7 @@ export function createBrowserWorkspaces({ install, warn, store = createRevisionS
     // `canvasFrom` names an open workflow that holds the same graph, as when one is
     // copied: the new canvas takes from it what a revision does not record.
     async function createWorkflow(args, { signal, owner, onCreated, canvasFrom } = {}) {
+        checkGraphResources(args.graph, '/graph');
         const snapshot = initialSnapshot(args);
         const existing = slots.get(args.workflowId);
         if (existing) {

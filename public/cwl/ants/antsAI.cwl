@@ -52,11 +52,11 @@ inputs:
   # Search parameters
   search_factor:
     type: ['null', string]
-    label: "Search factor (e.g., 15,0.1 or 20,0.12,3)"
+    label: "Search factor in degrees (e.g., 20 or [20,1.0])"
     inputBinding: {prefix: -s}
   convergence:
     type: ['null', string]
-    label: "Convergence (e.g., 10,1e-6,10)"
+    label: "Convergence (e.g., 10 or [10,1e-6,10])"
     inputBinding: {prefix: -c}
   principal_axes:
     type: ['null', string]
@@ -64,16 +64,37 @@ inputs:
     inputBinding: {prefix: -p}
   local_search:
     type: ['null', string]
-    label: "Local search grid (e.g., [0.05,4x4x4])"
+    label: "Translation search grid in mm (e.g., [25,0x0x0])"
     inputBinding: {prefix: -g}
 
+  # Masks limit the voxels the metric uses: -x fixedMask or -x [fixedMask,movingMask]
+  fixed_mask:
+    type: ['null', File]
+    label: Mask for the fixed image
+  moving_mask:
+    type: ['null', File]
+    label: Mask for the moving image (needs a fixed mask too)
+
   # Optional
+  random_seed:
+    type: ['null', int]
+    label: Fixed seed for random number generation (0 uses the system time)
+    inputBinding: {prefix: --random-seed}
   verbose:
     type: ['null', boolean]
     label: Enable verbose output
     inputBinding:
       prefix: -v
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
+
+arguments:
+  - prefix: -x
+    valueFrom: |
+      ${
+        if (!inputs.fixed_mask) return null;
+        if (!inputs.moving_mask) return inputs.fixed_mask.path;
+        return "[" + inputs.fixed_mask.path + "," + inputs.moving_mask.path + "]";
+      }
 
 outputs:
   output_transform_file:

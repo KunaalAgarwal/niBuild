@@ -12,12 +12,16 @@ hints:
     dockerPull: freesurfer/freesurfer:7.4.1
 
 requirements:
+  InlineJavascriptRequirement: {}
   EnvVarRequirement:
     envDef:
       - envName: SUBJECTS_DIR
         envValue: $(inputs.subjects_dir.path)
       - envName: FS_LICENSE
         envValue: $(inputs.fs_license.path)
+      # lta_convert refuses to write an FSL matrix (out_fsl) without this
+      - envName: FSLOUTPUTTYPE
+        envValue: NIFTI_GZ
 
 stdout: lta_convert.log
 stderr: lta_convert.log
@@ -36,6 +40,15 @@ inputs:
     label: Input LTA transform file
     inputBinding:
       prefix: --inlta
+  identity:
+    type: ['null', boolean]
+    label: Start from the identity transform instead of an input file
+    doc: |
+      Passes --inlta identity.nofile. Give src and trg: the result is the identity
+      transform between those two image geometries.
+    inputBinding:
+      prefix: --inlta
+      valueFrom: '$(self ? "identity.nofile" : null)'
   in_fsl:
     type: ['null', File]
     label: Input FSL-style matrix file

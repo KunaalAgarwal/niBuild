@@ -51,6 +51,7 @@ run_test "${SCRIPT_DIR}/test_antsAtroposN4.sh" "$@"
 run_test "${SCRIPT_DIR}/test_antsRegistration.sh" "$@"
 run_test "${SCRIPT_DIR}/test_antsRegistrationSyN.sh" "$@"
 run_test "${SCRIPT_DIR}/test_antsRegistrationSyNQuick.sh" "$@"
+run_test "${SCRIPT_DIR}/test_antsAI.sh" "$@"
 run_test "${SCRIPT_DIR}/../utils_tests/test_LabelGeometryMeasures.sh" "$@"
 
 # FreeSurfer
@@ -65,6 +66,14 @@ run_test "${SCRIPT_DIR}/test_mris_anatomical_stats.sh" "$@"
 run_test "${SCRIPT_DIR}/test_mri_segstats.sh" "$@"
 run_test "${SCRIPT_DIR}/test_aparcstats2table.sh" "$@"
 run_test "${SCRIPT_DIR}/test_asegstats2table.sh" "$@"
+run_test "${SCRIPT_DIR}/test_mri_vol2vol.sh" "$@"
+run_test "${SCRIPT_DIR}/test_lta_convert.sh" "$@"
+run_test "${SCRIPT_DIR}/test_mri_coreg.sh" "$@"
+run_test "${SCRIPT_DIR}/test_mri_robust_register.sh" "$@"
+run_test "${SCRIPT_DIR}/test_mri_robust_template.sh" "$@"
+run_test "${SCRIPT_DIR}/test_mris_convert.sh" "$@"
+# About 10 minutes; MRIS_EXPAND_QUICK_ONLY=1 leaves out the 8-minute thickness case.
+run_test "${SCRIPT_DIR}/test_mris_expand.sh" "$@"
 
 # AFNI
 run_test "${SCRIPT_DIR}/test_3dSkullStrip.sh" "$@"

@@ -34,6 +34,7 @@ echo "── Verifying ${TOOL} outputs ──"
 TOOL_OUT="${OUT_DIR}/${TOOL}"
 
 verify_afni "${TOOL_OUT}/rsfc_LFF+orig.HEAD"
+verify_afni_data "${TOOL_OUT}/rsfc_LFF+orig.HEAD"
 verify_afni_optional "${TOOL_OUT}/rsfc_ALFF+orig.HEAD"
 verify_afni_optional "${TOOL_OUT}/rsfc_fALFF+orig.HEAD"
 verify_afni_optional "${TOOL_OUT}/rsfc_RSFA+orig.HEAD"

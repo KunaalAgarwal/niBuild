@@ -43,6 +43,7 @@ found_al=0
 for f in "${TOOL_OUT}"/*_al+orig.HEAD "${TOOL_OUT}"/*_al.nii*; do
   [[ -f "$f" ]] || continue
   verify_afni "$f"
+  [[ "$f" != *.HEAD ]] || verify_afni_data "$f"
   found_al=1
   break
 done

@@ -40,31 +40,50 @@ inputs:
     label: Metric file for variable
     inputBinding:
       position: 4
+  # -column and -repeat are options of the -var they follow
+  var_column:
+    type: ['null', string]
+    label: Use a single column of the variable's metric (number or name)
+    inputBinding:
+      prefix: -column
+      position: 5
+  var_repeat:
+    type: ['null', boolean]
+    label: Reuse the variable's single column for every column of the calculation
+    inputBinding:
+      prefix: -repeat
+      position: 6
 
   var2_name:
     type: ['null', string]
     label: Second variable name
     inputBinding:
       prefix: -var
-      position: 5
+      position: 7
   var2_metric:
     type: ['null', File]
     label: Metric file for second variable
     inputBinding:
-      position: 6
+      position: 8
+  var2_column:
+    type: ['null', string]
+    label: Use a single column of the second variable's metric (number or name)
+    inputBinding:
+      prefix: -column
+      position: 9
+  var2_repeat:
+    type: ['null', boolean]
+    label: Reuse the second variable's single column for every column of the calculation
+    inputBinding:
+      prefix: -repeat
+      position: 10
 
   fixnan:
     type: ['null', float]
     label: Replace NaN results with this value
     inputBinding:
       prefix: -fixnan
-      position: 7
-  column:
-    type: ['null', string]
-    label: Select a single column by number or name
-    inputBinding:
-      prefix: -select
-      position: 8
+      position: 11
 
 outputs:
   output:

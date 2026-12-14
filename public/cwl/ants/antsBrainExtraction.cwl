@@ -10,6 +10,9 @@ hints:
   DockerRequirement:
     dockerPull: fnndsc/ants:latest
 
+requirements:
+  InlineJavascriptRequirement: {}
+
 stdout: antsBrainExtraction.log
 stderr: antsBrainExtraction.log
 
@@ -45,7 +48,7 @@ inputs:
     label: Keep temporary files
     inputBinding:
       prefix: -k
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   image_suffix:
     type: ['null', string]
     label: Output image file suffix (e.g., nii.gz)
@@ -63,13 +66,14 @@ inputs:
     label: Use single floating point precision
     inputBinding:
       prefix: -q
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   use_random_seeding:
     type: ['null', boolean]
     label: Use random seeding
+    doc: On by default in the tool. Set to false for a fixed random seed (-u 0).
     inputBinding:
       prefix: -u
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   brain_extracted:

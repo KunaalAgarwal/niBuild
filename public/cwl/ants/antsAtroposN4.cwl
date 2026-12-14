@@ -10,6 +10,9 @@ hints:
   DockerRequirement:
     dockerPull: fnndsc/ants:latest
 
+requirements:
+  InlineJavascriptRequirement: {}
+
 stdout: antsAtroposN4.log
 stderr: antsAtroposN4.log
 
@@ -79,7 +82,7 @@ inputs:
     label: Use Euclidean distance in distance prior
     inputBinding:
       prefix: -j
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   posterior_for_n4:
     type:
       - 'null'
@@ -100,13 +103,14 @@ inputs:
     label: Keep temporary files
     inputBinding:
       prefix: -k
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   use_random_seeding:
     type: ['null', boolean]
     label: Use random seeding
+    doc: On by default in the tool. Set to false for a fixed random seed (-u 0).
     inputBinding:
       prefix: -u
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   segmentation:

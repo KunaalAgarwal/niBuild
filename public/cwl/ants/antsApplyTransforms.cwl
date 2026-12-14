@@ -83,7 +83,7 @@ inputs:
     label: Enable verbose output
     inputBinding:
       prefix: -v
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 arguments:
   # One --transform per file: "file", or "[file,1]" where it is to be inverted.

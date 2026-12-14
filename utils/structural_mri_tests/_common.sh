@@ -79,18 +79,11 @@ setup_dirs() {
 
 # ── Docker helpers ─────────────────────────────────────────────────
 
-_docker_run() {
-  local image="$1"; shift
-  if [[ -n "$DOCKER_PLATFORM" ]]; then
-    docker run --rm --platform "$DOCKER_PLATFORM" \
-      -v "$ROOT_DIR":"$ROOT_DIR" -v "$SCRIPT_DIR":"$SCRIPT_DIR" \
-      -w "$ROOT_DIR" "$image" "$@"
-  else
-    docker run --rm \
-      -v "$ROOT_DIR":"$ROOT_DIR" -v "$SCRIPT_DIR":"$SCRIPT_DIR" \
-      -w "$ROOT_DIR" "$image" "$@"
-  fi
-}
+# The engine (CONTAINER_ENGINE=docker or singularity) lives in utils/_container.sh.
+# The docker_* names below are kept for the test scripts; they follow the engine.
+source "${ROOT_DIR}/utils/_container.sh"
+
+_docker_run() { container_run "$@"; }
 
 docker_fsl()  { _docker_run "$FSL_IMAGE"  "$@"; }
 docker_ants() {
@@ -458,7 +451,8 @@ verify_afni() {
   echo "  FOUND: ${bn} (${fsize} bytes)"
 
   local info
-  info="$(docker_afni 3dinfo -n4 -ad3 -space "$dset" 2>&1 | grep -v '^\*\*' || true)"
+  # Last line only: the image's start script and AFNI notices print before the result.
+  info="$(docker_afni 3dinfo -n4 -ad3 -space "$dset" 2>&1 | grep -v '^\*\*' | tail -n 1 || true)"
   echo "  3dinfo (${bn}): ${info}"
 
   local ni
@@ -479,6 +473,50 @@ verify_afni_optional() {
     return 0
   fi
   verify_afni "$dset"
+}
+
+# The data file of an AFNI header: <name>.BRIK (or .BRIK.gz) next to <name>.HEAD.
+verify_afni_data() {
+  local base="${1%.HEAD}"
+  if [[ -s "${base}.BRIK" || -s "${base}.BRIK.gz" ]]; then
+    echo "  FOUND: data file of $(basename "$base")"
+    return 0
+  fi
+  echo "  FAIL: MISSING: $(basename "$base").BRIK"
+  return 1
+}
+
+# check_range LABEL VALUE MIN MAX: fails unless MIN <= VALUE <= MAX.
+check_range() {
+  local label="$1" value="$2" lo="$3" hi="$4"
+  if awk -v v="$value" -v lo="$lo" -v hi="$hi" 'BEGIN { exit !(v != "" && v + 0 >= lo && v + 0 <= hi) }'; then
+    echo "  OK: ${label} = ${value} (expected ${lo} to ${hi})"
+    return 0
+  fi
+  echo "  FAIL: ${label} = ${value:-nothing} (expected ${lo} to ${hi})"
+  return 1
+}
+
+# check_equal LABEL VALUE EXPECTED: fails unless the two are the same text.
+check_equal() {
+  local label="$1" value="$2" expected="$3"
+  if [[ "$value" == "$expected" ]]; then
+    echo "  OK: ${label} = ${value}"
+    return 0
+  fi
+  echo "  FAIL: ${label} = ${value:-nothing} (expected ${expected})"
+  return 1
+}
+
+# check_less LABEL VALUE LIMIT: fails unless VALUE < LIMIT (both numbers).
+check_less() {
+  local label="$1" value="$2" limit="$3"
+  if awk -v v="$value" -v l="$limit" 'BEGIN { exit !(v != "" && l != "" && v + 0 < l + 0) }'; then
+    echo "  OK: ${label} = ${value} (below ${limit})"
+    return 0
+  fi
+  echo "  FAIL: ${label} = ${value:-nothing} (expected below ${limit:-nothing})"
+  return 1
 }
 
 verify_directory() {
@@ -731,6 +769,64 @@ prepare_freesurfer_data() {
   fi
 }
 
+# Small volumes for the FreeSurfer registration tests: bert's brain.mgz at 4 mm
+# (64 voxels per side), and a copy of it turned by 6 degrees and shifted by 3 mm,
+# so that a registration of the two has a known answer and runs in seconds.
+prepare_freesurfer_small_volumes() {
+  prepare_freesurfer_data
+  local d="${DERIVED_DIR}/fs_small"
+  mkdir -p "$d"
+
+  FS_SMALL_BRAIN="${d}/brain_ds.mgz"
+  FS_SMALL_BRAIN_MOVED="${d}/brain_ds_moved.mgz"
+  FS_IDENTITY_LTA="${d}/identity.lta"
+
+  if [[ ! -f "$FS_SMALL_BRAIN" ]]; then
+    echo "Creating small FreeSurfer test volumes..."
+    docker_fs mri_convert -ds 4 4 4 "${FS_SUBJECT_DIR}/mri/brain.mgz" "$FS_SMALL_BRAIN" \
+      > "${d}/prepare.log" 2>&1 || die "mri_convert failed (see ${d}/prepare.log)"
+  fi
+  if [[ ! -f "$FS_SMALL_BRAIN_MOVED" ]]; then
+    docker_fs mri_vol2vol --mov "$FS_SMALL_BRAIN" --targ "$FS_SMALL_BRAIN" --regheader \
+      --rot 0 0 6 --trans 3 0 0 --o "$FS_SMALL_BRAIN_MOVED" \
+      >> "${d}/prepare.log" 2>&1 || die "mri_vol2vol failed (see ${d}/prepare.log)"
+  fi
+  if [[ ! -f "$FS_IDENTITY_LTA" ]]; then
+    docker_fs lta_convert --inlta identity.nofile --src "$FS_SMALL_BRAIN_MOVED" --trg "$FS_SMALL_BRAIN" \
+      --outlta "$FS_IDENTITY_LTA" >> "${d}/prepare.log" 2>&1 || die "lta_convert failed (see ${d}/prepare.log)"
+  fi
+}
+
+# Mean absolute difference between two volumes on the same grid, with
+# FreeSurfer's mris_calc. Prints the number, or nothing when it could not be computed.
+fs_mean_abs_diff() {
+  local a="$1" b="$2"
+  local tmp="${DERIVED_DIR}/fs_small/diff_$$"
+  mkdir -p "${DERIVED_DIR}/fs_small"
+  { docker_fs mris_calc -o "${tmp}_sub.mgz" "$a" sub "$b" 2>&1 || true; } > "${tmp}.log"
+  { docker_fs mris_calc -o "${tmp}_abs.mgz" "${tmp}_sub.mgz" abs 2>&1 || true; } >> "${tmp}.log"
+  { docker_fs mris_calc "${tmp}_abs.mgz" mean 2>&1 || true; } \
+    | { grep -i 'mean' || true; } | { grep -oE '[0-9]+\.[0-9]+' || true; } | tail -n 1
+  rm -f "${tmp}_sub.mgz" "${tmp}_abs.mgz" "${tmp}.log"
+}
+
+# Size of a volume as mri_info prints it, for example "64 64 64 1".
+fs_volume_dims() {
+  { docker_fs mri_info --dim "$1" 2>&1 || true; } | { grep -E '^[0-9]+ [0-9]+ [0-9]+' || true; } | tail -n 1
+}
+
+# Number of vertices of a surface (FreeSurfer or GIFTI), from mris_info.
+fs_surface_vertices() {
+  # A FreeSurfer surface gives a "num vertices" line. A GIFTI surface gives a
+  # dump of its arrays instead: the size of the point array is the count.
+  { docker_fs mris_info "$1" 2>&1 || true; } | awk '
+    !n && /^num vertices/ { v = $0; gsub(/[^0-9]/, "", v); n = v }
+    /NIFTI_INTENT_POINTSET/ { pointset = 1 }
+    !n && pointset && /dims +=/ { v = $0; sub(/.*= */, "", v); sub(/,.*/, "", v); n = v }
+    END { if (n) print n }
+  '
+}
+
 prepare_afni_data() {
   prepare_fsl_data  # AFNI uses MNI152 T1 from FSL
 }
@@ -745,7 +841,7 @@ if ! command -v "$CWLTOOL_BIN" >/dev/null 2>&1; then
 fi
 
 require_cmd "$CWLTOOL_BIN"
-require_cmd docker
+require_cmd "$CONTAINER_ENGINE"
 require_cmd python3
 
 setup_dirs

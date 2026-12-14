@@ -3,6 +3,7 @@ import { useReducer, useCallback, useRef } from 'react';
 import { strandKey } from '../utils/radialMappings.js';
 import { useDebouncedStorage } from './useDebouncedStorage.js';
 import { convertLegacyPipelines } from '../utils/legacyPipelines.js';
+import { executionChanges } from '../utils/executionSettings.js';
 
 // Each workspace tracks one binding *per save kind*. This lets a single
 // workspace be the "live" editor for both a workflow entry and a custom-node
@@ -234,27 +235,41 @@ function restoreStructure(ws, snapshot) {
     return { nodes, edges };
 }
 
-function workspaceReducer(state, action) {
+// Exported for utils/authoring_tests/test_execution.mjs, which runs it without React.
+export function workspaceReducer(state, action) {
     switch (action.type) {
         case 'INSTALL_AUTHORING_SNAPSHOT': {
-            const { workflow, canvas, create } = action;
+            const { workflow, canvas, create, settings = {} } = action;
             const index = state.workspaces.findIndex((w) => w.id === workflow.workflowId);
             if (index < 0 && !create) return state;
             const previous = state.workspaces[index];
+            // The revision's execution settings replace the workspace's, which is how a
+            // change made by an agent reaches the Execution tab and the Changes tab. The
+            // workspace keeps its own object when it already holds these settings (with
+            // whatever is still being typed in the tab), and when the revision predates
+            // them (`settings` then has no `execution`).
+            const keepsExecution =
+                !('execution' in settings) || executionChanges(previous?.execution, settings.execution).length === 0;
+            // A revision that left the graph alone (it changed the settings, the name or
+            // the notes) comes with the nodes and edges that are on screen, the same
+            // arrays. There is then nothing to draw again, and the undo steps still apply.
+            const sameCanvas = Boolean(previous) && canvas.nodes === previous.nodes && canvas.edges === previous.edges;
             const ws = {
                 ...previous,
                 ...canvas,
+                execution: keepsExecution ? previous?.execution : settings.execution,
                 id: workflow.workflowId,
                 name: workflow.name,
                 authoringKind: workflow.kind,
                 authoringNotes: workflow.notes,
                 authoringVersions: { catalogVersion: workflow.catalogVersion, builderVersion: workflow.builderVersion },
                 ...(create && { [bindingFieldForKind(workflow.kind)]: workflow.workflowId }),
-                syncVersion: (previous?.syncVersion || 0) + 1,
+                syncVersion: (previous?.syncVersion || 0) + (sameCanvas ? 0 : 1),
             };
             if (index < 0) return { ...state, workspaces: [...state.workspaces, ws] };
             const workspaces = [...state.workspaces];
             workspaces[index] = ws;
+            if (sameCanvas) return { ...state, workspaces };
             // Old undo/redo snapshots may predate edits from another writer.
             const history = { ...state.history };
             delete history[ws.id];
@@ -563,8 +578,8 @@ export function useWorkspaces() {
             dispatch({ type: 'UPDATE_CURRENT_ITEMS', newItems, workspaceId, syncVersion }),
         [],
     );
-    const installAuthoringSnapshot = useCallback((workflow, canvas, create) => {
-        flushSync(() => dispatch({ type: 'INSTALL_AUTHORING_SNAPSHOT', workflow, canvas, create }));
+    const installAuthoringSnapshot = useCallback((workflow, canvas, create, settings) => {
+        flushSync(() => dispatch({ type: 'INSTALL_AUTHORING_SNAPSHOT', workflow, canvas, create, settings }));
     }, []);
     const removeCurrentWorkspace = useCallback(() => dispatch({ type: 'REMOVE_CURRENT' }), []);
     const removeWorkspace = useCallback((index) => dispatch({ type: 'REMOVE_AT', index }), []);

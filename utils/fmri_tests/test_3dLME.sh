@@ -13,6 +13,17 @@ CWLTOOL_ARGS+=(--preserve-environment AFNI_OUTPUT_TYPE)
 
 prepare_afni_fmri_data
 
+# Four real volumes of the BOLD run. The ANOVA volumes hold one value each, so the
+# model fits them without any residual, and lme() of current nlme releases stops
+# on that with "system is computationally singular".
+LME_INPUTS=()
+for i in 1 2 3 4; do
+  vol="${DERIVED_DIR}/lme_in_${i}.nii.gz"
+  [[ -f "$vol" ]] || docker_afni 3dTcat -prefix "$vol" "${BOLD_CLIP_RES}[$(( (i - 1) * 5 ))]" \
+    > "${LOG_DIR}/${TOOL}_prepare.log" 2>&1 || die "could not make ${vol} (see ${LOG_DIR}/${TOOL}_prepare.log)"
+  LME_INPUTS+=("$vol")
+done
+
 make_template "$CWL" "$TOOL"
 
 cat > "${JOB_DIR}/${TOOL}.yml" <<EOF
@@ -22,22 +33,22 @@ table:
     cond: "A"
     input_file:
       class: File
-      path: "${SUBJ1_A}"
+      path: "${LME_INPUTS[0]}"
   - subj: "S1"
     cond: "B"
     input_file:
       class: File
-      path: "${SUBJ1_B}"
+      path: "${LME_INPUTS[1]}"
   - subj: "S2"
     cond: "A"
     input_file:
       class: File
-      path: "${SUBJ2_A}"
+      path: "${LME_INPUTS[2]}"
   - subj: "S2"
     cond: "B"
     input_file:
       class: File
-      path: "${SUBJ2_B}"
+      path: "${LME_INPUTS[3]}"
 model: "Cond"
 ranEff: "~1|Subj"
 mask:

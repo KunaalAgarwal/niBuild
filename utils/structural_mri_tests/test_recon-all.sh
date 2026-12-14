@@ -6,6 +6,7 @@
 #
 # Usage:
 #   bash utils/structural_mri_tests/test_recon-all.sh
+#   RECON_ALL_QUICK_ONLY=1 bash utils/structural_mri_tests/test_recon-all.sh   # quick check only
 #
 # This test runs the full recon-all pipeline (autorecon1 + autorecon2 + autorecon3)
 # on MNI152 2mm data. It requires a valid FreeSurfer license.
@@ -41,11 +42,18 @@ EOF
 run_tool "${TOOL}_continue" "${JOB_DIR}/${TOOL}_continue.yml" "$CWL"
 
 echo "── Verifying ${TOOL}_continue outputs ──"
-verify_directory "${OUT_DIR}/${TOOL}_continue/${FS_SUBJECT}"
+# The subject's folder is copied into the output folder and continued there
+verify_file "${OUT_DIR}/${TOOL}_continue/${FS_SUBJECT}/mri/brain.mgz"
 grep -q "CA Normalize" "${OUT_DIR}/${TOOL}_continue/recon-all.log" \
   || die "continue: recon-all did not plan the volume steps of autorecon2"
 echo "  Planned steps start at: CA Normalize"
 verify_log "${TOOL}_continue"
+
+# RECON_ALL_QUICK_ONLY=1 stops here, before the 6-24 hour full run.
+if [[ "${RECON_ALL_QUICK_ONLY:-0}" == "1" ]]; then
+  echo "RECON_ALL_QUICK_ONLY=1: the full recon-all run is skipped."
+  exit 0
+fi
 
 # ── Data prep: create empty subjects directory for new subject ──
 RECON_SUBJECTS="${DERIVED_DIR}/recon_subjects"

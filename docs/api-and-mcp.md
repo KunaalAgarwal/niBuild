@@ -29,10 +29,11 @@ Names below omit the common `nibuild_` prefix. All remote tools require a live g
 | --- | --- | --- |
 | `list_tools` / `get_tool` | Optional search query or required `toolId`. Returns tool IDs, CWL types, ports, defaults and container metadata. | Current tab's catalog |
 | `list_templates` / `get_template` | List references or inspect `templateId`, filename, availability, citation and license. | Current tab's catalog |
+| `get_execution_options` | Optional search `query` for the Toil options. Returns every execution setting with what its value has to be, the options of the Toil release that an exported crate installs, and what a step runs with when nothing gives a value (1 core, 4 GB). See [Execution settings](#execution-settings). | Current tab's catalog |
 | `list_bids_datasets` / `register_bids_dataset` | List visible roots and inventories. Register a listed `rootId` with `relativePath: "."`. No server path or filesystem traversal. | BIDS nodes embedded in the paired graph and folders explicitly selected in **Share additional inputs** |
 | `get_bids_inventory` / `preview_bids` | Inspect or page through a `datasetId`. Preview named selections to obtain counts, relative paths and diagnostics. Set `includeStructure` to copy the serializable editor inventory into a node. | Same visible datasets |
 | `list_custom_nodes` / `get_custom_node` | List shared definition summaries or read a shared `workflowId` at its exact `revision`. | Read-only copies of saved custom definitions explicitly selected in the pairing panel |
-| `list_workflows` / `get_workflow` | Optional kind filter. Read the paired ID at its head or at a specific revision. | Only the paired workspace |
+| `list_workflows` / `get_workflow` | Optional kind filter. Read the paired ID at its head or at a specific revision: the summary, the graph and the `execution` settings. | Only the paired workspace |
 | `create_workflow` | Supply a fresh `workflowId`, name, catalog version, optional kind, notes and graph. Creates revision 1 and returns its summary. | Creates a background workspace. The original stays active until the researcher chooses **Switch agent to** in the pairing panel. That action moves the existing connection to the new workspace. |
 | `get_node_ports` | Read effective input/output names, types, occupancy and scatter state for a `nodeId` at `revision`. | Paired workspace |
 | `apply_edits` | Supply `workflowId`, `baseRevision`, unique `requestId` and ordered `operations`. Returns the committed summary. | Paired workspace |
@@ -51,11 +52,11 @@ A client cannot read a different workflow by supplying its ID in a tool call. Sh
 
 ## Editable graph
 
-A snapshot contains `schemaVersion: 1`, a workflow summary and an ordered graph. The summary carries the identity, name, kind, notes, revision and catalog/builder versions. Tool IDs are the GUI registry keys, such as `bet`. Node IDs belong to their enclosing graph. Ports use the exact names from the catalog or `get_node_ports`.
+A snapshot contains `schemaVersion: 1`, a workflow summary, an ordered graph and the workflow's `execution` settings. The summary carries the identity, name, kind, notes, revision and catalog/builder versions. Tool IDs are the GUI registry keys, such as `bet`. Node IDs belong to their enclosing graph. Ports use the exact names from the catalog or `get_node_ports`.
 
 | Node kind | How to author it |
 | --- | --- |
-| `tool` | Set `toolId`, named parameters, container version, scatter inputs/method, link merge, operation order, expressions or a condition. GUI coordinates, label and notes are editable. |
+| `tool` | Set `toolId`, named parameters, container version, scatter inputs/method, link merge, operation order, expressions or a condition, and the cores and memory that its step asks for (`resources`). GUI coordinates, label and notes are editable. |
 | `input`, `output` | Place the GUI's input marker or output selector. Preserve partial wires and the Output node's explicit selections. |
 | `bids` | Supply the dataset identity, optional inventory and a map of named selections. Select datatype, suffix, subjects, sessions and optional task/run/acquisition, paired events and sidecar extraction. An empty node can be saved for later selection. Inspect its actual ports before wiring, including whole-directory and selection outputs. |
 | `template` | Pick a registered template ID. Its file port can feed a tool, including a qualified input on a custom instance. The crate stages one copy per template. |
@@ -75,32 +76,61 @@ A revision that an earlier build stored is converted when it is read, so `get_wo
 
 The stored revision itself is unchanged. The next edit builds on the converted graph.
 
-Batches support `put_node`, `remove_node`, `set_parameters` (values and unset keys), `put_edge`, `remove_edge`, `connect`, `disconnect`, `select_outputs`, `set_metadata` and `replace_graph`. Use a full node replacement when editing BIDS selections, template identity, custom internals or execution settings. IDB writes the new head, immutable revision and request receipt together. Object key order does not affect request equality. Array order does. A no-op can have a receipt at the same revision.
+Batches support `put_node`, `remove_node`, `set_parameters` (values and unset keys), `put_edge`, `remove_edge`, `connect`, `disconnect`, `select_outputs`, `set_metadata`, `set_execution` and `replace_graph`. `set_parameters` changes parameter values only. Use a full node replacement (`put_node`) for everything else that a node holds: BIDS selections, template identity, custom internals, scatter, conditions, expressions, the container version or a step's `resources`. IDB writes the new head, immutable revision and request receipt together. Object key order does not affect request equality. Array order does. A no-op can have a receipt at the same revision.
+
+### Execution settings
+
+How an exported workflow is run is part of the workflow. A client can set everything that the editor's **Execution** tab offers, in two places.
+
+**The cores and memory of one step** are `resources` on its `tool` node, also on a tool node inside a custom node's `graph`: `{"cores": 4, "memoryGB": 8}`. `cores` is a whole number from 1 to 1024 and `memoryGB` a number of gigabytes above 0. Either can be left out. They are sent with the node (`put_node`, `replace_graph`, or the graph of `create_workflow`), and a node that is put without `resources` has none.
+
+**Everything else** is the workflow's `execution` object, written by the batch operation `{"op": "set_execution", "execution": {...}}`. The operation carries the complete object and replaces the stored one: a setting that is left out is no longer set, and `{}` clears them all. To change one setting, read `execution` with `get_workflow`, change it and send the whole object back. `create_workflow` takes no `execution`: create the workflow, then set it.
+
+| Setting | Value |
+| --- | --- |
+| `stepCores`, `stepMemoryGB` | The cores and the memory in gigabytes of every step whose node and whose tool file give none. |
+| `partition`, `account`, `stepTime` | The Slurm partition, the account and the time limit (`HH:MM:SS`) of each step job. |
+| `resultsDir` | The folder that results are written to. `results` inside the unpacked crate when not set. |
+| `onUnfinishedRun` | What `run_workflow.sh` does when it finds a run that did not finish: `ask` (stop and ask, the default), `restart` or `fresh`. |
+| `setup` | Shell lines that run before the workflow, as one text. |
+| `env` | Environment variables exported before the workflow: `[{"name": "TMPDIR", "value": "/scratch/$USER"}]`. |
+| `toilOptions` | Options of `toil-cwl-runner`: `[{"flag": "--retryCount", "value": "2"}, {"flag": "--stats", "value": true}]`. `value` is `true` for an option that takes none. |
+| `extraArgs` | More arguments for `toil-cwl-runner` on one line, quoted as on a command line. |
+
+`get_execution_options` returns this list with what each value has to be, the Toil options by name (group, whether an option is a `switch`, a `choice` with its `choices`, or takes a `value`, and its help text; `query` filters them), and the `baseline` that a step runs with when nothing gives a value.
+
+`get_workflow` returns the settings as they are stored, which is one spelling for each: `5:30:00` reads back as `05:30:00`, a choice in Toil's own capitals, and `onUnfinishedRun: "ask"` as not set. A workflow with nothing set has `execution: {}`, and so does a revision that was stored before these settings were recorded.
+
+A value that cannot be used is never left out quietly. The request is rejected with `INVALID_REQUEST` and one issue for each problem, with the code `INVALID_RESOURCES` or `INVALID_EXECUTION_SETTING`. Its `path` is a JSON Pointer to the value in the arguments, such as `/operations/0/execution/env/1/name` or `/operations/2/node/graph/nodes/0/resources/cores`, and its `message` says what is expected there. An issue about a node also names it in `nodeId`, and in `nodePath` when the node is inside a custom node.
+
+The settings belong to a revision as its graph does. A change made by a client shows in the open Execution tab and in the Changes tab without a reload. A batch that changes the settings, the name or the notes and leaves the graph alone does not redraw the canvas, and the researcher keeps their undo steps. A change made in the tab is in the next revision, and `compile_workflow` and `export_crate` write the step requests and `run_workflow.sh` from the settings of the revision they are given, as the editor's own export does from the workspace.
+
+Setup commands, environment variables, the results folder, Toil option values and extra arguments that a client sets are written into `run_workflow.sh` and take effect on the user's machine when that script is run, including any `$(command)` inside a value, and reviewing them before a run is the user's responsibility. The Execution tab shows them, the Changes tab lists what differs from the saved workflow, and `workflow_summary.md` in the crate lists them all.
 
 ## Conflicts, delivery and export
 
 - On `REVISION_CONFLICT`, read the current workflow, reconcile changes and submit a new request ID against the returned `currentRevision`. Reusing an ID with different content returns `REQUEST_ID_REUSED`. Replaying the identical request returns its original summary even if later edits committed.
 - No live poll, revoked access, and expired calls never cause the relay to reroute or queue edits. A missing result can mean the tab committed just before losing the response. Read the head or replay the exact request in a newly authorized session. Check authorization separately from `SERVICE_UNAVAILABLE`. A revoked bearer receives HTTP 401.
-- An edit that fails at operation `i` returns `error.issues[].operationIndex` (zero-based) with the applicable node, edge or port. Earlier operations in that batch have no effect and a failed batch does not consume its request ID. For example, a bad connection can return `INVALID_GRAPH` with a located `UNKNOWN_PORT` issue. A schema-invalid request returns `INVALID_REQUEST` before execution. Argument issues carry a JSON Pointer in `path` and, for a particular batch operation, its `operationIndex`.
+- An edit that fails at operation `i` returns `error.issues[].operationIndex` (zero-based) with the applicable node, edge or port. Earlier operations in that batch have no effect and a failed batch does not consume its request ID. For example, a bad connection can return `INVALID_GRAPH` with a located `UNKNOWN_PORT` issue. A schema-invalid request returns `INVALID_REQUEST` before execution. Argument issues carry a JSON Pointer in `path` and, for a particular batch operation, its `operationIndex`. Step `resources` and `execution` settings that cannot be used are answered this way, one issue per problem ([Execution settings](#execution-settings)).
 - Validation findings are data. An empty draft returns `valid: false`, including an `EMPTY_WORKFLOW` finding, with MCP `isError: false`. A rejected request returns `{error: {code, message, ...}}` with `isError: true`. `get_workflow`, `validate_workflow`, `compile_workflow` and `export_crate` all return `REVISION_NOT_FOUND` for a missing revision of an authorized workflow. Supplying an old revision reads that exact snapshot, even after the canvas advances.
 - Compile and export reject invalid graphs with `VALIDATION_FAILED` and findings. A user can save an incomplete draft. A missing wrapper, unknown port or unsupported graph feature must remain visible to the caller. Historical reads remain useful if a newer GUI build cannot compile an older revision.
 - The editor's **Generate** button and CWL preview build the workflow with the editor's own compiler. It does not run the validation above. `compile_workflow` and `export_crate` use the validating path. The nine regression fixtures give the same CWL on both paths, and the BET example gives the same CWL and job. Both exports stop with an error when a tool wrapper or a template file cannot be fetched.
-- The archive includes the compiled workflow and job under `workflows/`, actual CWL wrappers, RO-Crate metadata, and required template/BIDS support files. Its execution helpers are `run_singularity.sh`, which runs cwltool with Singularity or Apptainer, and the scheduler scripts `slurm.sh`, `pbs.sh` and `sge.sh`. Docker files and `run.sh` are not exported. Every archive holds the canvas in `nibuild_workspace.json`, which the editor's crate import reads. MCP export additionally embeds the editable snapshot in `nibuild-workflow.json`. The download link is local to that tab and replaced by its next export. The receipt contains neither a file path nor an agent-accessible ZIP URL.
+- The archive includes the compiled workflow and job under `workflows/`, actual CWL wrappers, RO-Crate metadata, and required template/BIDS support files. Its one execution helper is `run_workflow.sh`. On first use it installs Python and a pinned Toil into `~/niBuild` (the versions are in the crate's `toil-constraints.txt`) and fetches the tool images as Singularity files. It then runs the workflow with Toil and Singularity or Apptainer: each step as a Slurm job, or everything on one machine with `--local`. The crate's `README.md` lists its options. Docker files and scheduler job scripts are not exported. Every archive holds the canvas in `nibuild_workspace.json`, which the editor's crate import reads. MCP export additionally embeds the editable snapshot in `nibuild-workflow.json`. The download link is local to that tab and replaced by its next export. The receipt contains neither a file path nor an agent-accessible ZIP URL.
+- A crate names each tool image by the build that its tag named when this copy of niBuild was built, for example `brainlife/fsl@sha256:…`, so that the workflow runs the same builds wherever it is run. An image whose build is not known keeps its tag, and the page shows a warning at export. `compile_workflow` returns the workflow as the crate of that revision holds it. `get_workflow` and the editor's CWL preview keep the tag that was picked.
 - The relay and connected client can see workflow metadata, BIDS filenames, participant/sidecar metadata and prompts/results. Only grant data you are allowed to share. BIDS image bytes and exported ZIPs stay in the browser. The relay does not log pairing secrets, tool arguments, or results. Secure the proxy and any observability tools the same way.
 
 ### Run an exported crate with BIDS data
 
 A BIDS node stores image groups under their original labels. `get_node_ports` returns the names to wire. The whole dataset uses `bids_directory`. For an image group named `bids_directory` or beginning with `selection/`, its port is `selection/` followed by the percent-encoded label. `compile_workflow.inputBindings` maps each connected node path and port to a unique CWL input. This lets two datasets use the same group names.
 
-The crate has no wrapper script that takes dataset roots. Prepare the job with the bundled resolver, then run the workflow with the job it writes. For a single BIDS node:
+The crate has no wrapper script that takes dataset roots. Fill in the job file with the bundled resolver, then run the workflow. For a single BIDS node:
 
 ```sh
-python3 resolve_bids.py --bids-dir /data/study --query bids_query.json \
-  --job workflows/<name>_job.yml --output workflows/<name>_resolved_job.yml --relative-to workflows
-cwltool --singularity workflows/<name>.cwl workflows/<name>_resolved_job.yml
+python3 resolve_bids.py --bids-dir /data/study --query bids_query.json --job workflows/<name>_job.yml
+bash run_workflow.sh
 ```
 
-For multiple nodes, read the `slot`, `nodePath`, `queryFile` and `bindings` entries in `bids_manifest.json`. Pass each slot once, for example `--bids-dir dataset_1=/data/baseline --bids-dir dataset_2=/data/followup`. Use the same directory twice when two nodes refer to one dataset. In such a crate `bids_query.json` is a copy of the manifest, so the same `--query` works. `run_singularity.sh` and the scheduler scripts run `workflows/<name>_job.yml`. To use them, leave out `--output` and the resolver updates that file in place. Inside a container, use dataset paths visible through its mounts.
+For multiple nodes, read the `slot`, `nodePath`, `queryFile` and `bindings` entries in `bids_manifest.json`. Pass each slot once, for example `--bids-dir dataset_1=/data/baseline --bids-dir dataset_2=/data/followup`. Use the same directory twice when two nodes refer to one dataset. In such a crate `bids_query.json` is a copy of the manifest, so the same `--query` works. `run_workflow.sh` runs `workflows/<name>_job.yml`, which the resolver updates in place. With `--output FILE` (and `--relative-to DIR` for paths relative to that file's folder) it leaves the job file as it is and writes another one, for a CWL runner that you start yourself. Give dataset paths that the compute nodes can read.
 
 The resolver fills wired image arrays and whole-directory inputs. Paired events and requested first-match sidecar values can fill declared CWL inputs with the corresponding companion names. Conflicting assignments stop resolution before the job is written. BIDS files are supplied by the researcher at execution time.
 

@@ -44,12 +44,19 @@ inputs:
       prefix: --template
       position: 2
 
-  # Robustness options
+  # Robustness options: the tool needs one of the two sensitivity inputs
   auto_detect_sensitivity:
     type: ['null', boolean]
     label: Auto-detect sensitivity for outlier rejection
+    doc: The tool needs either this or sat.
     inputBinding:
       prefix: --satit
+  sat:
+    type: ['null', double]
+    label: Outlier sensitivity, set by hand (e.g. 4.685)
+    doc: The tool needs either this or auto_detect_sensitivity. Higher values mean less sensitivity.
+    inputBinding:
+      prefix: --sat
   intensity_scaling:
     type: ['null', boolean]
     label: Adjust intensity scales
@@ -57,7 +64,7 @@ inputs:
       prefix: --iscale
   fixed_timepoint:
     type: ['null', boolean]
-    label: Map everything to first input (no template iterations)
+    label: Map everything to the initial time point (see inittp)
     inputBinding:
       prefix: --fixtp
   no_iteration:
@@ -66,13 +73,16 @@ inputs:
     inputBinding:
       prefix: --noit
 
+  inittp:
+    type: ['null', int]
+    label: Time point used for the spatial initialization (1 = first input; 0 = no initialization)
+    inputBinding:
+      prefix: --inittp
+
   # Resampling / averaging
   average:
-    type:
-      - 'null'
-      - type: enum
-        symbols: ['1', '2']
-    label: Averaging method (1=mean, 2=median)
+    type: ['null', int]
+    label: Build the template from the mean (0) or the median (1, the default)
     inputBinding:
       prefix: --average
   subsample_threshold:
@@ -81,12 +91,17 @@ inputs:
     inputBinding:
       prefix: --subsample
 
-  # Transform outputs
+  # Per-input outputs: one file name for each input volume, in the same order
   lta:
-    type: ['null', string]
-    label: Output LTA transform prefix
+    type: ['null', 'string[]']
+    label: Output transform to the template (LTA), one name per input volume
     inputBinding:
       prefix: --lta
+  mapmov:
+    type: ['null', 'string[]']
+    label: Output input volumes resampled to the template, one name per input volume
+    inputBinding:
+      prefix: --mapmov
   ixforms:
     type: ['null', 'File[]']
     label: Initial transform files (LTA)
@@ -94,16 +109,17 @@ inputs:
       prefix: --ixforms
 
   # Masking
-  mask_file:
-    type: ['null', File]
-    label: Mask volume for template region
+  masks:
+    type: ['null', 'File[]']
+    label: Masks applied to the input volumes, one per input volume
     inputBinding:
-      prefix: --mask
+      prefix: --masks
 
   # Weights
   weights:
-    type: ['null', string]
-    label: Output weights volume prefix
+    type: ['null', 'string[]']
+    label: Output outlier weights, one name per input volume
+    doc: The tool writes these only when it constructed weights.
     inputBinding:
       prefix: --weights
 
@@ -123,11 +139,6 @@ inputs:
     label: Convergence threshold
     inputBinding:
       prefix: --epsit
-  no_init:
-    type: ['null', boolean]
-    label: Skip initial registration
-    inputBinding:
-      prefix: --noinit
 
 outputs:
   out_file:
@@ -137,7 +148,15 @@ outputs:
   out_lta:
     type: File[]
     outputBinding:
-      glob: "*.lta"
+      glob: $(inputs.lta)
+  out_mapmov:
+    type: File[]
+    outputBinding:
+      glob: $(inputs.mapmov)
+  out_weights:
+    type: File[]
+    outputBinding:
+      glob: $(inputs.weights)
   log:
     type: File
     outputBinding:

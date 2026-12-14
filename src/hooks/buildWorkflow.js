@@ -2,7 +2,7 @@ import YAML from 'js-yaml';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { computeScatteredNodes, buildArrayTypedInputs } from '../utils/scatterPropagation.js';
 import { takesArray } from '../utils/parameterSchema.js';
-import { dockerTagFor } from '../utils/cwlConstants.js';
+import { dockerTagFor, imageReference } from '../utils/cwlConstants.js';
 import { topoSort } from '../utils/topoSort.js';
 import { deserializeNode } from '../utils/workflowDiff.js';
 import { stepResourceRequirement } from '../utils/executionSettings.js';
@@ -612,6 +612,9 @@ export function buildCWLWorkflowObject(graph) {
 
     const conditionalStepIds = new Set();
     const positionOverrides = [];
+    // step id -> { image, tag }: the image each step names. The export writes
+    // the build behind the tag in its place (imageReference in cwlConstants.js).
+    const stepImages = {};
     const jobDefaults = {};
     const cwlDefaultKeys = new Set();
 
@@ -777,6 +780,7 @@ export function buildCWLWorkflowObject(graph) {
                     dockerPull: `${dockerImage}:${dockerVersion}`,
                 },
             };
+            stepImages[stepId] = { image: dockerImage, tag: dockerVersion };
         }
 
         // Compute scatter for this step
@@ -832,8 +836,40 @@ export function buildCWLWorkflowObject(graph) {
         jobDefaults,
         cwlDefaultKeys,
         positionOverrides,
+        stepImages,
         stepIds: Object.fromEntries(nodes.map((n) => [n.id, getStepId(n.id)])),
     };
+}
+
+/**
+ * A copy of the workflow in which each step names its image the way a crate
+ * exports it (see `imageReference`): by its build where `imageDigests` knows
+ * the build of the tag, by the tag otherwise. `stepImages` is the record that
+ * `buildCWLWorkflowObject` returns of the image and tag behind each step's
+ * hint. `onImage` is called with each image that is written.
+ *
+ * The export and the page's authoring API write the workflow this way. The
+ * CWL preview shows what `buildCWLWorkflowObject` returns, with the tags.
+ */
+export function withExportedImages(wf, stepImages, imageDigests, onImage = () => {}) {
+    const steps = {};
+    for (const [stepId, step] of Object.entries(wf.steps || {})) {
+        const named = stepImages?.[stepId];
+        if (!named || !step.hints?.DockerRequirement) {
+            steps[stepId] = step;
+            continue;
+        }
+        const image = imageReference(named.image, named.tag, imageDigests);
+        onImage(image);
+        steps[stepId] = {
+            ...step,
+            hints: {
+                ...step.hints,
+                DockerRequirement: { ...step.hints.DockerRequirement, dockerPull: image.reference },
+            },
+        };
+    }
+    return { ...wf, steps };
 }
 
 /**

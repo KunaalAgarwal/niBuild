@@ -416,7 +416,7 @@ function extractGlob(def) {
  * `{ image, tag }`: the name without its tag, and the tag (null when the
  * file names none).
  */
-function extractDockerImage(doc) {
+export function extractDockerImage(doc) {
     const split = (pull) => {
         if (!pull) return { image: null, tag: null };
         // A colon before the last slash belongs to a registry address ("host:5000/name").

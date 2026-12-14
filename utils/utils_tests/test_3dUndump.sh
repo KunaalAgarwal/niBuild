@@ -62,6 +62,25 @@ for t in master dimen; do
     else
       echo "  Header (${t}): $(docker_afni 3dinfo "$f" 2>&1 | head -3 || true)"
     fi
+    # The data file comes with the header
+    verify_afni_data "$f"
   done
   verify_log "${TOOL}_${t}"
 done
+
+# ── Test 3: NIfTI output (the prefix names a .nii.gz file) ────
+cat > "${JOB_DIR}/${TOOL}_nifti.yml" <<EOF
+input:
+  class: File
+  path: ${COORD_FILE}
+prefix: undump_nii.nii.gz
+master:
+  class: File
+  path: ${T1W}
+datum: float
+srad: 3.0
+EOF
+run_tool "${TOOL}_nifti" "${JOB_DIR}/${TOOL}_nifti.yml" "$CWL"
+
+verify_nifti "${OUT_DIR}/${TOOL}_nifti/undump_nii.nii.gz"
+verify_log "${TOOL}_nifti"

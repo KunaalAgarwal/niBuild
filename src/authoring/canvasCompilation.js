@@ -10,5 +10,6 @@ export function prepareCanvas(graph) {
             builderVersion: BUILDER_VERSION,
         },
         graph: fromCanvasGraph(graph),
+        execution: graph.execution,
     });
 }

@@ -1,24 +1,24 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import YAML from 'js-yaml';
-import { buildCWLWorkflowObject, buildJobTemplate, expandCustomWorkflowNodes } from './buildWorkflow.js';
+import {
+    buildCWLWorkflowObject,
+    buildJobTemplate,
+    expandCustomWorkflowNodes,
+    withExportedImages,
+} from './buildWorkflow.js';
 import { buildBidsQueryFiles } from '../authoring/bidsQuery.js';
 import { toCanvasGraph } from '../authoring/graph.js';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import { FIXED_POSITION_PARAMS } from '../utils/toolAnnotations.js';
-import { dockerTagFor, pickedDockerTag } from '../utils/cwlConstants.js';
+import { dockerTagFor, imageReference, pickedDockerTag } from '../utils/cwlConstants.js';
+import { IMAGE_DIGESTS } from '../utils/imageDigests.js';
 import { buildROCrateMetadata } from '../utils/buildROCrateMetadata.js';
 import { serializeNodes } from '../utils/workflowDiff.js';
-import { executionToSave, moveResourceRequirementToHints, stepCores } from '../utils/executionSettings.js';
+import { executionToSave, moveResourceRequirementToHints } from '../utils/executionSettings.js';
 import { useLog } from '../context/LogContext.jsx';
 import { getTemplateById } from '../data/standardTemplates.js';
-import {
-    generateRunWorkflowSh,
-    generateSlurmSh,
-    generatePbs,
-    generateSge,
-    generateReadme,
-} from '../utils/workflowTemplates.js';
+import { generateRunWorkflowSh, generateReadme, TESTED_TOIL_VERSION } from '../utils/workflowTemplates.js';
 import { buildWorkflowSummary } from '../utils/buildWorkflowSummary.js';
 
 /* ====================================================================
@@ -99,20 +99,28 @@ const extractRuntimeFileInputs = (wf, jobDefaults) => {
 };
 
 /**
- * Collect unique Docker image:tag strings from the dockerVersionMap.
+ * The images that the tool files of a crate name, each once and in the order
+ * of their references. Each is what `imageReference` returns: the reference to
+ * write, the tag it was picked by and the build behind it.
  */
-const collectUniqueDockerImages = (dockerVersionMap) => {
-    const seen = new Set();
-    const images = [];
+const collectUniqueDockerImages = (dockerVersionMap, imageDigests) => {
+    const images = new Map();
     for (const { dockerImage, dockerVersion } of Object.values(dockerVersionMap)) {
-        const tag = `${dockerImage}:${dockerVersion}`;
-        if (!seen.has(tag)) {
-            seen.add(tag);
-            images.push(tag);
-        }
+        const image = imageReference(dockerImage, dockerVersion, imageDigests);
+        images.set(image.reference, image);
     }
-    return images.sort();
+    return [...images.keys()].sort().map((reference) => images.get(reference));
 };
+
+/** A text file of the app, by its path under the base URL. Throws when the server does not have it. */
+async function fetchAppFile(base, path, signal) {
+    const response = await fetch(`${base}${path}`, { signal });
+    // A development server answers a missing file with the app's own page.
+    if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+        throw new Error(`${path} is missing from this copy of niBuild.`);
+    }
+    return response.text();
+}
 
 /**
  * Sanitize workflow name for safe use as a filename.
@@ -149,7 +157,7 @@ const sanitizeFilename = (name) => {
  * Returns the same shape as the authoring API's prepareCompilation(), plus
  * the canvas itself for the round-trip snapshot.
  */
-function prepareEditorCanvas(graph) {
+export function prepareEditorCanvas(graph) {
     const build = buildCWLWorkflowObject(graph);
     const { wf, jobDefaults, cwlDefaultKeys } = build;
     return {
@@ -168,16 +176,31 @@ function prepareEditorCanvas(graph) {
  *
  * `prepared` comes from prepareEditorCanvas() (the editor) or from the
  * authoring API's prepareCompilation() (agents); `snapshot` is the authoring
- * revision being exported, when there is one.
+ * revision being exported, when there is one. `options.imageDigests` is the
+ * table that turns image tags into builds (the one this copy of niBuild was
+ * built with, unless a test hands in another).
  */
-export async function buildWorkflowCrate(prepared, workflowName, snapshot, signal) {
+export async function buildWorkflowCrate(
+    prepared,
+    workflowName,
+    snapshot,
+    signal,
+    { imageDigests = IMAGE_DIGESTS } = {},
+) {
     signal?.throwIfAborted();
     const expandedGraph = prepared.canvasGraph;
-    const { wf, jobDefaults, positionOverrides = [] } = prepared.build;
+    const { wf, jobDefaults, positionOverrides = [], stepImages } = prepared.build;
     const safeWorkflowName = sanitizeFilename(workflowName);
     const warnings = [];
     const showWarning = (message) => warnings.push(message);
-    let mainCWL = YAML.dump(wf, { noRefs: true });
+    // The execution settings: of the editor's workspace, or of the authoring revision.
+    const execution = prepared.workspaceGraph?.execution ?? snapshot?.execution;
+    // The images that are exported by tag because no build is known for them.
+    const unpinned = new Set();
+    const noteImage = (image) => {
+        if (!image.pinned) unpinned.add(image.tagged);
+    };
+    let mainCWL = YAML.dump(withExportedImages(wf, stepImages, imageDigests, noteImage), { noRefs: true });
     const jobYml = prepared.compilation.jobTemplate;
     const runtimeInputs = extractRuntimeFileInputs(wf, jobDefaults);
 
@@ -225,7 +248,19 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
     }
 
     /* ---------- collect unique Docker images ---------- */
-    const dockerImages = collectUniqueDockerImages(dockerVersionMap);
+    const dockerImages = collectUniqueDockerImages(dockerVersionMap, imageDigests);
+    dockerImages.forEach(noteImage);
+    if (unpinned.size > 0) {
+        const names = [...unpinned].sort().join(', ');
+        showWarning(
+            imageDigests.generated
+                ? `No fixed build is known for ${names}. Exported by tag: the workflow runs whatever build the tag names when it is downloaded.`
+                : `This copy of niBuild has no image digest table (npm run build writes it), so the images are exported by tag: ${names}. The workflow runs whatever build each tag names when it is downloaded.`,
+        );
+    }
+    /** How the crate names the image of a tool file. */
+    const exportedPull = ({ dockerImage, dockerVersion }) =>
+        imageReference(dockerImage, dockerVersion, imageDigests).reference;
 
     /* ---------- cores and memory set in the Execution tab ---------- */
     // A step that states its own cores or memory does so as a requirement. A
@@ -235,19 +270,6 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
     const toolPathOf = (step) => step.run.replace(/^\.\.\//, ''); // "../cwl/fsl/bet.cwl" as the zip names it
     const pathsWithStepResources = new Set(
         steps.filter((step) => step.requirements?.ResourceRequirement).map(toolPathOf),
-    );
-    const toolResourcesByPath = new Map(
-        realNodes.map((n) => getToolConfigSync(n.data.label)).map((tool) => [tool?.cwlPath, tool?.resources]),
-    );
-    for (const override of positionOverrides) {
-        toolResourcesByPath.set(override.customCwlPath, toolResourcesByPath.get(override.cwlPath));
-    }
-    // Grid Engine needs a parallel environment as soon as one step asks for more than one core.
-    const maxStepCores = Math.max(
-        1,
-        ...steps.map((step) =>
-            stepCores(step.requirements?.ResourceRequirement, toolResourcesByPath.get(toolPathOf(step))),
-        ),
     );
 
     /* ---------- fetch each unique tool file and inject Docker version ---------- */
@@ -280,9 +302,7 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
                 const cwlDoc = YAML.load(cwlContent);
                 if (dockerInfo) {
                     if (!cwlDoc.hints) cwlDoc.hints = {};
-                    cwlDoc.hints.DockerRequirement = {
-                        dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
-                    };
+                    cwlDoc.hints.DockerRequirement = { dockerPull: exportedPull(dockerInfo) };
                 }
                 if (hasStepResources) moveResourceRequirementToHints(cwlDoc);
                 const hasShebang = cwlContent.startsWith('#!/');
@@ -310,9 +330,7 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
             const dockerInfo = dockerVersionMap[override.cwlPath];
             if (dockerInfo) {
                 if (!cwlDoc.hints) cwlDoc.hints = {};
-                cwlDoc.hints.DockerRequirement = {
-                    dockerPull: `${dockerInfo.dockerImage}:${dockerInfo.dockerVersion}`,
-                };
+                cwlDoc.hints.DockerRequirement = { dockerPull: exportedPull(dockerInfo) };
             }
             if (pathsWithStepResources.has(override.customCwlPath)) moveResourceRequirementToHints(cwlDoc);
             const hasShebang = baseText.startsWith('#!/');
@@ -396,38 +414,46 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
 
         // Fetch and include resolve_bids.py from public/scripts/
         try {
-            const resolverRes = await fetch(`${base}scripts/resolve_bids.py`, { signal });
-            if (resolverRes.ok && !resolverRes.headers.get('content-type')?.includes('text/html')) {
-                zip.file('resolve_bids.py', await resolverRes.text());
-            } else {
-                throw new Error('Missing BIDS resolver.');
-            }
+            zip.file('resolve_bids.py', await fetchAppFile(base, 'scripts/resolve_bids.py', signal));
         } catch (err) {
             throw new Error(`Could not fetch resolve_bids.py: ${err.message}`);
         }
     }
 
-    /* ---------- generate Singularity/Apptainer support files ---------- */
+    /* ---------- generate the files that run the workflow ---------- */
     // One list for the zip and for the metadata, so the two cannot drift apart.
-    // The editor's execution settings; a crate built from an authoring revision has none.
-    const execution = prepared.workspaceGraph?.execution;
-    const singularityFiles = {
-        'run_workflow.sh': generateRunWorkflowSh(safeWorkflowName, runtimeInputs, dockerImages, execution, {
-            maxStepCores,
-        }),
-        'slurm.sh': generateSlurmSh(safeWorkflowName, execution),
-        'pbs.sh': generatePbs(safeWorkflowName, execution),
-        'sge.sh': generateSge(safeWorkflowName, execution),
+    const imageReferences = dockerImages.map((image) => image.reference);
+    // The versions of everything that Toil is installed with (scripts/exportToilConstraints.py).
+    // run_workflow.sh installs with them, so they have to be for the Toil it installs.
+    let toilConstraints;
+    try {
+        toilConstraints = await fetchAppFile(base, 'scripts/toil-constraints.txt', signal);
+    } catch (err) {
+        throw new Error(`Could not fetch toil-constraints.txt: ${err.message}`);
+    }
+    if (!toilConstraints.split(/\r?\n/).includes(`toil==${TESTED_TOIL_VERSION}`)) {
+        throw new Error(
+            `toil-constraints.txt is not for Toil ${TESTED_TOIL_VERSION}, which the exported script installs. Write it again with scripts/exportToilConstraints.py.`,
+        );
+    }
+    const runFiles = {
+        'run_workflow.sh': generateRunWorkflowSh(safeWorkflowName, runtimeInputs, imageReferences, execution),
+        'toil-constraints.txt': toilConstraints,
     };
-    for (const [name, text] of Object.entries(singularityFiles)) zip.file(name, text);
+    for (const [name, text] of Object.entries(runFiles)) zip.file(name, text);
 
     /* ---------- generate README ---------- */
-    zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, dockerImages, hasBIDS));
+    zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, imageReferences, { hasBIDS, execution }));
 
     /* ---------- generate workflow summary ---------- */
-    zip.file('workflow_summary.md', buildWorkflowSummary(expandedGraph, getToolConfigSync));
+    zip.file(
+        'workflow_summary.md',
+        buildWorkflowSummary(expandedGraph, getToolConfigSync, { execution, imageDigests }),
+    );
 
     /* ---------- generate RO-Crate metadata (Workflow RO-Crate 1.0) ---------- */
+    // The editor's canvas as it stands, or the canvas an authoring revision opens as.
+    const workspaceGraph = prepared.workspaceGraph ?? (snapshot ? toCanvasGraph(snapshot.graph) : null);
     const toolMeta = {};
     for (const p of uniquePaths) {
         const node = realNodes.find((n) => getToolConfigSync(n.data.label)?.cwlPath === p);
@@ -451,16 +477,16 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
             bidsFiles: Object.keys(bidsFiles),
             hasSnapshot: Boolean(snapshot),
             dockerImages,
-            singularityFiles: Object.keys(singularityFiles),
+            runFiles: Object.keys(runFiles),
             standardTemplates: stagedTemplates,
+            hasWorkspace: Boolean(workspaceGraph),
+            execution,
         }),
     );
 
     zip.folder('additional_inputs');
 
     /* ---------- nibuild workspace snapshot (for round-trip import) ---------- */
-    // The editor's canvas as it stands, or the canvas an authoring revision opens as.
-    const workspaceGraph = prepared.workspaceGraph ?? (snapshot ? toCanvasGraph(snapshot.graph) : null);
     if (workspaceGraph) {
         zip.file(
             'nibuild_workspace.json',
@@ -469,7 +495,7 @@ export async function buildWorkflowCrate(prepared, workflowName, snapshot, signa
                     formatVersion: 1,
                     name: safeWorkflowName,
                     // Left out when no execution setting is in use.
-                    execution: executionToSave(workspaceGraph.execution),
+                    execution: executionToSave(execution),
                     nodes: serializeNodes(workspaceGraph.nodes),
                     edges: workspaceGraph.edges.map((e) => ({
                         id: e.id,

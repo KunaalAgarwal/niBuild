@@ -33,25 +33,33 @@ inputs:
   # Required inputs
   in_file:
     type: File
-    label: Input surface or overlay file
+    label: Input surface file
     inputBinding:
       position: 100
+  second_in_file:
+    type: ['null', File]
+    label: Second input surface (needed with combinesurfs)
+    inputBinding:
+      position: 101
+  # Without a folder, some modes (-c, --annot) write next to the input surface,
+  # which is read-only here, so the name is given inside the output folder.
   out_file:
     type: string
     label: Output filename
     inputBinding:
-      position: 101
+      position: 102
+      valueFrom: $(runtime.outdir)/$(self)
 
   # Coordinate transform options
   to_scanner:
     type: ['null', boolean]
-    label: Apply surface-to-scanner transform to coordinates
+    label: Convert coordinates from FreeSurfer (tkr) space to scanner space
     inputBinding:
       prefix: --to-scanner
       position: 1
   to_tkr:
     type: ['null', boolean]
-    label: Apply surface-to-tkr transform to coordinates
+    label: Convert coordinates from scanner space to FreeSurfer (tkr) space
     inputBinding:
       prefix: --to-tkr
       position: 2
@@ -59,7 +67,7 @@ inputs:
   # Overlay / curvature mode
   curv_file:
     type: ['null', File]
-    label: Input curvature or overlay file (mris_convert -c mode)
+    label: Input scalar overlay file, such as thickness or curvature (-c mode)
     inputBinding:
       prefix: -c
       position: 3
@@ -77,44 +85,37 @@ inputs:
       position: 5
   label_file:
     type: ['null', File]
-    label: Input label file
+    label: Input label file (give label_name too)
     inputBinding:
       prefix: --label
       position: 6
+  label_name:
+    type: ['null', string]
+    label: Name for the label in label_file
+    inputBinding:
+      position: 7
 
   # Combining surfaces
   combinesurfs:
     type: ['null', boolean]
-    label: Combine two surfaces into one
+    label: Combine two surfaces into one (give second_in_file)
     inputBinding:
       prefix: --combinesurfs
-      position: 7
+      position: 8
 
   # Other options
   vertex:
     type: ['null', boolean]
-    label: Write vertex data
+    label: Write the neighbours of each vertex (text output)
     inputBinding:
       prefix: -v
-      position: 8
-  area:
-    type: ['null', boolean]
-    label: Write vertex area
-    inputBinding:
-      prefix: --area
       position: 9
   da_num:
     type: ['null', int]
-    label: Print vertex number and area for vertex #
+    label: Number of the data array to use (GIFTI input only)
     inputBinding:
       prefix: --da_num
       position: 10
-  volume:
-    type: ['null', File]
-    label: Volume for coordinate transform (use with --to-scanner)
-    inputBinding:
-      prefix: --volume
-      position: 11
 
 outputs:
   converted:

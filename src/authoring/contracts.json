@@ -234,6 +234,10 @@
         },
         "graph": {
           "$ref": "#/$defs/Graph"
+        },
+        "execution": {
+          "$ref": "#/$defs/Execution",
+          "description": "The workflow's execution settings. Empty when none are set."
         }
       }
     },
@@ -847,6 +851,9 @@
           "minLength": 1,
           "description": "Tag of the tool's catalog container image."
         },
+        "resources": {
+          "$ref": "#/$defs/Resources"
+        },
         "scatterInputs": {
           "type": "array",
           "uniqueItems": true,
@@ -1271,6 +1278,24 @@
             },
             "outputs": {
               "$ref": "#/$defs/OutputSelection"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "execution"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "set_execution"
+            },
+            "execution": {
+              "$ref": "#/$defs/Execution",
+              "description": "The complete settings. They replace the stored ones, so repeat every setting that is to stay. An empty object clears them all."
             }
           }
         }
@@ -1982,6 +2007,273 @@
           "$ref": "#/$defs/Version"
         }
       }
+    },
+    "Resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The cores and memory that a step asks for. A value left out is taken from the tool's own request, then from the workflow's default for all steps (stepCores and stepMemoryGB of the execution settings), then from the baseline that nibuild_get_execution_options returns.",
+      "properties": {
+        "cores": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memoryGB": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Gigabytes."
+        }
+      }
+    },
+    "Execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the exported crate runs the workflow: defaults for every step, the Slurm settings of the step jobs, the results folder, and what run_workflow.sh sets up and passes to Toil. Every setting is optional and one left out is not set. nibuild_get_execution_options says what each value has to be and lists the Toil options.",
+      "properties": {
+        "stepCores": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cores of a step that sets none and whose tool asks for none."
+        },
+        "stepMemoryGB": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Memory in gigabytes of a step that sets none and whose tool asks for none."
+        },
+        "partition": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Slurm partition of the step jobs."
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Slurm account that the step jobs are charged to."
+        },
+        "stepTime": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Time limit of each step job as HH:MM:SS."
+        },
+        "resultsDir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Folder that the results are written to. A relative path is read from the folder of the unpacked crate. Left out, it is results."
+        },
+        "onUnfinishedRun": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "restart",
+            "fresh"
+          ],
+          "description": "What run_workflow.sh does when it finds a previous run that did not finish: stop and ask (the same as leaving it out), continue that run, or discard it and start over."
+        },
+        "setup": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Shell lines that run_workflow.sh runs before the workflow, on the machine where the crate is run. For example: module load apptainer"
+        },
+        "env": {
+          "type": "array",
+          "description": "Environment variables that run_workflow.sh exports before the workflow, each name once.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string",
+                "description": "One line. $VARIABLES in it are filled in when the script runs."
+              }
+            }
+          }
+        },
+        "toilOptions": {
+          "type": "array",
+          "description": "Options that run_workflow.sh passes to toil-cwl-runner, each flag once.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "flag",
+              "value"
+            ],
+            "properties": {
+              "flag": {
+                "type": "string",
+                "minLength": 3,
+                "description": "The option's name, such as --retryCount."
+              },
+              "value": {
+                "description": "true for an option that takes no value, otherwise its value as a one-line text.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "boolean",
+                    "const": true
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "extraArgs": {
+          "type": "string",
+          "minLength": 1,
+          "description": "More arguments for toil-cwl-runner on one line, quoted the way a shell reads them. They come after toilOptions."
+        }
+      }
+    },
+    "SettingField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "expects"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "description": "The name the editor shows for it."
+        },
+        "expects": {
+          "type": "string",
+          "description": "What the value has to be, in words."
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "default": {
+          "type": "string",
+          "description": "What applies while the setting is left out."
+        }
+      }
+    },
+    "ToilOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flag",
+        "group",
+        "type",
+        "help"
+      ],
+      "properties": {
+        "flag": {
+          "type": "string",
+          "minLength": 3
+        },
+        "group": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "switch",
+            "choice",
+            "value"
+          ],
+          "description": "switch: takes no value, so its value is true. choice: one of choices. value: a one-line text."
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "metavar": {
+          "type": "string",
+          "description": "How Toil's own help names the value."
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Takes several words: write them in the one value, separated by spaces."
+        },
+        "repeatable": {
+          "type": "boolean",
+          "description": "Toil accepts it more than once. toilOptions takes it once: write the others in extraArgs."
+        },
+        "help": {
+          "type": "string"
+        }
+      }
+    },
+    "ExecutionOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalogVersion",
+        "toilVersion",
+        "baseline",
+        "resources",
+        "execution",
+        "toilOptions"
+      ],
+      "properties": {
+        "catalogVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "toilVersion": {
+          "type": "string",
+          "description": "The Toil release that the exported run_workflow.sh installs. The options were read from it."
+        },
+        "baseline": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cores",
+            "memoryGB"
+          ],
+          "description": "What a step runs with when the step, its tool and the defaults for all steps give none.",
+          "properties": {
+            "cores": {
+              "type": "integer"
+            },
+            "memoryGB": {
+              "type": "number"
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "description": "The settings of a tool node's resources.",
+          "items": {
+            "$ref": "#/$defs/SettingField"
+          }
+        },
+        "execution": {
+          "type": "array",
+          "description": "The settings of the workflow's execution object, which set_execution replaces as a whole.",
+          "items": {
+            "$ref": "#/$defs/SettingField"
+          }
+        },
+        "toilOptions": {
+          "type": "array",
+          "description": "The options of toil-cwl-runner that toilOptions can name, those matching the query when one is given. An option that is not listed can still be sent, in toilOptions or in extraArgs.",
+          "items": {
+            "$ref": "#/$defs/ToilOption"
+          }
+        }
+      }
     }
   },
   "operations": [
@@ -2055,6 +2347,24 @@
         ]
       },
       "result": "TemplateDetail"
+    },
+    {
+      "name": "nibuild_get_execution_options",
+      "description": "List what can be set about how an exported workflow runs: the settings of a tool node's resources and of the workflow's execution object, the cores and memory a step gets when nothing sets them, and the options of toil-cwl-runner, optionally filtered by a search query.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "catalogVersion": {
+            "$ref": "#/$defs/Version"
+          },
+          "query": {
+            "type": "string",
+            "description": "Keep the Toil options whose flag, group or help contains this text."
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": "ExecutionOptions"
     },
     {
       "name": "nibuild_list_bids_datasets",
@@ -2214,7 +2524,7 @@
     },
     {
       "name": "nibuild_get_workflow",
-      "description": "Read the workflow graph at the current or specified revision.",
+      "description": "Read the workflow graph and its execution settings at the current or specified revision.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2259,7 +2569,7 @@
     },
     {
       "name": "nibuild_apply_edits",
-      "description": "Apply an ordered batch of edits atomically at the expected revision.",
+      "description": "Apply an ordered batch of edits atomically at the expected revision. set_execution replaces the workflow's execution settings, and a tool node's resources set the cores and memory of its step.",
       "inputSchema": {
         "type": "object",
         "properties": {

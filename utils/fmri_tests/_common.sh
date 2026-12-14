@@ -19,7 +19,7 @@ SUMMARY_FILE="${SCRIPT_DIR}/summary.tsv"
 # Docker images
 FSL_IMAGE="${FSL_DOCKER_IMAGE:-brainlife/fsl:latest}"
 AFNI_IMAGE="${AFNI_DOCKER_IMAGE:-brainlife/afni:latest}"
-AFNI_TEST_IMAGE="${AFNI_TEST_IMAGE:-nibuild/afni-test:latest}"
+AFNI_TEST_IMAGE="${AFNI_TEST_IMAGE:-afni/afni_docker_universal:AFNI_26.3.16}"
 ANTS_IMAGE="${ANTS_DOCKER_IMAGE:-fnndsc/ants:latest}"
 FS_IMAGE="${FREESURFER_DOCKER_IMAGE:-freesurfer/freesurfer:7.4.1}"
 
@@ -86,18 +86,11 @@ setup_dirs() {
 
 # ── Docker helpers ─────────────────────────────────────────────────
 
-_docker_run() {
-  local image="$1"; shift
-  if [[ -n "$DOCKER_PLATFORM" ]]; then
-    docker run --rm --platform "$DOCKER_PLATFORM" \
-      -v "$ROOT_DIR":"$ROOT_DIR" -v "$SCRIPT_DIR":"$SCRIPT_DIR" \
-      -w "$ROOT_DIR" "$image" "$@"
-  else
-    docker run --rm \
-      -v "$ROOT_DIR":"$ROOT_DIR" -v "$SCRIPT_DIR":"$SCRIPT_DIR" \
-      -w "$ROOT_DIR" "$image" "$@"
-  fi
-}
+# The engine (CONTAINER_ENGINE=docker or singularity) lives in utils/_container.sh.
+# The docker_* names below are kept for the test scripts; they follow the engine.
+source "${ROOT_DIR}/utils/_container.sh"
+
+_docker_run() { container_run "$@"; }
 
 docker_fsl()  { _docker_run "$FSL_IMAGE"  "$@"; }
 docker_afni() { _docker_run "$AFNI_IMAGE" "$@"; }
@@ -125,7 +118,7 @@ copy_from_fsl_image() {
 copy_from_afni_image() {
   local src_rel="$1" dest="$2" image="${3:-$AFNI_IMAGE}"
   _docker_run "$image" /bin/sh -c "
-    for d in \"\${AFNI_HOME:-}\" /opt/afni /usr/local/afni /usr/share/afni /usr/share/afni/atlases /usr/lib/afni; do
+    for d in \"\${AFNI_HOME:-}\" /opt/afni /usr/local/afni /usr/local/abin /usr/share/afni /usr/share/afni/atlases /usr/lib/afni; do
       if [ -n \"\$d\" ] && [ -f \"\$d/${src_rel}\" ]; then
         cp \"\$d/${src_rel}\" \"${dest}\"
         exit 0
@@ -452,7 +445,8 @@ verify_afni() {
   echo "  FOUND: ${bn} (${fsize} bytes)"
 
   local info
-  info="$(docker_afni 3dinfo -n4 -ad3 -space "$dset" 2>&1 | grep -v '^\*\*' || true)"
+  # Last line only: the image's start script and AFNI notices print before the result.
+  info="$(docker_afni 3dinfo -n4 -ad3 -space "$dset" 2>&1 | grep -v '^\*\*' | tail -n 1 || true)"
   echo "  3dinfo (${bn}): ${info}"
 
   local ni
@@ -473,6 +467,39 @@ verify_afni_optional() {
     return 0
   fi
   verify_afni "$dset"
+}
+
+# The data file of an AFNI header: <name>.BRIK (or .BRIK.gz) next to <name>.HEAD.
+verify_afni_data() {
+  local base="${1%.HEAD}"
+  if [[ -s "${base}.BRIK" || -s "${base}.BRIK.gz" ]]; then
+    echo "  FOUND: data file of $(basename "$base")"
+    return 0
+  fi
+  echo "  FAIL: MISSING: $(basename "$base").BRIK"
+  return 1
+}
+
+# check_equal LABEL VALUE EXPECTED: fails unless the two are the same text.
+check_equal() {
+  local label="$1" value="$2" expected="$3"
+  if [[ "$value" == "$expected" ]]; then
+    echo "  OK: ${label} = ${value}"
+    return 0
+  fi
+  echo "  FAIL: ${label} = ${value:-nothing} (expected ${expected})"
+  return 1
+}
+
+# check_less LABEL VALUE LIMIT: fails unless VALUE < LIMIT (both numbers).
+check_less() {
+  local label="$1" value="$2" limit="$3"
+  if awk -v v="$value" -v l="$limit" 'BEGIN { exit !(v != "" && l != "" && v + 0 < l + 0) }'; then
+    echo "  OK: ${label} = ${value} (below ${limit})"
+    return 0
+  fi
+  echo "  FAIL: ${label} = ${value:-nothing} (expected below ${limit:-nothing})"
+  return 1
 }
 
 verify_directory() {
@@ -906,7 +933,7 @@ if ! command -v "$CWLTOOL_BIN" >/dev/null 2>&1; then
 fi
 
 require_cmd "$CWLTOOL_BIN"
-require_cmd docker
+require_cmd "$CONTAINER_ENGINE"
 require_cmd python3
 
 setup_dirs

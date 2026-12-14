@@ -1,36 +1,36 @@
 // Checks of the execution settings (the Execution tab): validation, the cores
 // and memory written into the workflow, the rows of the Changes tab and the
-// exported scripts. Run through test_settings.mjs, from the repository root.
+// text of the exported run_workflow.sh. What that script does when it runs is
+// checked in script_checks.js. Run through test_settings.mjs, from the
+// repository root.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import YAML from 'js-yaml';
 
 import {
+    BASELINE_STEP_MEMORY_GB,
+    EXECUTION_FIELDS,
     TOIL_OPTIONS,
     executionChanges,
+    executionProblems,
     executionToSave,
     findToilOption,
     gbToMiB,
-    leaderJobSettings,
     mibToGB,
     moveResourceRequirementToHints,
     normalizeExecution,
     normalizeResources,
     parseSetting,
+    resourceProblems,
     runScriptSections,
     shellWords,
-    stepCores,
     stepResourceRequirement,
+    stepResources,
     toilOptionValue,
     toolOwnRequest,
 } from '../../src/utils/executionSettings.js';
-import { generatePbs, generateRunWorkflowSh, generateSge, generateSlurmSh } from '../../src/utils/workflowTemplates.js';
-import { TOOL_ANNOTATIONS } from '../../src/utils/toolAnnotations.js';
-import { _injectParsedForTest, _parseCWLDocumentForTest } from '../../src/utils/cwlParser.js';
-import { invalidateMergeCache } from '../../src/utils/toolRegistry.js';
+import { generateRunWorkflowSh } from '../../src/utils/workflowTemplates.js';
 import { buildCWLWorkflowObject } from '../../src/hooks/buildWorkflow.js';
 import {
     computeWorkflowDiff,
@@ -38,6 +38,7 @@ import {
     serializeEdges,
     serializeNodes,
 } from '../../src/utils/workflowDiff.js';
+import { WORKSPACE_TOOLS, loadTools, workspace } from './_fixtures.js';
 
 /* ── Single values ────────────────────────────────────────────── */
 
@@ -55,6 +56,12 @@ test('a setting is read from what was typed: a value, nothing, or what is wrong 
         ['name', 'short', 'short'],
         ['name', 'gpu,short', 'gpu,short'],
         ['name', 'all.q@node1', 'all.q@node1'],
+        ['path', '  out put ', 'out put'],
+        ['path', '$SCRATCH/~results', '$SCRATCH/~results'],
+        ['unfinishedRun', 'restart', 'restart'],
+        ['unfinishedRun', 'fresh', 'fresh'],
+        // "ask" is what happens with nothing set, so it is stored as nothing.
+        ['unfinishedRun', 'ask', undefined],
     ];
     for (const [kind, input, value] of valid) {
         assert.deepEqual(parseSetting(kind, input), { value }, `${kind} ${JSON.stringify(input)}`);
@@ -65,6 +72,8 @@ test('a setting is read from what was typed: a value, nothing, or what is wrong 
         time: ['00:00:00', '12:00', '1-00:00:00', '12:60:00'],
         // Nothing that a shell or a scheduler directive would read as more than one word
         name: ['a b', '-q', 'a;rm', 'a$b', 'a"b', "a'b", 'a`b`'],
+        path: ['two\nlines', 'a\0b', 'a\rb'],
+        unfinishedRun: ['resume', 'Restart', 'restart fresh'],
     };
     for (const [kind, inputs] of Object.entries(invalid)) {
         for (const input of inputs) {
@@ -89,10 +98,9 @@ test('stored settings keep what is valid and complete, and nothing else', () => 
         stepMemoryGB: '4',
         partition: 'short',
         account: 'lab 1',
-        leaderTime: '48:00:00',
-        leaderMemoryGB: 8,
         stepTime: '2:00:00',
-        parallelEnv: 'smp',
+        resultsDir: ' ~/study/out ',
+        onUnfinishedRun: 'restart',
         setup: '\nmodule load apptainer  \nsource ~/toil-env/bin/activate\n\n',
         env: [
             { name: 'A', value: '1' },
@@ -116,10 +124,9 @@ test('stored settings keep what is valid and complete, and nothing else', () => 
         stepCores: 2,
         stepMemoryGB: 4,
         partition: 'short',
-        leaderTime: '48:00:00',
-        leaderMemoryGB: 8,
         stepTime: '02:00:00',
-        parallelEnv: 'smp',
+        resultsDir: '~/study/out',
+        onUnfinishedRun: 'restart',
         setup: 'module load apptainer\nsource ~/toil-env/bin/activate',
         env: [
             { name: 'A', value: '2' },
@@ -135,6 +142,122 @@ test('stored settings keep what is valid and complete, and nothing else', () => 
     assert.deepEqual(normalizeExecution({ extraArgs: "--foo 'open" }), {}, 'an open quote is left out');
     assert.equal(executionToSave({ partition: '' }), undefined);
     assert.deepEqual(executionToSave({ partition: 'x' }), { partition: 'x' });
+    assert.equal(executionToSave({ onUnfinishedRun: 'ask', resultsDir: ' ' }), undefined);
+    assert.deepEqual(normalizeExecution({ onUnfinishedRun: 'later', resultsDir: 'a\nb' }), {});
+});
+
+test('a workspace stored with the settings of the removed scheduler scripts reads cleanly', () => {
+    // What a workspace saved before the PBS, Grid Engine and leader-job settings went away can hold.
+    const legacy = { partition: 'short', leaderTime: '48:00:00', leaderMemoryGB: 8, parallelEnv: 'smp' };
+    assert.deepEqual(normalizeExecution(legacy), { partition: 'short' });
+    assert.deepEqual(executionToSave({ leaderTime: '48:00:00', leaderMemoryGB: 8, parallelEnv: 'smp' }), undefined);
+    assert.deepEqual(executionChanges(legacy, { partition: 'short' }), [], 'no row in the Changes tab');
+    assert.deepEqual(executionChanges({ partition: 'short' }, legacy), []);
+    for (const key of ['leaderTime', 'leaderMemoryGB', 'parallelEnv']) {
+        assert.equal(
+            EXECUTION_FIELDS.some((field) => field.key === key),
+            false,
+            key,
+        );
+    }
+});
+
+test('a strict check says what is wrong with each setting, and where', () => {
+    assert.deepEqual(resourceProblems({ cores: 4, memoryGB: '0.5' }), []);
+    assert.deepEqual(resourceProblems({}), []);
+    assert.deepEqual(resourceProblems('4 cores'), [{ path: '', message: 'An object with cores and memoryGB.' }]);
+    assert.deepEqual(resourceProblems({ cores: 0, memoryGB: 'lots', gpus: 1, ram: null }), [
+        { path: '/cores', message: 'A whole number from 1 to 1024.' },
+        { path: '/memoryGB', message: 'A number of gigabytes, for example 4 or 0.5.' },
+        { path: '/gpus', message: 'Not a resource setting: cores or memoryGB.' },
+        { path: '/ram', message: 'Not a resource setting: cores or memoryGB.' },
+    ]);
+    assert.deepEqual(resourceProblems({ cores: '', memoryGB: null }), [
+        { path: '/cores', message: 'Empty. Leave the setting out to clear it.' },
+        { path: '/memoryGB', message: 'A text or a number.' },
+    ]);
+
+    const valid = {
+        stepCores: 2,
+        stepMemoryGB: 4,
+        partition: 'short',
+        account: 'lab-1',
+        stepTime: '2:00:00',
+        resultsDir: '$SCRATCH/out',
+        onUnfinishedRun: 'ask',
+        setup: 'module load apptainer',
+        env: [{ name: 'A', value: '' }],
+        toilOptions: [
+            { flag: '--retryCount', value: '2' },
+            { flag: '--stats', value: true },
+            { flag: '--notListed', value: 'x' },
+        ],
+        extraArgs: '--logDebug',
+    };
+    assert.deepEqual(executionProblems(valid), []);
+    assert.deepEqual(executionProblems({}), []);
+    assert.deepEqual(executionProblems([]), [{ path: '', message: 'An object of execution settings.' }]);
+    // Whatever passes the strict check is kept whole by the lenient reading.
+    const { onUnfinishedRun: _ask, ...kept } = valid;
+    assert.deepEqual(normalizeExecution(valid), { ...kept, stepTime: '02:00:00' });
+
+    const problems = executionProblems({
+        stepCores: 1.5,
+        partition: 'two words',
+        stepTime: '90 minutes',
+        resultsDir: 'a\nb',
+        onUnfinishedRun: 'resume',
+        leaderTime: '48:00:00',
+        setup: ['module load apptainer'],
+        env: [
+            { name: 'A', value: '1' },
+            { name: '1A', value: 'two\nlines', note: 'x' },
+            { name: 'A', value: '2' },
+            'B=1',
+        ],
+        toilOptions: [
+            { flag: 'retryCount', value: '2' },
+            { flag: '--stats', value: 'yes' },
+            { flag: '--logLevel', value: 'loud' },
+            { flag: '--retryCount', value: '' },
+        ],
+        extraArgs: "--setEnv 'A=b",
+    });
+    assert.deepEqual(
+        problems.map(({ path }) => path),
+        [
+            '/stepCores',
+            '/partition',
+            '/stepTime',
+            '/resultsDir',
+            '/onUnfinishedRun',
+            '/leaderTime',
+            '/setup',
+            '/env/1/note',
+            '/env/1/name',
+            '/env/1/value',
+            '/env/2/name',
+            '/env/3',
+            '/toilOptions/0/flag',
+            '/toilOptions/1/value',
+            '/toilOptions/2/value',
+            '/toilOptions/3/value',
+            '/extraArgs',
+        ],
+    );
+    const messageAt = (path) => problems.find((problem) => problem.path === path).message;
+    assert.equal(messageAt('/leaderTime'), 'Not an execution setting.');
+    assert.equal(messageAt('/onUnfinishedRun'), 'One of: ask, restart, fresh.');
+    assert.equal(messageAt('/env/2/name'), 'A is given more than once.');
+    assert.equal(messageAt('/toilOptions/1/value'), 'This option takes no value: true.');
+    assert.match(messageAt('/toilOptions/2/value'), /^One of: /);
+    assert.equal(messageAt('/extraArgs'), 'A quote is not closed.');
+    assert.deepEqual(executionProblems({ env: 'A=1', toilOptions: {}, extraArgs: 3, setup: ' \n' }), [
+        { path: '/setup', message: 'Empty. Leave the setting out to clear it.' },
+        { path: '/env', message: 'A list.' },
+        { path: '/toilOptions', message: 'A list.' },
+        { path: '/extraArgs', message: 'Arguments on one line.' },
+    ]);
 });
 
 test('a Toil option takes the kind of value that Toil gives it', () => {
@@ -164,9 +287,9 @@ test('a Toil option takes the kind of value that Toil gives it', () => {
     assert.equal(toilOptionValue({ flag: '--notListed', value: 'x' }), 'x');
     assert.equal(toilOptionValue({ flag: '--notListed', value: '' }), undefined);
 
-    assert.match(
-        runScriptSections({ toilOptions: [{ flag: '--writeLogsFromAllJobs', value: true }] }).toilOptions,
-        /\n {2}"--writeLogsFromAllJobs=True"\n/,
+    assert.deepEqual(
+        runScriptSections({ toilOptions: [{ flag: '--writeLogsFromAllJobs', value: true }] }).toilOptionWords,
+        ['"--writeLogsFromAllJobs=True"'],
     );
 });
 
@@ -180,7 +303,7 @@ test("the option list holds Toil's options in a form the tab can use", () => {
         assert.equal(option.type === 'choice', Array.isArray(option.choices) && option.choices.length > 0, option.flag);
         if (option.multiple) assert.equal(option.type, 'value', option.flag);
     }
-    // What the exported scripts decide themselves is not offered.
+    // What the exported script decides itself is not offered.
     for (const flag of ['--jobStore', '--singularity', '--no-container', '--batchSystem', '--restart', '--help']) {
         assert.equal(findToilOption(flag), null, flag);
     }
@@ -216,11 +339,14 @@ test('extra arguments are split like a shell would, into words that are safe in 
 
 /* ── Cores and memory of a step ───────────────────────────────── */
 
-test('a step asks for its own value, else what its tool asks for, else the default for all steps', () => {
+test('a step asks for its own value, else what its tool asks for, else the default for all steps, else the baseline', () => {
     const request = stepResourceRequirement;
-    assert.equal(request(undefined, null, undefined), null);
+    const baseline = gbToMiB(BASELINE_STEP_MEMORY_GB);
+    assert.equal(baseline, 4096);
+    // Nothing set anywhere: the memory baseline, and no line for the one core that CWL gives anyway.
+    assert.deepEqual(request(undefined, null, undefined), { ramMin: baseline });
     assert.deepEqual(request({ cores: 3, memoryGB: 3 }, null, {}), { coresMin: 3, ramMin: 3072 });
-    assert.deepEqual(request({ cores: 3 }, null, {}), { coresMin: 3 }, 'memory is left to the CWL default');
+    assert.deepEqual(request({ cores: 3 }, null, {}), { coresMin: 3, ramMin: baseline });
     assert.deepEqual(request({}, null, { stepCores: 2, stepMemoryGB: 2 }), { coresMin: 2, ramMin: 2048 });
     assert.deepEqual(request({ cores: 3 }, null, { stepCores: 2, stepMemoryGB: 2 }), { coresMin: 3, ramMin: 2048 });
     assert.deepEqual(request({ memoryGB: 0.3 }, null, {}), { ramMin: 307 });
@@ -242,6 +368,10 @@ test('a step asks for its own value, else what its tool asks for, else the defau
     const memoryOnly = { requirement: { ramMin: 4096 }, strict: true };
     assert.deepEqual(request({}, memoryOnly, { stepCores: 2 }), { ramMin: 4096, coresMin: 2 });
     assert.equal(request({}, memoryOnly, { stepMemoryGB: 2 }), null);
+    // A tool that only asks for cores gets the memory baseline, and keeps its cores.
+    const coresOnly = { requirement: { coresMin: 2 } };
+    assert.deepEqual(request({}, coresOnly, {}), { coresMin: 2, ramMin: baseline });
+    assert.deepEqual(request({}, coresOnly, { stepMemoryGB: 1 }), { coresMin: 2, ramMin: 1024 });
 
     const withMaximum = { requirement: { coresMin: 1, coresMax: 2, ramMin: 1024, ramMax: 2048, tmpdirMin: 500 } };
     assert.deepEqual(
@@ -257,15 +387,21 @@ test('a step asks for its own value, else what its tool asks for, else the defau
 
     assert.deepEqual(toolOwnRequest(null), { cores: undefined, ramMiB: undefined });
     assert.deepEqual(toolOwnRequest({ requirement: { coresMax: 8, ramMin: 100 } }), { cores: 8, ramMiB: 100 });
-    assert.equal(stepCores(undefined, null), 1);
-    assert.equal(stepCores(undefined, { requirement: { coresMin: 4 } }), 4);
-    assert.equal(stepCores({ coresMin: 2 }, { requirement: { coresMin: 4 } }), 2);
-    assert.equal(
-        stepCores({ ramMin: 100 }, { requirement: { coresMin: 4 } }),
-        1,
-        "the step's request replaces the tool's",
-    );
-    assert.equal(stepCores(undefined, expression), Infinity);
+
+    // Where each value comes from, for the Execution tab and the workflow summary.
+    assert.deepEqual(stepResources(undefined, null, undefined), {
+        cores: { value: 1, source: 'baseline' },
+        memoryMiB: { value: baseline, source: 'baseline' },
+    });
+    assert.deepEqual(stepResources({ cores: 3 }, memoryOnly, { stepCores: 2, stepMemoryGB: 2 }), {
+        cores: { value: 3, source: 'step' },
+        memoryMiB: { value: 4096, source: 'tool' },
+    });
+    assert.deepEqual(stepResources({ memoryGB: 'abc' }, null, { stepCores: 2, stepMemoryGB: 0.5 }), {
+        cores: { value: 2, source: 'default' },
+        memoryMiB: { value: 512, source: 'default' },
+    });
+    assert.deepEqual(stepResources({}, expression, {}).cores, { value: '$(inputs.threads)', source: 'tool' });
     assert.equal(mibToGB(4096), 4);
     assert.equal(mibToGB(8000), 7.81);
     assert.equal(gbToMiB(0.25), 256);
@@ -313,57 +449,6 @@ test("a tool's own request moves from requirements to hints, where a step can ov
 
 /* ── The workflow that is built ───────────────────────────────── */
 
-/** Make the tools' CWL files known to the registry, as the app does when it starts. */
-function loadTools(labels) {
-    for (const label of labels) {
-        const { cwlPath } = TOOL_ANNOTATIONS[label];
-        const doc = YAML.load(fs.readFileSync(path.join('public', cwlPath), 'utf8'));
-        _injectParsedForTest(cwlPath, _parseCWLDocumentForTest(doc, cwlPath));
-    }
-    invalidateMergeCache();
-}
-
-const canvasNode = (id, label, data = {}) => ({
-    id,
-    type: 'default',
-    position: { x: 0, y: 0 },
-    data: { label, isDummy: false, parameters: {}, dockerVersion: 'latest', ...data },
-});
-const innerNode = (id, label, extra = {}) => ({
-    id,
-    label,
-    isDummy: false,
-    parameters: {},
-    dockerVersion: 'latest',
-    position: { x: 0, y: 0 },
-    ...extra,
-});
-const innerEdges = [
-    {
-        id: 'ie1',
-        source: 'i1',
-        target: 'i2',
-        data: { mappings: [{ sourceOutput: 'brain_extraction', targetInput: 'input' }] },
-    },
-];
-/** bet, recon-all, siena and a custom node "Prep" that runs bet and then fast. */
-const workspace = ({ resources = {}, execution } = {}) => ({
-    name: 'demo',
-    execution,
-    nodes: [
-        canvasNode('n1', 'bet', { resources: resources.bet }),
-        canvasNode('n2', 'recon-all', { resources: resources.reconAll }),
-        canvasNode('n3', 'siena', { resources: resources.siena }),
-        canvasNode('n4', 'Prep', {
-            isCustomWorkflow: true,
-            customWorkflowId: 'cn1',
-            internalNodes: [innerNode('i1', 'bet'), innerNode('i2', 'fast', { resources: resources.prepFast })],
-            internalEdges: innerEdges,
-            boundaryNodes: { firstNonDummy: 'bet', lastNonDummy: 'fast' },
-        }),
-    ],
-    edges: [],
-});
 const savedFrom = (ws) => ({
     nodes: serializeNodes(ws.nodes),
     edges: serializeEdges(ws.edges),
@@ -371,7 +456,7 @@ const savedFrom = (ws) => ({
 });
 
 test('the built workflow carries each step request, also for the steps inside a custom node', () => {
-    loadTools(['bet', 'fast', 'siena', 'recon-all']);
+    loadTools(WORKSPACE_TOOLS);
     const requests = (ws) => {
         const { wf } = buildCWLWorkflowObject(ws);
         return Object.values(wf.steps).map((step) => [
@@ -379,12 +464,20 @@ test('the built workflow carries each step request, also for the steps inside a 
             step.requirements?.ResourceRequirement ?? null,
         ]);
     };
+    // Nothing set: a step whose tool asks for no memory gets the 4 GB baseline, the others are left alone.
     assert.deepEqual(requests(workspace()), [
-        ['bet', null],
+        ['bet', { ramMin: 4096 }],
         ['recon-all', null],
         ['siena', null],
-        ['bet', null],
-        ['fast', null],
+        ['bet', { ramMin: 4096 }],
+        ['fast', { ramMin: 4096 }],
+    ]);
+    assert.deepEqual(requests(workspace({ execution: { stepMemoryGB: 0.5 } })), [
+        ['bet', { ramMin: 512 }],
+        ['recon-all', null],
+        ['siena', null],
+        ['bet', { ramMin: 512 }],
+        ['fast', { ramMin: 512 }],
     ]);
     const set = workspace({
         resources: {
@@ -490,10 +583,19 @@ test('execution settings are compared with the saved workflow by what they mean'
     assert.deepEqual(executionChanges({}, { extraArgs: '--x 1' }), [
         { property: 'extraArgs', displayName: 'Other Toil Arguments', saved: null, current: '--x 1' },
     ]);
+    // The results folder and the unfinished-run setting are listed like the other single values.
+    assert.deepEqual(executionChanges({ resultsDir: 'out' }, { resultsDir: '~/out', onUnfinishedRun: 'restart' }), [
+        { property: 'resultsDir', displayName: 'Results Folder', saved: 'out', current: '~/out' },
+        { property: 'onUnfinishedRun', displayName: 'Unfinished Run', saved: null, current: 'restart' },
+    ]);
+    assert.deepEqual(executionChanges({ onUnfinishedRun: 'ask' }, {}), [], '"ask" is what nothing set means');
+    assert.deepEqual(executionChanges({ onUnfinishedRun: 'fresh' }, { onUnfinishedRun: 'ask' }), [
+        { property: 'onUnfinishedRun', displayName: 'Unfinished Run', saved: 'fresh', current: null },
+    ]);
 });
 
 test('a workspace differs from its saved workflow when a usable execution setting differs', () => {
-    loadTools(['bet', 'fast', 'siena', 'recon-all']);
+    loadTools(WORKSPACE_TOOLS);
     const saved = savedFrom(workspace());
     assert.equal(hasUnsavedChanges(workspace(), saved), false);
     assert.equal(computeWorkflowDiff(saved, workspace()).hasDifferences, false);
@@ -513,7 +615,7 @@ test('a workspace differs from its saved workflow when a usable execution settin
     const diff = computeWorkflowDiff(saved, changed);
     assert.equal(diff.hasDifferences, true);
     assert.deepEqual(diff.execution, [
-        { property: 'partition', displayName: 'Partition or Queue', saved: null, current: 'short' },
+        { property: 'partition', displayName: 'Partition', saved: null, current: 'short' },
     ]);
     assert.deepEqual(
         diff.nodes.modified.map((node) => node.name),
@@ -537,17 +639,16 @@ test('a workspace differs from its saved workflow when a usable execution settin
     assert.equal(hasUnsavedChanges({ ...changed, execution: { partition: 'long' } }, savedAgain), true);
 });
 
-/* ── Exported scripts ─────────────────────────────────────────── */
+/* ── The exported script, as text ─────────────────────────────── */
 
 const FULL = {
     stepCores: 2,
     partition: 'short',
     account: 'lab-1',
-    leaderTime: '48:00:00',
-    leaderMemoryGB: 2.5,
     stepTime: '2:00:00',
-    parallelEnv: 'threaded',
-    setup: 'module load apptainer\nsource ~/toil-env/bin/activate',
+    resultsDir: '$SCRATCH/my study',
+    onUnfinishedRun: 'restart',
+    setup: 'module load apptainer\nexport SITE_TMP=/tmp/$USER',
     env: [{ name: 'APPTAINER_CACHEDIR', value: '/scratch/$USER/cache' }],
     toilOptions: [
         { flag: '--retryCount', value: '2' },
@@ -557,129 +658,127 @@ const FULL = {
     ],
     extraArgs: "--maxLocalJobs 8 --setEnv 'FOO=a b'",
 };
-const runScript = (execution, options) =>
-    generateRunWorkflowSh('demo', [{ name: 'bet_input', type: 'File' }], ['brainlife/fsl:latest'], execution, options);
+const IMAGES = ['brainlife/fsl:latest', `fnndsc/ants@sha256:${'0f'.repeat(32)}`];
+const runScript = (execution, images = IMAGES) =>
+    generateRunWorkflowSh('demo', [{ name: 'bet_input', type: 'File' }], images, execution);
 
-test('the scheduler scripts take the job settings', () => {
-    assert.deepEqual(leaderJobSettings(null), {
-        time: '12:00:00',
-        hasOwnTime: false,
-        memory: { slurm: '4G', pbs: '4gb', sge: '4G' },
-        partition: null,
-        account: null,
-        parallelEnv: 'smp',
-        hasSetup: false,
+test('the settings reach run_workflow.sh as setup lines, exports, options and its two policies', () => {
+    assert.deepEqual(runScriptSections(null), {
+        setup: '',
+        toilOptionWords: [],
+        slurmExports: [],
+        resultsDir: '"results"',
+        resultsDirText: 'results',
+        onUnfinishedRun: 'ask',
     });
-    const directives = (script, prefix) => script.split('\n').filter((line) => line.startsWith(prefix));
-
-    const slurm = directives(generateSlurmSh('demo', FULL), '#SBATCH');
-    for (const line of ['--time=48:00:00', '--mem=2560M', '--partition=short', '--account=lab-1']) {
-        assert.ok(slurm.includes(`#SBATCH ${line}`), line);
-    }
-    const pbs = directives(generatePbs('demo', FULL), '#PBS');
-    for (const line of ['-l walltime=48:00:00', '-l mem=2560mb', '-q short', '-A lab-1']) {
-        assert.ok(pbs.includes(`#PBS ${line}`), line);
-    }
-    const sge = directives(generateSge('demo', FULL), '#$');
-    for (const line of ['-l h_rt=48:00:00', '-l h_vmem=2560M', '-pe threaded 1', '-q short', '-P lab-1']) {
-        assert.ok(sge.includes(`#$ ${line}`), line);
-    }
-    // Without settings the partition and account lines stay switched off, for the user to fill in.
-    const plain = generateSlurmSh('demo');
-    assert.match(plain, /^#SBATCH --time=12:00:00$/m);
-    assert.match(plain, /^#SBATCH --mem=4G$/m);
-    assert.match(plain, /^##SBATCH --partition=CHANGE_ME$/m);
-    assert.doesNotMatch(generateSlurmSh('demo', FULL), /CHANGE_ME/);
-    assert.equal(generateSlurmSh('demo', { stepCores: 2 }), plain, 'settings for other files change nothing here');
-});
-
-test('run_workflow.sh runs the setup, exports the variables and passes the Toil options', () => {
     const plain = runScript(null);
-    assert.doesNotMatch(plain, /Execution tab|toil_options/);
+    assert.doesNotMatch(plain, /Toil options \(set in|Settings for the Slurm jobs|toil_options=\(\n/);
     assert.equal(runScript({}), plain);
-    assert.equal(runScript({ leaderTime: '48:00:00', account: 'not valid' }), plain);
-    assert.deepEqual(runScriptSections(null), { setup: '', toilOptions: '', schedulers: '' });
+    // Settings of the removed scheduler scripts, and values that cannot be used, change nothing.
+    assert.equal(runScript({ leaderTime: '48:00:00', parallelEnv: 'smp', account: 'not valid' }), plain);
+    assert.match(plain, /^ON_UNFINISHED_RUN='ask'$/m);
+    assert.match(plain, /RESULTS_DIR="\$\(printf '%s' "results"\)"/);
 
-    const script = runScript(FULL, { maxStepCores: 4 });
+    const script = runScript(FULL);
     const position = (text) => {
         const index = script.indexOf(text);
         assert.notEqual(index, -1, `missing: ${text}`);
         return index;
     };
-    // The setup has to come before the first use of singularity and of toil-cwl-runner.
-    const setup = position('set +eu\nmodule load apptainer\nsource ~/toil-env/bin/activate\nset -eu\n');
+    // The setup comes before the first use of singularity and of toil-cwl-runner.
+    const setup = position('set +eu\nmodule load apptainer\nexport SITE_TMP=/tmp/$USER\nset -eu\n');
     const variables = position('export APPTAINER_CACHEDIR="/scratch/$USER/cache"\n');
-    assert.ok(setup < variables && variables < position('if ! command -v singularity'));
+    assert.ok(setup < variables && variables < position('# ── 3. Container runtime ──'));
     position(
         [
-            'toil_options=(',
-            '  "--retryCount=2"',
-            '  --stats',
-            '  "--writeLogs=$HOME/toil logs"',
-            '  --preserve-environment',
-            '  "HOME"',
-            '  "USER"',
-            '  "--maxLocalJobs"',
-            '  "8"',
-            '  "--setEnv"',
-            '  "FOO=a b"',
-            ')',
+            '  toil_options=(',
+            '    "--retryCount=2"',
+            '    --stats',
+            '    "--writeLogs=$HOME/toil logs"',
+            '    --preserve-environment',
+            '    "HOME"',
+            '    "USER"',
+            '    "--maxLocalJobs"',
+            '    "8"',
+            '    "--setEnv"',
+            '    "FOO=a b"',
+            '  )',
         ].join('\n'),
     );
-    // Options of the script, then the baked ones, then the job store, then the command line.
+    // The order in which the command is put together decides which option wins.
+    const order = [
+        'command=("$TOIL_BIN/toil-cwl-runner" --singularity)',
+        'command+=(--batchLogsDir "$STEP_LOG_DIR" --maxLocalJobs 4)',
+        'command+=(--workDir "$WORK_DIR")',
+        'command+=(${toil_options[@]+"${toil_options[@]}"})',
+        'command+=(--batchSystem "$BATCH_SYSTEM" --outdir "$RESULTS_DIR" --jobStore "$JOB_STORE")',
+        'command+=(--restart)',
+        'command+=(${toil_args[@]+"${toil_args[@]}"})',
+        'command+=("$WORKFLOW" "$JOB_FILE")',
+    ].map(position);
+    assert.deepEqual(
+        order,
+        [...order].sort((a, b) => a - b),
+    );
+    // What Toil reads from the environment for the Slurm jobs of the steps.
     position(
         [
-            'toil-cwl-runner --singularity \\',
-            '  --workDir "$WORK_DIR" \\',
-            '  --outdir "$BUNDLE_DIR/results" \\',
-            '  "${toil_options[@]}" \\',
-            '  --jobStore "$JOB_STORE" \\',
-            '  "$@" \\',
+            'if [ "$BATCH_SYSTEM" = slurm ]; then',
+            "  # Settings for the Slurm jobs of the steps (set in niBuild's Execution tab).",
+            '  # Toil reads them from the environment.',
+            '  export TOIL_SLURM_PARTITION="${TOIL_SLURM_PARTITION:-short}"',
+            '  export TOIL_SLURM_TIME="${TOIL_SLURM_TIME:-02:00:00}"',
+            '  export TOIL_SLURM_ARGS="--account=lab-1${TOIL_SLURM_ARGS:+ $TOIL_SLURM_ARGS}"',
+            'fi',
         ].join('\n'),
     );
-    // What Toil reads from the environment for the step jobs, by batch system.
-    position('    export TOIL_SLURM_PARTITION="${TOIL_SLURM_PARTITION:-short}"\n');
-    position('    export TOIL_SLURM_TIME="${TOIL_SLURM_TIME:-02:00:00}"\n');
-    position('    export TOIL_SLURM_ARGS="--account=lab-1${TOIL_SLURM_ARGS:+ $TOIL_SLURM_ARGS}"\n');
-    position('    export TOIL_TORQUE_ARGS="-q short -A lab-1${TOIL_TORQUE_ARGS:+ $TOIL_TORQUE_ARGS}"\n');
-    position('    export TOIL_TORQUE_REQS="walltime=02:00:00${TOIL_TORQUE_REQS:+,$TOIL_TORQUE_REQS}"\n');
-    position(
-        '    export TOIL_GRIDENGINE_ARGS="-q short -P lab-1 -l h_rt=02:00:00${TOIL_GRIDENGINE_ARGS:+ $TOIL_GRIDENGINE_ARGS}"\n',
-    );
-    position('    export TOIL_GRIDENGINE_PE="${TOIL_GRIDENGINE_PE:-threaded}"\n');
-    position('for arg in "${toil_options[@]}" "$@"; do');
-
-    // Grid Engine starts a step with more than one core only in a parallel environment.
-    const manyCores = runScriptSections({}, { maxStepCores: 4 }).schedulers;
-    assert.match(manyCores, /grid_engine\)\n {4}export TOIL_GRIDENGINE_PE="\$\{TOIL_GRIDENGINE_PE:-smp\}"\n/);
-    assert.doesNotMatch(manyCores, /slurm\)|torque\)/);
-    assert.match(manyCores, /for arg in "\$@"; do/);
-    assert.equal(runScriptSections({}, { maxStepCores: 1 }).schedulers, '');
+    position("ON_UNFINISHED_RUN='restart'\n");
+    position(`RESULTS_DIR="$(printf '%s' "$SCRATCH/my study")"`);
+    position("fetch 'brainlife_s_fsl:latest.sif' 'brainlife/fsl:latest'\n");
+    position(`fetch 'fnndsc_s_ants@sha256:${'0f'.repeat(32)}.sif' 'fnndsc/ants@sha256:${'0f'.repeat(32)}'\n`);
 
     // Toil refuses --account in both TOIL_SLURM_ARGS and --slurmArgs: the account travels with the option.
     const ownSlurmArgs = runScriptSections({
         account: 'lab-1',
         toilOptions: [{ flag: '--slurmArgs', value: '--qos=fast' }],
     });
-    assert.match(ownSlurmArgs.toilOptions, /"--slurmArgs=--account=lab-1 --qos=fast"/);
-    assert.doesNotMatch(ownSlurmArgs.schedulers, /TOIL_SLURM_ARGS/);
+    assert.deepEqual(ownSlurmArgs.toilOptionWords, ['"--slurmArgs=--account=lab-1 --qos=fast"']);
+    assert.deepEqual(ownSlurmArgs.slurmExports, []);
+    assert.deepEqual(runScriptSections({ resultsDir: '~/out `x` "y"' }).resultsDir, '"$HOME/out \\`x\\` \\"y\\""');
 });
 
-test('every exported script is valid bash, with and without settings', (t) => {
+test('only Slurm is left: no other scheduler in the script, and no leader job', () => {
+    for (const script of [runScript(null), runScript(FULL)]) {
+        assert.doesNotMatch(script, /torque|grid_engine|gridengine|\bpbs\b|\bsge\b|qsub|leaderTime|#SBATCH/i);
+        assert.doesNotMatch(script, /slurm\.sh|pbs\.sh|sge\.sh/);
+    }
+});
+
+test('the exported script is valid bash for every combination of settings', (t) => {
     if (spawnSync('bash', ['--version']).error) return t.skip('bash is not available');
-    const scripts = (execution) => ({
-        'run_workflow.sh': runScript(execution, { maxStepCores: 4 }),
-        'slurm.sh': generateSlurmSh('demo', execution),
-        'pbs.sh': generatePbs('demo', execution),
-        'sge.sh': generateSge('demo', execution),
-    });
-    for (const [label, execution] of [
-        ['no settings', null],
-        ['all settings', FULL],
-    ]) {
-        for (const [name, text] of Object.entries(scripts(execution))) {
+    const shellcheck = !spawnSync('shellcheck', ['--version']).error;
+    const combinations = {
+        'no settings': null,
+        'all settings': FULL,
+        'setup only': { setup: 'module load apptainer' },
+        'variables only': { env: [{ name: 'A', value: 'it\'s "quoted" $HOME `x`' }] },
+        'Slurm settings only': { partition: 'short', account: 'lab-1', stepTime: '1:00:00' },
+        'Toil options only': { toilOptions: [{ flag: '--stats', value: true }], extraArgs: '--logDebug' },
+        'results folder with quotes': { resultsDir: `~/it's "here" $X`, onUnfinishedRun: 'fresh' },
+    };
+    for (const [label, execution] of Object.entries(combinations)) {
+        for (const images of [IMAGES, [], ['not a valid; image']]) {
+            const text = runScript(execution, images);
             const check = spawnSync('bash', ['-n'], { input: text, encoding: 'utf8' });
-            assert.equal(check.status, 0, `${name} with ${label}: ${check.stderr}`);
+            assert.equal(check.status, 0, `${label}, ${images.length} images: ${check.stderr}`);
+        }
+        if (shellcheck) {
+            const lint = spawnSync('shellcheck', ['--severity=warning', '--shell=bash', '-'], {
+                input: runScript(execution),
+                encoding: 'utf8',
+            });
+            assert.equal(lint.status, 0, `shellcheck, ${label}:\n${lint.stdout}`);
         }
     }
+    if (!shellcheck) t.diagnostic('shellcheck is not installed: the scripts were checked with bash -n only');
 });

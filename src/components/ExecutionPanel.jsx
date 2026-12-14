@@ -1,8 +1,9 @@
 /**
  * The Execution tab of the utility bar: how the exported workflow is run.
  *
- * Four sections: the cores and memory of each step, the scheduler job
- * settings, Toil options, and setup commands with environment variables.
+ * Five sections: the cores and memory of each step, the Slurm settings of the
+ * step jobs, where a run writes and what it does about an unfinished one, Toil
+ * options, and setup commands with environment variables.
  * Everything set here is saved with the workflow and written into the exported
  * crate (see utils/executionSettings.js for the data and for where it goes).
  *
@@ -15,12 +16,14 @@ import { useLog } from '../context/LogContext.jsx';
 import { useParameterService } from '../context/ParameterEditorContext.jsx';
 import { getToolConfigSync } from '../utils/toolRegistry.js';
 import {
+    BASELINE_STEP_MEMORY_GB,
     CWL_DEFAULT_CORES,
-    CWL_DEFAULT_RAM_MIB,
+    DEFAULT_RESULTS_DIR,
     EXECUTION_FIELDS,
     RESOURCE_FIELDS,
     TOIL_OPTIONS,
     TOIL_OPTIONS_VERSION,
+    UNFINISHED_RUN_POLICIES,
     findToilOption,
     isArgumentLine,
     isEnvName,
@@ -28,6 +31,7 @@ import {
     normalizeExecution,
     normalizeResources,
     parseSetting,
+    stepResources,
     toilOptionValue,
     toolOwnRequest,
 } from '../utils/executionSettings.js';
@@ -35,50 +39,40 @@ import '../styles/executionPanel.css';
 
 const SECTIONS = [
     { id: 'resources', label: 'Resources' },
-    { id: 'scheduler', label: 'Scheduler' },
+    { id: 'slurm', label: 'Slurm' },
+    { id: 'run', label: 'Run' },
     { id: 'toil', label: 'Toil options' },
     { id: 'setup', label: 'Setup' },
 ];
 
-/** The scheduler job settings, in the order they are shown. */
-const SCHEDULER_FIELDS = [
+/** The Slurm settings of the step jobs, in the order they are shown. */
+const SLURM_FIELDS = [
     {
         key: 'partition',
-        label: 'Partition or queue',
-        placeholder: 'e.g. short',
-        hint: 'Slurm partition or PBS / Grid Engine queue of the workflow job and of every step job. Slurm steps can use another one: Toil option --slurmPartition.',
+        label: 'Partition',
+        placeholder: "the cluster's default",
+        hint: 'The Slurm partition that every step job is submitted to. To let Toil choose among several by the time a step needs, use the Toil option --slurmPartition.',
     },
     {
         key: 'account',
-        label: 'Account or project',
-        placeholder: 'e.g. lab-123',
-        hint: 'What the workflow job and every step job are charged to.',
-    },
-    {
-        key: 'leaderTime',
-        label: 'Workflow time limit',
-        placeholder: '12:00:00',
-        hint: 'Walltime of the job that runs the whole workflow. It has to outlast every step.',
-    },
-    {
-        key: 'leaderMemoryGB',
-        label: 'Workflow job memory (GB)',
-        placeholder: '4',
-        hint: 'Memory of that job. It only starts the steps and waits for them.',
+        label: 'Account',
+        placeholder: 'your default account',
+        hint: 'The Slurm account that every step job is charged to.',
     },
     {
         key: 'stepTime',
         label: 'Step time limit',
-        placeholder: "the scheduler's default",
-        hint: 'Walltime of each step job.',
-    },
-    {
-        key: 'parallelEnv',
-        label: 'Parallel environment',
-        placeholder: 'smp',
-        hint: 'Grid Engine only: what gives a step more than one core (qconf -spl lists them).',
+        placeholder: "the partition's default",
+        hint: 'The longest that one step job may run, as HH:MM:SS.',
     },
 ];
+
+/** What a run does about a previous one that did not finish, as the list offers it. */
+const UNFINISHED_RUN_LABELS = {
+    ask: 'Stop and ask',
+    restart: 'Continue it',
+    fresh: 'Discard it and start over',
+};
 
 /** Toil's option groups, the ones used most first. Others follow in the order they are found. */
 const GROUP_ORDER = [
@@ -264,17 +258,9 @@ function ResourceRow({ name, values, inEffect, describe, note, onCommit, classNa
 }
 
 function Resources({ rows, ready, settings, valid, onSetting, onStepResource }) {
-    // What a step gets with its own fields empty: its tool's request, then the default for all steps.
-    const fallback = {
-        cores: valid.stepCores ?? CWL_DEFAULT_CORES,
-        memoryGB: valid.stepMemoryGB ?? mibToGB(CWL_DEFAULT_RAM_MIB),
-    };
-    const shown = (asked, otherwise, convert = (v) => v) =>
-        asked === undefined
-            ? String(otherwise)
-            : typeof asked === 'number'
-              ? String(convert(asked))
-              : 'set by the tool';
+    // What a step runs with while its own fields are empty, read the way the exported CWL is written.
+    const shown = ({ value }, convert = (v) => v) =>
+        typeof value === 'number' ? String(convert(value)) : 'set by the tool';
 
     return (
         <div className="exec-section">
@@ -292,12 +278,12 @@ function Resources({ rows, ready, settings, valid, onSetting, onStepResource }) 
                     className="exec-table-default"
                     name="All steps"
                     values={{ cores: settings.stepCores, memoryGB: settings.stepMemoryGB }}
-                    inEffect={{ cores: String(CWL_DEFAULT_CORES), memoryGB: String(mibToGB(CWL_DEFAULT_RAM_MIB)) }}
+                    inEffect={{ cores: String(CWL_DEFAULT_CORES), memoryGB: String(BASELINE_STEP_MEMORY_GB) }}
                     describe={{
                         cores: 'Default cores for all steps',
                         memoryGB: 'Default memory in gigabytes for all steps',
                     }}
-                    note={`Each applies to the steps whose tool does not ask for it. Without a value they get ${CWL_DEFAULT_CORES} core and ${mibToGB(CWL_DEFAULT_RAM_MIB)} GB.`}
+                    note={`Each applies to the steps whose tool does not ask for it. Without a value they get ${CWL_DEFAULT_CORES} core and ${BASELINE_STEP_MEMORY_GB} GB.`}
                     onCommit={(key, text) => onSetting(key === 'cores' ? 'stepCores' : 'stepMemoryGB', text)}
                 />
                 {!ready ? (
@@ -306,16 +292,17 @@ function Resources({ rows, ready, settings, valid, onSetting, onStepResource }) 
                     <div className="exec-empty">No tool steps on the canvas yet.</div>
                 ) : (
                     rows.map((row) => {
-                        const asked = toolOwnRequest(getToolConfigSync(row.tool)?.resources);
-                        const request = describeToolRequest(asked);
+                        const toolResources = getToolConfigSync(row.tool)?.resources;
+                        const request = describeToolRequest(toolOwnRequest(toolResources));
+                        const unset = stepResources(null, toolResources, valid);
                         return (
                             <ResourceRow
                                 key={row.id}
                                 name={row.name}
                                 values={row.resources}
                                 inEffect={{
-                                    cores: shown(asked.cores, fallback.cores),
-                                    memoryGB: shown(asked.ramMiB, fallback.memoryGB, mibToGB),
+                                    cores: shown(unset.cores),
+                                    memoryGB: shown(unset.memoryMiB, mibToGB),
                                 }}
                                 describe={{
                                     cores: `Cores for ${row.name}`,
@@ -335,16 +322,17 @@ function Resources({ rows, ready, settings, valid, onSetting, onStepResource }) 
     );
 }
 
-/* ── Scheduler ────────────────────────────────────────────────── */
+/* ── Slurm ────────────────────────────────────────────────────── */
 
-function Scheduler({ settings, onSetting }) {
+function Slurm({ settings, onSetting }) {
     return (
         <div className="exec-section">
             <p className="exec-intro">
-                Job settings for a cluster run (slurm.sh, pbs.sh, sge.sh). A run on one machine does not use them.
+                run_workflow.sh submits each step as a Slurm job. These settings apply to those jobs. A run started with
+                --local, on one machine without Slurm, does not use them.
             </p>
             <div className="exec-form">
-                {SCHEDULER_FIELDS.map(({ key, label, placeholder, hint }) => (
+                {SLURM_FIELDS.map(({ key, label, placeholder, hint }) => (
                     <label key={key} className="exec-form-field">
                         <span className="exec-label">{label}</span>
                         <Field
@@ -356,6 +344,57 @@ function Scheduler({ settings, onSetting }) {
                         <span className="exec-hint">{hint}</span>
                     </label>
                 ))}
+            </div>
+        </div>
+    );
+}
+
+/* ── Run ──────────────────────────────────────────────────────── */
+
+function Run({ settings, onSetting }) {
+    const stored = asText(settings.onUnfinishedRun).trim();
+    const policy = stored === '' ? 'ask' : stored;
+    const policyError = parseSetting('unfinishedRun', policy).error;
+    return (
+        <div className="exec-section">
+            <div className="exec-form">
+                <label className="exec-form-field">
+                    <span className="exec-label">Results folder</span>
+                    <Field
+                        value={settings.resultsDir}
+                        placeholder={DEFAULT_RESULTS_DIR}
+                        check={settingError(KIND_OF.resultsDir)}
+                        onCommit={(text) => onSetting('resultsDir', text)}
+                    />
+                    <span className="exec-hint">
+                        Where the workflow writes its results. A path that does not start with / is inside the unpacked
+                        crate folder. ~ and variables such as $SCRATCH are filled in when the script runs. For one run,
+                        --results DIR on the command line names another folder.
+                    </span>
+                </label>
+                <label className="exec-form-field">
+                    <span className="exec-label">If a previous run did not finish</span>
+                    <select
+                        className={`exec-input exec-select${policyError ? ' invalid' : ''}`}
+                        aria-invalid={policyError ? true : undefined}
+                        value={policy}
+                        onChange={(e) => onSetting('onUnfinishedRun', e.target.value)}
+                    >
+                        {policyError && <option value={policy}>{policy}</option>}
+                        {UNFINISHED_RUN_POLICIES.map((choice) => (
+                            <option key={choice} value={choice}>
+                                {UNFINISHED_RUN_LABELS[choice]}
+                            </option>
+                        ))}
+                    </select>
+                    {policyError && <span className="exec-error">{policyError}</span>}
+                    <span className="exec-hint">
+                        What run_workflow.sh does when it finds a run that stopped before the end. Continuing keeps the
+                        steps that finished and the inputs that run was started with. Starting over is what makes
+                        changes to the inputs take effect. For one run, --restart and --fresh on the command line
+                        decide.
+                    </span>
+                </label>
             </div>
         </div>
     );
@@ -479,7 +518,7 @@ function ToilOptions({ settings, onChange }) {
                     />
                     <span className="exec-hint">
                         Anything else for toil-cwl-runner, written as on a command line and added after the options
-                        above. The job store, the container engine and the batch system stay with the scripts.
+                        above. The job store, the results folder and the container engine stay with the script.
                     </span>
                 </label>
             </div>
@@ -548,12 +587,13 @@ function Setup({ settings, onChange }) {
                     multiline
                     rows={4}
                     value={settings.setup}
-                    placeholder={'module load apptainer\nmodule load python\nsource ~/toil-env/bin/activate'}
+                    placeholder={'module load apptainer'}
                     onCommit={(text) => onChange({ setup: text.trim() === '' ? undefined : text })}
                 />
                 <span className="exec-hint">
-                    Shell lines that run_workflow.sh runs first, on a cluster inside the workflow job. Use them to make
-                    singularity and toil-cwl-runner available.
+                    Shell lines that run_workflow.sh runs first, for what the site needs: for example, module load
+                    apptainer where Singularity or Apptainer is a module. Python and Toil need no line here: the script
+                    installs them itself, into ~/niBuild, the first time it runs.
                 </span>
             </label>
             <div className="exec-form-field">
@@ -643,7 +683,8 @@ function ExecutionPanel({ workspace, onChange, section, onSectionChange }) {
         resources:
             ['stepCores', 'stepMemoryGB'].filter((key) => key in valid).length +
             rows.reduce((sum, row) => sum + Object.keys(normalizeResources(row.resources)).length, 0),
-        scheduler: SCHEDULER_FIELDS.filter(({ key }) => key in valid).length,
+        slurm: SLURM_FIELDS.filter(({ key }) => key in valid).length,
+        run: ['resultsDir', 'onUnfinishedRun'].filter((key) => key in valid).length,
         toil: (valid.toilOptions?.length || 0) + (valid.extraArgs ? 1 : 0),
         setup: (valid.setup ? 1 : 0) + (valid.env?.length || 0),
     };
@@ -676,7 +717,8 @@ function ExecutionPanel({ workspace, onChange, section, onSectionChange }) {
                         onStepResource={setStepResource}
                     />
                 )}
-                {active === 'scheduler' && <Scheduler settings={settings} onSetting={setSetting} />}
+                {active === 'slurm' && <Slurm settings={settings} onSetting={setSetting} />}
+                {active === 'run' && <Run settings={settings} onSetting={setSetting} />}
                 {active === 'toil' && <ToilOptions settings={settings} onChange={change} />}
                 {active === 'setup' && <Setup settings={settings} onChange={change} />}
             </div>

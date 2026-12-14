@@ -111,7 +111,7 @@ inputs:
     label: Use histogram matching
     inputBinding:
       prefix: -u
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   winsorize_image_intensities:
     type: ['null', string]
     label: Winsorize intensities (e.g., [0.005,0.995])
@@ -132,7 +132,7 @@ inputs:
     label: Enable verbose output
     inputBinding:
       prefix: -v
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   write_composite_transform:
     type: ['null', boolean]
     label: Write the transforms as one composite .h5 file (and its inverse)
@@ -155,12 +155,14 @@ outputs:
     type: ['null', File]
     outputBinding:
       glob: $(inputs.output_prefix)InverseWarped.nii.gz
+  # Linear stages write <prefix>0GenericAffine.mat when collapsed (the default) and
+  # one file per stage (0Rigid.mat, 1Affine.mat, ...) with collapse_output_transforms off.
   forward_transforms:
     type: File[]
     outputBinding:
       glob:
-        - $(inputs.output_prefix)*GenericAffine.mat
-        - $(inputs.output_prefix)*Warp.nii.gz
+        - $(inputs.output_prefix)[0-9]*.mat
+        - $(inputs.output_prefix)[0-9]Warp.nii.gz
   inverse_transforms:
     type: File[]
     outputBinding:

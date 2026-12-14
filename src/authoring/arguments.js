@@ -1,5 +1,6 @@
 import Ajv from 'ajv';
 import { tools } from './tools.js';
+import { executionIssues, graphResourceIssues, issuesMessage, nodeResourceIssues } from './executionIssues.js';
 
 const ajv = new Ajv({ ownProperties: true, jsonPointers: true, logger: false });
 const validators = new Map();
@@ -15,6 +16,7 @@ const editTypes = new Set([
     'select_outputs',
     'set_metadata',
     'replace_graph',
+    'set_execution',
 ]);
 
 function argumentError(code, message, path = '') {
@@ -42,6 +44,28 @@ function checkFeatures(args) {
             if (op?.op === 'put_node') node(op.node, path + '/node');
             if (op?.op === 'replace_graph') graph(op.graph, path + '/graph');
         });
+}
+
+// Execution settings and step resources are checked by the rules the editor
+// uses, before the schema: the answer then lists every value that cannot be
+// used, with what is expected in its place.
+function checkSettings(args) {
+    const issues = graphResourceIssues(args?.graph, '/graph');
+    if (Array.isArray(args?.operations))
+        args.operations.forEach((op, operationIndex) => {
+            const path = '/operations/' + operationIndex;
+            const found =
+                op?.op === 'put_node'
+                    ? nodeResourceIssues(op.node, path + '/node')
+                    : op?.op === 'replace_graph'
+                      ? graphResourceIssues(op.graph, path + '/graph')
+                      : op?.op === 'set_execution'
+                        ? executionIssues(op.execution, path + '/execution')
+                        : [];
+            issues.push(...found.map((issue) => ({ ...issue, operationIndex })));
+        });
+    if (issues.length > 0)
+        throw Object.assign(new Error(issuesMessage(issues)), { code: 'INVALID_REQUEST', status: 400, issues });
 }
 
 export function validateToolArguments(name, args) {
@@ -75,6 +99,7 @@ export function validateToolArguments(name, args) {
     };
     check(args, undefined, '');
     checkFeatures(args);
+    checkSettings(args);
     if (!validators.has(name)) validators.set(name, ajv.compile(tool.inputSchema));
     const validate = validators.get(name);
     if (!validate(args)) {

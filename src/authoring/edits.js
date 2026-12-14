@@ -1,9 +1,19 @@
 import { takesArray } from '../utils/parameterSchema.js';
 import { topoSort } from '../utils/topoSort.js';
 import { normalizeEdit } from '../utils/parameterDraft.js';
-import { failure, graphError, normalizeGraph, selectionMap, toCanvasNode, uniqueId } from './graph.js';
+import { normalizeExecution } from '../utils/executionSettings.js';
+import {
+    failure,
+    graphError,
+    keepUsableResources,
+    normalizeGraph,
+    selectionMap,
+    toCanvasNode,
+    uniqueId,
+} from './graph.js';
 import { knownTool } from './catalog.js';
 import { checkWire, endpointPort } from './ports.js';
+import { executionIssues, graphResourceIssues, issuesMessage, nodeResourceIssues } from './executionIssues.js';
 
 export function validateValue(node, key, value) {
     try {
@@ -89,25 +99,49 @@ function editWire(graph, op) {
         throw graphError(error.message);
     }
 }
+// Step resources and execution settings that cannot be used stop the edit. A
+// value is never left out quietly: each one is named, with what is expected.
+function refuse(issues, code = 'INVALID_GRAPH') {
+    if (issues.length > 0) throw failure(code, issuesMessage(issues), 422, issues);
+}
+/** Stops with located issues when a tool node of `graph` holds resources that cannot be used. */
+export function checkGraphResources(graph, path) {
+    refuse(graphResourceIssues(graph, path));
+}
+/**
+ * Apply `operations` in order to a revision. Returns what the next revision
+ * holds: { graph, name, notes, execution }, where `execution` is the workflow's
+ * execution settings ({} when none are set).
+ */
 export function applyEdits(snapshot, operations) {
     let graph = normalizeGraph(snapshot.graph);
     let { name, notes = '' } = snapshot.workflow;
+    let execution = normalizeExecution(snapshot.execution);
     const ops = structuredClone(operations);
     for (const [index, op] of ops.entries())
         try {
             const node = op.nodeId && graph.nodes.find((n) => n.id === op.nodeId);
             if (op.nodeId && !node) throw failure('NODE_NOT_FOUND', 'No such node: ' + op.nodeId, 404);
+            const path = '/operations/' + index;
             switch (op.op) {
                 case 'replace_graph':
+                    checkGraphResources(op.graph, path + '/graph');
                     graph = normalizeGraph(op.graph);
                     break;
                 case 'set_metadata':
                     name = op.name ?? name;
                     notes = op.notes ?? notes;
                     break;
+                case 'set_execution':
+                    // The whole object: what it leaves out is no longer set.
+                    refuse(executionIssues(op.execution, path + '/execution'), 'INVALID_EXECUTION');
+                    execution = normalizeExecution(op.execution);
+                    break;
                 case 'put_node': {
                     const n = op.node;
                     if (n.kind === 'tool' && !knownTool(n.toolId)) throw graphError('Unknown tool: ' + n.toolId);
+                    refuse(nodeResourceIssues(n, path + '/node'));
+                    if (n.kind === 'tool') keepUsableResources(n);
                     const literals = n.kind === 'tool' ? n.parameters : undefined;
                     for (const [k, v] of Object.entries(literals || {})) {
                         const value = validateValue(n, k, v);
@@ -215,5 +249,5 @@ export function applyEdits(snapshot, operations) {
             }));
             throw err;
         }
-    return { graph, name, notes };
+    return { graph, name, notes, execution };
 }

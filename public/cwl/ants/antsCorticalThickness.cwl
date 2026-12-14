@@ -73,7 +73,7 @@ inputs:
     label: Use quick registration (antsRegistrationSyNQuick.sh)
     inputBinding:
       prefix: -q
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   run_stage:
     type:
       - 'null'
@@ -86,7 +86,7 @@ inputs:
     label: Keep temporary files
     inputBinding:
       prefix: -k
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   image_suffix:
     type: ['null', string]
     label: Output image file suffix (e.g., nii.gz)
@@ -98,15 +98,16 @@ inputs:
   use_random_seeding:
     type: ['null', boolean]
     label: Use random seeding
+    doc: On by default in the tool. Set to false for a fixed random seed (-u 0).
     inputBinding:
       prefix: -u
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   test_mode:
     type: ['null', boolean]
     label: Test/debug mode for faster execution
     inputBinding:
       prefix: -z
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   brain_extraction_mask:

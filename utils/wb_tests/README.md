@@ -98,3 +98,5 @@ utils/wb_tests/
 | `WB_DOCKER_IMAGE` | `khanlab/connectome-workbench:latest` | Workbench Docker image |
 | `DOCKER_PLATFORM` | *(empty)* | Docker platform override |
 | `CWLTOOL_BIN` | `cwltool` | Path to cwltool binary |
+| `CONTAINER_ENGINE` | `docker` | `docker` or `singularity` (Apptainer): the engine for cwltool and the helper commands |
+| `CWL_SINGULARITY_CACHE` | `~/.cache/nibuild/singularity_images` | Folder of the `.sif` images, with `CONTAINER_ENGINE=singularity` |

@@ -33,6 +33,9 @@ inputs:
     label: Remove Notes from the file
     inputBinding: {prefix: -denote}
 
+# Outputs follow AFNI's naming. A plain prefix gives <prefix>+orig.HEAD (or
+# +tlrc.HEAD) with its data in <prefix>+orig.BRIK, collected as a secondary
+# file. A prefix ending in .nii or .nii.gz gives that one NIfTI file.
 outputs:
   copied:
     type: File
@@ -40,9 +43,10 @@ outputs:
       glob:
         - $(inputs.new_prefix)+orig.HEAD
         - $(inputs.new_prefix)+tlrc.HEAD
+        - $(inputs.new_prefix)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

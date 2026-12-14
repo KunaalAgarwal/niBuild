@@ -137,23 +137,34 @@ arguments:
       }
     position: 0
 
+# An AFNI-format output is <name>+orig.HEAD (or +tlrc.HEAD) with its data in
+# <name>+orig.BRIK, collected as a secondary file.
 outputs:
   tlrc_anat:
     type: File
     outputBinding:
-      glob:
-        - "*+tlrc.HEAD"
-        - "*_at.nii"
-        - "*_at.nii.gz"
+      # The input is copied to auto_tlrc_input.nii.gz, so the result is
+      # auto_tlrc_input<suffix>.nii; without a suffix (or with "none") the suffix is _at.
+      glob: |
+        ${
+          var s = inputs.suffix;
+          if (!s || ["none", "NONE", "None"].indexOf(s) >= 0) { s = "_at"; }
+          return ["*+tlrc.HEAD", "auto_tlrc_input" + s + ".nii", "auto_tlrc_input" + s + ".nii.gz"];
+        }
     secondaryFiles:
-      - pattern: .BRIK
+      - pattern: ^.BRIK
         required: false
-      - pattern: .BRIK.gz
+      - pattern: ^.BRIK.gz
         required: false
   transform:
     type: ['null', File]
     outputBinding:
       glob: "*.Xat.1D"
+      # Newer AFNI also writes <name>.maskwarp.Xat.1D; the transform is the other file.
+      outputEval: |
+        ${
+          return self.filter(function (f) { return f.basename.indexOf(".maskwarp.") < 0; });
+        }
   log:
     type: ['null', File]
     outputBinding:
