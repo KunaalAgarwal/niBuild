@@ -87,6 +87,9 @@ inputs:
     label: Generate correlation histogram (N ppp)
     inputBinding: {prefix: -Hist}
 
+# Outputs follow AFNI's naming. A plain prefix gives <prefix>+orig.HEAD (or
+# +tlrc.HEAD) with its data in <prefix>+orig.BRIK, collected as a secondary
+# file. A prefix ending in .nii or .nii.gz gives that one NIfTI file.
 outputs:
   mean_corr:
     type: ['null', File]
@@ -94,27 +97,30 @@ outputs:
       glob:
         - $(inputs.Mean)+orig.HEAD
         - $(inputs.Mean)+tlrc.HEAD
+        - $(inputs.Mean)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   zmean_corr:
     type: ['null', File]
     outputBinding:
       glob:
         - $(inputs.Zmean)+orig.HEAD
         - $(inputs.Zmean)+tlrc.HEAD
+        - $(inputs.Zmean)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   corrmap:
     type: ['null', File]
     outputBinding:
       glob:
         - $(inputs.CorrMap)+orig.HEAD
         - $(inputs.CorrMap)+tlrc.HEAD
+        - $(inputs.CorrMap)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

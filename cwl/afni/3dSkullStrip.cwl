@@ -139,6 +139,9 @@ inputs:
     label: Process rat brain data
     inputBinding: {prefix: -rat}
 
+# Outputs follow AFNI's naming. A plain prefix gives <prefix>+orig.HEAD (or
+# +tlrc.HEAD) with its data in <prefix>+orig.BRIK, collected as a secondary
+# file. A prefix ending in .nii or .nii.gz gives that one NIfTI file.
 outputs:
   skull_stripped:
     type: File
@@ -146,9 +149,10 @@ outputs:
       glob:
         - $(inputs.prefix)+orig.HEAD
         - $(inputs.prefix)+tlrc.HEAD
+        - $(inputs.prefix)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   mask:
     type: ['null', File]
     outputBinding:
@@ -156,8 +160,8 @@ outputs:
         - $(inputs.prefix)_mask+orig.HEAD
         - $(inputs.prefix)_mask+tlrc.HEAD
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

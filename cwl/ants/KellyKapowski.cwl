@@ -10,6 +10,9 @@ hints:
   DockerRequirement:
     dockerPull: fnndsc/ants:latest
 
+requirements:
+  InlineJavascriptRequirement: {}
+
 stdout: KellyKapowski.log
 stderr: KellyKapowski.log
 
@@ -61,7 +64,7 @@ inputs:
     label: Enable verbose output
     inputBinding:
       prefix: -v
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
 
 outputs:
   thickness_image:

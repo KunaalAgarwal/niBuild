@@ -1,0 +1,75 @@
+# The version of every Python package that run_workflow.sh installs Toil with:
+#   uv pip install --constraints toil-constraints.txt "toil[cwl]==9.6.0"
+# Written by scripts/exportToilConstraints.py of niBuild. Do not edit it by hand.
+#   for:        Toil 9.6.0 on Python 3.12
+#   read from:  the packages installed beside Toil in Python 3.10.12 (--from-installed: not a new environment)
+#   written:    2026-12-13
+addict==2.4.0
+annotated-types==0.8.0
+argcomplete==3.6.3
+backports.zstd==1.8.1
+bleach==6.4.0
+blessed==1.53.0
+boltons==26.2.0
+CacheControl==0.14.4
+certifi==2026.2.25
+charset-normalizer==3.4.6
+coloredlogs==15.0.1
+conda_package_streaming==0.13.0
+ConfigArgParse==1.10.2
+ct3==3.4.0.post5
+cwl-upgrader==1.2.14
+cwl-utils==0.47
+cwltool==3.3.20260925135507
+dill==0.4.1
+docker==7.2.0
+docutils==0.23.1
+enlighten==1.14.1
+filelock==3.25.2
+future==1.0.0
+galaxy-tool-util==26.1.2
+galaxy-tool-util-models==26.1.2
+galaxy-util==26.1.2
+humanfriendly==10.0
+idna==3.11
+importlib_resources==7.1.0
+isodate==0.7.2
+jinxed==2.1.1
+lxml==6.0.2
+markdown-it-py==4.0.0
+mdurl==0.1.2
+mistune==3.4.0
+msgpack==1.1.2
+mypy_extensions==1.1.0
+networkx==3.4.2
+packaging==26.0
+pillow==12.3.0
+prefixed==0.9.0
+prompt_toolkit==3.0.53
+prov==1.5.1
+psutil==7.2.2
+pydantic==2.14.4
+pydantic_core==2.50.5
+pydantic-extra-types==2.11.1
+pydot==4.0.1
+Pygments==2.21.0
+pyparsing==3.3.2
+Pypubsub==4.0.7
+python-dateutil==2.9.0.post0
+PyYAML==6.0.4
+rdflib==7.6.0
+requests==2.32.5
+rich==14.3.3
+rich-argparse==1.7.2
+ruamel.yaml==0.18.17
+ruamel.yaml.clib==0.2.15
+schema-salad==8.10.20261106141337
+sortedcontainers==2.4.0
+spython==0.3.14
+toil==9.6.0
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+urllib3==2.6.3
+wcwidth==0.9.6
+webencodings==0.6.1
+zipstream-new==1.1.8

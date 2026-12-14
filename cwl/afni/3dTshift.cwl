@@ -38,8 +38,18 @@ inputs:
     inputBinding: {prefix: -slice}
   tpattern:
     type: ['null', string]
-    label: Slice timing pattern (alt+z, alt-z, seq+z, seq-z, @filename)
+    label: Slice timing pattern (alt+z, alt-z, seq+z, seq-z)
+    doc: A named slice order. For measured slice times use tpattern_file instead; set only one of the two.
     inputBinding: {prefix: -tpattern}
+  tpattern_file:
+    type: ['null', File]
+    label: Slice timing file (one time offset per slice)
+    doc: |
+      Text file with one time offset per slice, in the time units of the dataset
+      (normally seconds). Passed as -tpattern @<file>. Use it in place of tpattern.
+    inputBinding:
+      prefix: -tpattern
+      valueFrom: '@$(self.path)'
 
   # Data handling
   ignore:
@@ -99,6 +109,9 @@ inputs:
     label: Print lots of messages while program runs
     inputBinding: {prefix: -verbose}
 
+# Outputs follow AFNI's naming. A plain prefix gives <prefix>+orig.HEAD (or
+# +tlrc.HEAD) with its data in <prefix>+orig.BRIK, collected as a secondary
+# file. A prefix ending in .nii or .nii.gz gives that one NIfTI file.
 outputs:
   shifted:
     type: File
@@ -106,9 +119,10 @@ outputs:
       glob:
         - $(inputs.prefix)+orig.HEAD
         - $(inputs.prefix)+tlrc.HEAD
+        - $(inputs.prefix)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

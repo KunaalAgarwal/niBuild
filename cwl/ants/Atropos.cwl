@@ -10,6 +10,9 @@ hints:
   DockerRequirement:
     dockerPull: fnndsc/ants:latest
 
+requirements:
+  InlineJavascriptRequirement: {}
+
 stdout: Atropos.log
 stderr: Atropos.log
 
@@ -62,7 +65,7 @@ inputs:
     label: Use Euclidean distance for label propagation
     inputBinding:
       prefix: -e
-      valueFrom: '1'
+      valueFrom: '$(self ? "1" : "0")'
   posterior_formulation:
     type: ['null', string]
     label: Posterior formulation (e.g., Socrates[1])

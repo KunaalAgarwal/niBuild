@@ -20,10 +20,21 @@ requirements:
     envDef:
       SUBJECTS_DIR: $(runtime.outdir)
       FS_LICENSE: $(inputs.fs_license.path)
+  # recon-all works in $SUBJECTS_DIR/<subject_id>, and SUBJECTS_DIR is the
+  # output folder. To continue an existing subject, a copy of its folder is
+  # placed there. subjects_dir may be that folder itself (named as the
+  # subject, e.g. the output of an earlier recon-all step) or the folder that
+  # holds it.
   InitialWorkDirRequirement:
-    listing:
-      - entry: $(inputs.subjects_dir)
-        writable: true
+    listing: |
+      ${
+        var dir = inputs.subjects_dir;
+        if (dir.basename === inputs.subject_id) return [{entry: dir, writable: true}];
+        var held = (dir.listing || []).filter(function (item) {
+          return item["class"] === "Directory" && item.basename === inputs.subject_id;
+        });
+        return held.length ? [{entry: held[0], writable: true}] : [];
+      }
   InlineJavascriptRequirement: {}
 
 stdout: recon-all.log
@@ -32,7 +43,11 @@ stderr: recon-all.err.log
 inputs:
   subjects_dir:
     type: Directory
+    loadListing: shallow_listing
     label: FreeSurfer subjects directory
+    doc: |
+      For a new subject its content is not used. To continue an existing subject,
+      give the folder that holds the subject's folder, or the subject's folder itself.
   fs_license:
     type: File
     label: FreeSurfer license file
@@ -43,8 +58,8 @@ inputs:
     inputBinding:
       prefix: -s
   input_t1:
-    type: File
-    label: Input T1-weighted image
+    type: ['null', File]
+    label: Input T1-weighted image (leave empty to continue an existing subject)
     inputBinding:
       prefix: -i
 
@@ -69,6 +84,42 @@ inputs:
     label: Run autorecon3 (parcellation, statistics, cortical thickness)
     inputBinding:
       prefix: -autorecon3
+  autorecon2_volonly:
+    type: ['null', boolean]
+    label: Run only the volume steps of autorecon2
+    inputBinding:
+      prefix: -autorecon2-volonly
+  autorecon_hemi:
+    type:
+      - 'null'
+      - type: enum
+        symbols: [lh, rh]
+    label: Run the surface steps (tessellation to parcellation statistics) for one hemisphere
+    inputBinding:
+      prefix: -autorecon-hemi
+  hemi:
+    type:
+      - 'null'
+      - type: enum
+        symbols: [lh, rh]
+    label: Process one hemisphere only (default is both)
+    inputBinding:
+      prefix: -hemi
+  hires:
+    type: ['null', boolean]
+    label: Keep the native resolution of a sub-millimetre image
+    inputBinding:
+      prefix: -hires
+  expert:
+    type: ['null', File]
+    label: Expert options file
+    inputBinding:
+      prefix: -expert
+  extra_flags:
+    type: string[]?
+    label: Further recon-all flags, one per entry (e.g. -noskullstrip, -cw256, -noparcstats)
+    inputBinding:
+      position: 1
 
   # Optional inputs for pial surface refinement
   t2_image:

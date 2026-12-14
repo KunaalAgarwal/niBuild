@@ -1,0 +1,292 @@
+{
+  "generated": "2026-12-14T06:03:40.962Z",
+  "source": "https://hub.docker.com",
+  "images": {
+    "afni/afni_docker_universal": {
+      "AFNI_26.3.16": {
+        "digest": "sha256:f06bdaa433e84f66fc3aa65750f1ec7c2db065b5e9e0b59e6e920e066bdf8b9d"
+      }
+    },
+    "afni/afni_make_build": {
+      "latest": {
+        "digest": "sha256:c8365868751116f1ef2d0811e8a4dd2df58a689da457c74ea07fedb0e11dc0d6",
+        "sameAs": "AFNI_26.2.05"
+      }
+    },
+    "brainlife/afni": {
+      "16.3.0": {
+        "digest": "sha256:84f095d58d89eac59c02b109563fd0eef88e169bfb037c655eaa34130cc6583f"
+      },
+      "latest": {
+        "digest": "sha256:4e857ede421373fb9fbf9684972f5fa17110ec1a6b961494ade01169ea064c67",
+        "sameAs": "26.1.00"
+      }
+    },
+    "brainlife/fsl": {
+      "5.0.11": {
+        "digest": "sha256:a49f7d58c78e993d86aea1dd107c6c0dcf3fee91f767ba52588977e064b6b5f1"
+      },
+      "5.0.9": {
+        "digest": "sha256:fbd262c385e9de22aa58bf7b6311cbd5cd96c7b4eaff151f879191e869bf224e"
+      },
+      "6.0.0": {
+        "digest": "sha256:25cfe2a3df8ac8e2e68b89cee78ec7b45435f972753b839954ffef80385d50c5"
+      },
+      "6.0.1": {
+        "digest": "sha256:6bc87a2a93afe029def40d53684baf7f00a444b012b174fbe0d56faf2436e155"
+      },
+      "6.0.4": {
+        "digest": "sha256:3aed9764f37c9ca36874c663ede6049d0d7f37bc1eaaf53a0b6bc9fdd7d7e62a"
+      },
+      "6.0.4-patched": {
+        "digest": "sha256:398c7a3c094dde01d6b6b3a5ad7fd95089873ea69c2c8c4ca5fe20e3d7e0298f"
+      },
+      "6.0.4-patched2": {
+        "digest": "sha256:d51c8ddfe8caad59dd60cf7e75e254dc01093ec171cf6c75778953e8bb1c5389"
+      },
+      "6.0.4-xenial": {
+        "digest": "sha256:221ccac2c79bab0846fd4ac04f294f66afe42d1f6b488c167a6f0a7c96c17365"
+      },
+      "latest": {
+        "digest": "sha256:e17b13fe4af7ec79643595bb2de16584193234b99cb2fafbd7c786a1dc8b8d43",
+        "sameAs": "6.0.7.22"
+      }
+    },
+    "cookpa/amico-noddi": {
+      "0.0.4": {
+        "digest": "sha256:44f4691558229a0482b13fa9b4a001fbd57892b4619c0e9b572ffe83101e6294"
+      },
+      "0.1.1": {
+        "digest": "sha256:cb6a73896e48240b708aa2149a30cfe72e0dd93f58fb8163bb7121436fc17eff"
+      },
+      "0.1.2": {
+        "digest": "sha256:9a0292ee530b2b022b95bb16724c9d1a62240169dc8985b59f722952bc572071"
+      }
+    },
+    "fnndsc/ants": {
+      "2.5.0": {
+        "digest": "sha256:710ac68346b78f92c4a135fe7055d4b6651238ca0ad9d89a982634f7e036e034"
+      },
+      "2.5.0-micromamba": {
+        "digest": "sha256:d776352b2e4661d2db68f0b48919d7bbd16073164ed0b51ff485e80410325374"
+      },
+      "2.5.0-notshared": {
+        "digest": "sha256:26564689b9c5d6eecaaaae2ad13ad469699ab1851c5f742a13931126fbadfdec"
+      },
+      "2.5.3-notshared": {
+        "digest": "sha256:1afaf7b305ddef025f8319e7920cf5b4b476107b84139c3eaf07d80c45977bfe"
+      },
+      "2.6.5-notshared": {
+        "digest": "sha256:a23c2a02692b6ab3bdc702acc0a858abe8284f5c1ea532f7d8821913acb0ae06"
+      },
+      "latest": {
+        "digest": "sha256:18662ff88dc480cc6373830088113d051449c6c31a48525c983eee88c3ae467b"
+      }
+    },
+    "freesurfer/freesurfer": {
+      "6.0": {
+        "digest": "sha256:957f8f8203cc9591796f1cb9156c3a6fd9bad352b98e4a84f841b600f883ef6a"
+      },
+      "7.1.1": {
+        "digest": "sha256:922fc8242c6dac65529e11e93c251b946ed6772f734a8ed589695f05df8a37e1"
+      },
+      "7.2.0": {
+        "digest": "sha256:5d5ef8adb60e793f069c33903f252ed18fda85f74995337f2f4cf683b8f6bc61"
+      },
+      "7.3.0": {
+        "digest": "sha256:7ceafd60b1442d129e4f0f63ca778c6d72152088137f3a484d051c2def00ed4b"
+      },
+      "7.3.1": {
+        "digest": "sha256:4c798f88b434808333b0cd8c5d682e855207b5937b28d51307b43add73f5d43b"
+      },
+      "7.3.2": {
+        "digest": "sha256:e04a8cf308a808decbea6d7a3f7d6d1f64dfa7a0e0eeb57bf561f422b56fbd05"
+      },
+      "7.4.1": {
+        "digest": "sha256:10b6468cbd9fcd2db3708f4651d59ad75d4da849a2c5d8bb6dba217f08b8c46b"
+      },
+      "8.0.0": {
+        "digest": "sha256:f3e22b472afd9ca2b269d1b40c061ac891efaec070d09e387f4b024ea681e266"
+      },
+      "8.1.0": {
+        "digest": "sha256:9a8b19158567e267b23b5d661883f2d075a6a2a68243b6ed3b3a05e53873e897"
+      }
+    },
+    "khanlab/connectome-workbench": {
+      "latest": {
+        "digest": "sha256:bcb3761f8faf935db149a0ff3e8584ce5e69065884763e8cc4c91fb315044d8c"
+      }
+    },
+    "mrtrix3/mrtrix3": {
+      "3.0.3": {
+        "digest": "sha256:dd9d27829e4181e7b0a5a4edd601bd2cab942f5bb1c820009a9d9c1491831c8e"
+      },
+      "3.0.4": {
+        "digest": "sha256:4f0079da3b9bf3be5f6e7dc2f778b7bd752d686860a9f5629d109a8e24c851d8"
+      },
+      "3.0.5": {
+        "digest": "sha256:c1a8292272e63119d2cce21672e33185ab5fa8ee18f66e779eb3883fb67bd43a"
+      },
+      "3.0.7": {
+        "digest": "sha256:7b62de302f200969ba99a1ef86afb0d75226942239552cdb5656b8db093611fb"
+      },
+      "3.0.8": {
+        "digest": "sha256:a06f1463923d1bb748c5bba09ca1daaf2266802a84e161ba4b28238396afe82a"
+      },
+      "latest": {
+        "digest": "sha256:a06f1463923d1bb748c5bba09ca1daaf2266802a84e161ba4b28238396afe82a",
+        "sameAs": "3.0.8"
+      }
+    },
+    "nipreps/fmripost-aroma": {
+      "0.0.10": {
+        "digest": "sha256:160b6b11e9c29d22265343bb039a13db4e90e59725dd7d2052f93198a33b9835"
+      },
+      "0.0.11": {
+        "digest": "sha256:a31d5cd86e920ffacc6e0d84ed720bb1b4d45d58f5c17af810aa7d0ec0011950"
+      },
+      "0.0.12": {
+        "digest": "sha256:06388c67ebb8a07b7f9a4ec065e7bcaf7ece0e03cdceee20b4d42a657c338668"
+      },
+      "0.0.3": {
+        "digest": "sha256:1322a47627963975f3458e22dc918476d5e131641d63165f73231ccb73195f84"
+      },
+      "0.0.4": {
+        "digest": "sha256:7e4fcc2205604008d5dc678783375b30182e72c4ce979f9c5d1e4371d4b1d62b"
+      },
+      "0.0.5": {
+        "digest": "sha256:b6d1308dc61d44b251ed92b1826cc8162406a0430527ecd811861e0bed566abb"
+      },
+      "0.0.6": {
+        "digest": "sha256:50e73b0b2487cecfabf91f9d57e17296675d3c6ed27ccda2599940def2051aae"
+      },
+      "0.0.7": {
+        "digest": "sha256:81e38f4fa3dc339b484b945a0a2c5f521f58260d750cf235e517e2606403bb5b"
+      },
+      "0.0.8": {
+        "digest": "sha256:2a0519ef618ceb8dd0a39a32d51b2e9387af679e366676a5b02adbc7b364d18b"
+      },
+      "0.0.9": {
+        "digest": "sha256:fb1cfe9493795064bdc7dff77cbcbfda22200ec88bc35ccca08c7a1d039980b4"
+      },
+      "26.0.0": {
+        "digest": "sha256:186f388b4a65c5fa8919026872dadd302593958696fcd3764968e3fb0d16bbbb"
+      },
+      "26.0.0rc2": {
+        "digest": "sha256:79a646c5131983dc7d322d702e3e1d132fddf6c9bca5da8c896dfb94abc8f819"
+      },
+      "26.0.0rc3": {
+        "digest": "sha256:2ea99b83e2f39be1f54f7f584700f83ef36bee678dda9f53ecc602d276c839bb"
+      },
+      "latest": {
+        "digest": "sha256:186f388b4a65c5fa8919026872dadd302593958696fcd3764968e3fb0d16bbbb",
+        "sameAs": "26.0.0"
+      },
+      "main": {
+        "digest": "sha256:e2e3e921d21b8c8c4e4daf5515bf55e821e7ba90850bd0a05f5639e86946f56e"
+      }
+    },
+    "nipreps/fmriprep": {
+      "25.2.0": {
+        "digest": "sha256:7443e38a19e3a82a8510719cb278ddd465dfd7fbde9c7523534bda97b8fedd0b"
+      },
+      "25.2.1": {
+        "digest": "sha256:84dd2af1d0e9547a3966d96079c3a325ff9ba0ff8eb7c8673455c3bd8efc1ef3"
+      },
+      "25.2.2": {
+        "digest": "sha256:f697177684504612bfea1656c0e8c9d869b80cd7757bb034ed33508676db0dce"
+      },
+      "25.2.3": {
+        "digest": "sha256:25d84d6e88b168fd5c2a918c247f58fdb395e4c841161f5058595c2b43e3ec30"
+      },
+      "25.2.4": {
+        "digest": "sha256:37ca2547caba3aa0b7c01434bc7924a7497e097deb9da6de041cd990abc6b475"
+      },
+      "25.2.5": {
+        "digest": "sha256:15cbf8dcd17440d26ff5e80e9f7313f1cb3c54f13673f1ec4aed4465e8e12d77"
+      },
+      "25.2.6": {
+        "digest": "sha256:ccde6053b426c03111e0c1f18797e855b23491fb87c4dc4e9f46f7a9e232784e"
+      },
+      "25.2.7": {
+        "digest": "sha256:bd222fba3a9f07d6ecaa680c412907945106b846a76cd4fbfd86e61667c435f8"
+      },
+      "25.2.7-rc1": {
+        "digest": "sha256:5ed02d5cbd3f125b6589b68bdbaa3f8c5a9e997381ac3229abbc7e440a19ad1d"
+      },
+      "25.2.8": {
+        "digest": "sha256:5123e28d732c6b7c4a8e8d91dd1fcd90f1d35a59a833ecd86ba482f29f7fed88"
+      },
+      "26.0.0rc1": {
+        "digest": "sha256:584d7d7cdccb9f07bef6e1afca69fd06a3535eccd8a6d82e1d580f07353f7a6c"
+      },
+      "latest": {
+        "digest": "sha256:584d7d7cdccb9f07bef6e1afca69fd06a3535eccd8a6d82e1d580f07353f7a6c",
+        "sameAs": "26.0.0rc1"
+      },
+      "pre-release": {
+        "digest": "sha256:8b515417225f9f3a089d3bd93132df9b79e354e2dd0c241be73674a8dbf46dcb"
+      },
+      "premask": {
+        "digest": "sha256:7bbd2a7e709843560f2bd651302ddc6bdaf180199f4d30c3addd604a3969fa56"
+      },
+      "unstable": {
+        "digest": "sha256:c2e1624b7af98649981a174726032c1ffce45f393628d8542afb61cb8a917ff4"
+      }
+    },
+    "nipreps/mriqc": {
+      "26.0.0": {
+        "digest": "sha256:2c33fad347269e8aceaf3d80b4d810f957414268b6adca03733b173380ce15ea"
+      },
+      "26.0.0-amd64": {
+        "digest": "sha256:a4460f5b3b9b7b0ce33ea66667b9b8bb52a228481da9901c7dd05046ddd8d75e"
+      },
+      "26.0.0-arm64": {
+        "digest": "sha256:4e5bc396b6eb9c65bbecb49ee10aa11d9bbeab3ed06934f2bc66cbd557d477cc"
+      },
+      "26.0.0rc1": {
+        "digest": "sha256:408c37e5c75b0facd265a9dd03a0f2fa19bd596be467d588c43f70e6072ad079"
+      },
+      "26.0.0rc1-arm64": {
+        "digest": "sha256:482d2a4881e5fc1bcdff069d0bc2bb969a2ca26a650b7290357fc4d9f459ead0"
+      },
+      "26.1.0": {
+        "digest": "sha256:c8134713af445a8105f53a3aa7c19f737b3d440de4aae8d845660cdd82d36c1f"
+      },
+      "26.1.0-amd64": {
+        "digest": "sha256:f1bfc4a2e740ca9b443ee07d018f29ab509daaa89ac48e8309e7c4d38f3d3beb"
+      },
+      "26.1.0-arm64": {
+        "digest": "sha256:a41fbd2aad1cbfd29d203186fb324141b1041884d800dc14a866d93fd5455d5d"
+      },
+      "26.1.1": {
+        "digest": "sha256:1681044b678caba0de8b4df8a7f33f83a38173098d468acfb885cb29a4efe15c"
+      },
+      "26.1.1-amd64": {
+        "digest": "sha256:10959b219afc1c23014be9c38065a11046fb7a04ab85980def00829f9ae42b35"
+      },
+      "26.1.1-arm64": {
+        "digest": "sha256:10a685f145efa277b009520e0549fcf5823f7a5d56f3f99151ac8e8aaa82de61"
+      },
+      "experimental": {
+        "digest": "sha256:e3a3d40091111be4e4ec744d096f60fecd364cb15572555be7ac2d487492b2cf"
+      },
+      "experimental-amd64": {
+        "digest": "sha256:3361f7042c19cea7f0e13f21117cef3aacce7ad4a5cf5ede1302e868a9516bb9"
+      },
+      "experimental-arm64": {
+        "digest": "sha256:57c4fe34d8c58298be196afe7905e7cb3529939d1cb5ee24bf72e06812883d7e"
+      },
+      "latest": {
+        "digest": "sha256:1681044b678caba0de8b4df8a7f33f83a38173098d468acfb885cb29a4efe15c",
+        "sameAs": "26.1.1"
+      }
+    },
+    "xnat/dcm2niix": {
+      "latest": {
+        "digest": "sha256:5c2139ef6c2d41a8e7c96bc0d0612ba58e3195ca66c0eaf3bfaf7289af19381b",
+        "sameAs": "1.6"
+      }
+    }
+  }
+}

@@ -93,15 +93,16 @@ inputs:
     inputBinding:
       prefix: --projfrac
       position: 7
+  # Three numbers each (start, stop, step): mri_vol2surf reads them as three arguments
   projfrac_avg:
-    type: ['null', string]
-    label: Average along normal (start stop delta)
+    type: double[]?
+    label: Average along normal (start, stop, step as three numbers)
     inputBinding:
       prefix: --projfrac-avg
       position: 8
   projfrac_max:
-    type: ['null', string]
-    label: Maximum along normal (start stop delta)
+    type: double[]?
+    label: Maximum along normal (start, stop, step as three numbers)
     inputBinding:
       prefix: --projfrac-max
       position: 9

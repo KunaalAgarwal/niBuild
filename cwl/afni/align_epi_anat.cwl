@@ -128,6 +128,8 @@ inputs:
     label: Method for stripping EPI
     inputBinding: {prefix: -epi_strip}
 
+# An AFNI-format output is <name>+orig.HEAD (or +tlrc.HEAD) with its data in
+# <name>+orig.BRIK, collected as a secondary file.
 outputs:
   aligned_anat:
     type: ['null', File]
@@ -136,8 +138,8 @@ outputs:
         - "*_al+orig.HEAD"
         - "*_al+tlrc.HEAD"
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   aligned_epi:
     type: ['null', File]
     outputBinding:
@@ -145,8 +147,8 @@ outputs:
         - "*_al_reg+orig.HEAD"
         - "*_al_reg+tlrc.HEAD"
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   transform_matrix:
     type:
       - 'null'
@@ -161,8 +163,8 @@ outputs:
         - "*_vr+orig.HEAD"
         - "*_vr+tlrc.HEAD"
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:

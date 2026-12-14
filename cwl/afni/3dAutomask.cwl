@@ -91,6 +91,9 @@ inputs:
     label: Suppress progress messages
     inputBinding: {prefix: -q}
 
+# Outputs follow AFNI's naming. A plain prefix gives <prefix>+orig.HEAD (or
+# +tlrc.HEAD) with its data in <prefix>+orig.BRIK, collected as a secondary
+# file. A prefix ending in .nii or .nii.gz gives that one NIfTI file.
 outputs:
   mask:
     type: File
@@ -98,27 +101,30 @@ outputs:
       glob:
         - $(inputs.prefix)+orig.HEAD
         - $(inputs.prefix)+tlrc.HEAD
+        - $(inputs.prefix)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   masked_input:
     type: ['null', File]
     outputBinding:
       glob:
         - $(inputs.apply_prefix)+orig.HEAD
         - $(inputs.apply_prefix)+tlrc.HEAD
+        - $(inputs.apply_prefix)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   depth_map:
     type: ['null', File]
     outputBinding:
       glob:
         - $(inputs.depth)+orig.HEAD
         - $(inputs.depth)+tlrc.HEAD
+        - $(inputs.depth)
     secondaryFiles:
-      - .BRIK
-      - .BRIK.gz
+      - ^.BRIK
+      - ^.BRIK.gz
   log:
     type: File
     outputBinding:
