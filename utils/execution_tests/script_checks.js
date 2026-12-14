@@ -98,7 +98,6 @@ const STAND_INS = {
   echo "\${STUB_TOIL_VERSION:-${TESTED_TOIL_VERSION}}"
   exit 0
 fi
-log toil-cwl-runner "$@"
 job_store=""
 previous=""
 for word in "$@"; do
@@ -111,6 +110,9 @@ if [ -z "\${STUB_KEEPS_NOTHING:-}" ]; then
   mkdir -p "$job_store"
 fi
 trap 'echo "stand-in runner: told to end"; log toil-cwl-runner-ended by-signal; exit 1' TERM
+# The call is logged once the job store is made and the trap is set: a check
+# that has seen the call can send its signal at once.
+log toil-cwl-runner "$@"
 echo 'stand-in runner: started'
 while [ -n "\${STUB_HOLD:-}" ] && [ -e "$STUB_HOLD" ]; do
   sleep 0.1
@@ -249,6 +251,17 @@ async function waitFor(what, condition, timeout = 15000) {
         if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
         await sleep(50);
     }
+}
+
+/**
+ * Wait until the runner has logged its start `count` times and the script has
+ * recorded the process of that run, so that the run can be signalled or stopped.
+ */
+function runnerStarted(box, count = 1) {
+    return waitFor('the runner to start', () => {
+        const state = box.state();
+        return box.calls('toil-cwl-runner').length === count && state?.state === 'running' && state.runner_pid;
+    });
 }
 
 /**
@@ -1160,7 +1173,10 @@ test('what a new run does about an unfinished one follows the flag, then the set
     assert.equal(box.state().outcome, 'failed');
     assert.equal(box.state().exit_status, '3');
 
-    assert.match(box.run(['--status']).out, /FAILED after [\s\S]*After fixing the cause, continue with:\n {2}bash run_workflow\.sh --restart\n/);
+    assert.match(
+        box.run(['--status']).out,
+        /FAILED after [\s\S]*After fixing the cause, continue with:\n {2}bash run_workflow\.sh --restart\n/,
+    );
 
     // Job store present, no flag, nothing set: stop and explain both.
     run = attempt([]);
@@ -1259,7 +1275,7 @@ test('a run that ended before Toil kept anything is started again, not continued
     // The same for a run that was stopped that early, in the background ...
     box.holdRunner();
     assert.equal(box.run([], { env: keepsNothing }).status, 0);
-    await waitFor('the runner to start', () => box.calls('toil-cwl-runner').length === 2);
+    await runnerStarted(box, 2);
     const stopped = box.run(['--stop']);
     assert.equal(stopped.status, 0, stopped.all);
     assert.match(
@@ -1269,7 +1285,10 @@ test('a run that ended before Toil kept anything is started again, not continued
     assert.doesNotMatch(stopped.out, /--restart|--fresh/);
     assert.equal(box.state().outcome, 'stopped');
     const stoppedStatus = box.run(['--status']).out;
-    assert.match(stoppedStatus, /Stopped after .*\nIt had kept nothing to continue\. Start it again with: {2}bash run_workflow\.sh\n/);
+    assert.match(
+        stoppedStatus,
+        /Stopped after .*\nIt had kept nothing to continue\. Start it again with: {2}bash run_workflow\.sh\n/,
+    );
     assert.doesNotMatch(stoppedStatus, /--restart/);
     assert.match(
         fs.readFileSync(path.join(box.bundle, 'logs', 'leader.log'), 'utf8'),
@@ -1279,7 +1298,7 @@ test('a run that ended before Toil kept anything is started again, not continued
     // ... and for one whose leader was killed outright.
     box.forgetCalls();
     assert.equal(box.run([], { env: keepsNothing }).status, 0);
-    await waitFor('the runner to start', () => box.calls('toil-cwl-runner').length === 1);
+    await runnerStarted(box);
     const killed = box.state();
     process.kill(Number(killed.pid), 'SIGKILL');
     process.kill(Number(killed.runner_pid), 'SIGKILL');
@@ -1334,7 +1353,7 @@ test(
         assert.equal(running.toil_version, TESTED_TOIL_VERSION);
         assert.equal(running.detached, '1');
         assert.match(running.started, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}$/);
-        await waitFor('the runner to start', () => box.calls('toil-cwl-runner').length === 1);
+        await runnerStarted(box);
         // The background run is its own session, so it outlives the terminal that started it.
         const stat = fs.readFileSync(`/proc/${running.pid}/stat`, 'utf8').split(') ')[1].split(' ');
         assert.equal(stat[3], running.pid, 'it leads a session of its own');
@@ -1421,7 +1440,7 @@ test('--stop ends a background run through Toil and records that it was stopped'
 
     box.holdRunner();
     assert.equal(box.run([]).status, 0);
-    await waitFor('the runner to start', () => box.calls('toil-cwl-runner').length === 1);
+    await runnerStarted(box);
     const { pid, runner_pid: runnerPid } = box.state();
 
     const stopped = box.run(['--stop']);
@@ -1447,7 +1466,7 @@ test('--stop ends a background run through Toil and records that it was stopped'
     // A leader that was killed outright leaves a run that is neither active nor ended.
     box.forgetCalls();
     assert.equal(box.run(['--fresh']).status, 0);
-    await waitFor('the runner to start', () => box.calls('toil-cwl-runner').length === 1);
+    await runnerStarted(box);
     const killed = box.state();
     process.kill(Number(killed.pid), 'SIGKILL');
     process.kill(Number(killed.runner_pid), 'SIGKILL');
@@ -1463,10 +1482,7 @@ test('a run in the foreground ends cleanly on Ctrl-C and on a closed terminal', 
         const box = sandbox(t);
         box.holdRunner();
         const run = box.start(['--local']);
-        await waitFor(
-            'the runner to start',
-            () => box.calls('toil-cwl-runner').length === 1 && box.state()?.runner_pid,
-        );
+        await runnerStarted(box);
         run.child.kill(signal);
         const status = await run.ended;
         assert.equal(status, 1, `${signal}: ${run.out}`);
