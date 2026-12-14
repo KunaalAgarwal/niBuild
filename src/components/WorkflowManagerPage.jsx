@@ -349,13 +349,14 @@ function WorkflowManagerPage({
 
     const openActionMenu = (wf, anchorEl) => {
         const rect = anchorEl.getBoundingClientRect();
+        const menuHeight = 280;
+        const fitsBelow = rect.bottom + 4 + menuHeight <= window.innerHeight;
         setActionMenu({
             wfId: wf.id,
             wf,
-            position: {
-                top: rect.bottom + 4,
-                right: window.innerWidth - rect.right,
-            },
+            position: fitsBelow
+                ? { top: rect.bottom + 4, right: window.innerWidth - rect.right }
+                : { bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right },
         });
     };
 
@@ -554,7 +555,11 @@ function WorkflowManagerPage({
                         ref={actionMenuRef}
                         className="wm-action-menu"
                         role="menu"
-                        style={{ top: actionMenu.position.top, right: actionMenu.position.right }}
+                        style={{
+                            top: actionMenu.position.top,
+                            bottom: actionMenu.position.bottom,
+                            right: actionMenu.position.right,
+                        }}
                     >
                         <button
                             type="button"
