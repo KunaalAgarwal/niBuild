@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-14T06:14:28.501Z",
+  "generated": "2026-12-15T21:50:07.402Z",
   "source": "https://hub.docker.com",
   "images": {
     "afni/afni_docker_universal": {
@@ -183,7 +183,7 @@
         "sameAs": "26.0.0"
       },
       "main": {
-        "digest": "sha256:e2e3e921d21b8c8c4e4daf5515bf55e821e7ba90850bd0a05f5639e86946f56e"
+        "digest": "sha256:c662837038343d1917711fad48afb6e3c6ab0718d10aaa986825a42e791e9b97"
       }
     },
     "nipreps/fmriprep": {
@@ -221,8 +221,8 @@
         "digest": "sha256:584d7d7cdccb9f07bef6e1afca69fd06a3535eccd8a6d82e1d580f07353f7a6c"
       },
       "latest": {
-        "digest": "sha256:584d7d7cdccb9f07bef6e1afca69fd06a3535eccd8a6d82e1d580f07353f7a6c",
-        "sameAs": "26.0.0rc1"
+        "digest": "sha256:bb68b9ce8abb6a65e35fb39b12bea3be4f5ee9582aeaf6142a2b22d0d7df4462",
+        "sameAs": "26.0.0"
       },
       "pre-release": {
         "digest": "sha256:8b515417225f9f3a089d3bd93132df9b79e354e2dd0c241be73674a8dbf46dcb"
@@ -231,7 +231,7 @@
         "digest": "sha256:7bbd2a7e709843560f2bd651302ddc6bdaf180199f4d30c3addd604a3969fa56"
       },
       "unstable": {
-        "digest": "sha256:c2e1624b7af98649981a174726032c1ffce45f393628d8542afb61cb8a917ff4"
+        "digest": "sha256:8a3906b0b10904a18e55bd347d03f2ccb5a5e5e6e8db48f588ea99a0ef53f125"
       }
     },
     "nipreps/mriqc": {
