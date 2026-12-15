@@ -1,5 +1,7 @@
-import { useState, useRef, useEffect, useId, useSyncExternalStore } from 'react';
+import { useState, useRef, useEffect, useId, useLayoutEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import TooltipLinks from './TooltipLinks.jsx';
+import { placeTooltipBeside } from '../utils/tooltipPlacement.js';
 import '../styles/workflowMenuItem.css';
 
 const TOOLTIP_DELAY_MS = 250;
@@ -26,23 +28,21 @@ function WorkflowMenuItem({ name, toolInfo, onDragStart, warningIcon }) {
     const pinnedId = useSyncExternalStore(subscribeToPinnedItem, getPinnedItemId);
     const isPinned = pinnedId === itemId;
     const [isHovered, setIsHovered] = useState(false);
-    const [tooltipPos, setTooltipPos] = useState({ top: 0, left: 0 });
     const itemRef = useRef(null);
+    const tooltipRef = useRef(null);
     const tooltipTimer = useRef(null);
+    const showTooltip = Boolean(toolInfo) && (isPinned || isHovered);
 
-    const placeTooltip = () => {
-        if (!itemRef.current) return;
-        const rect = itemRef.current.getBoundingClientRect();
-        setTooltipPos({
-            top: rect.top + rect.height / 2,
-            left: rect.right + 10,
-        });
-    };
+    // The tooltip is placed once it is in the page, when its size is known, and
+    // before it is painted: beside the item, all of it on screen.
+    useLayoutEffect(() => {
+        if (!showTooltip || !tooltipRef.current || !itemRef.current) return;
+        placeTooltipBeside(tooltipRef.current, itemRef.current.getBoundingClientRect());
+    });
 
     const handleMouseEnter = () => {
         // A pinned tooltip stays the only one on screen.
         if (pinnedId !== null) return;
-        placeTooltip();
         if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
         tooltipTimer.current = setTimeout(() => setIsHovered(true), TOOLTIP_DELAY_MS);
     };
@@ -70,16 +70,17 @@ function WorkflowMenuItem({ name, toolInfo, onDragStart, warningIcon }) {
             closeTooltip();
             return;
         }
-        placeTooltip();
         setPinnedItemId(itemId);
     };
 
-    // While pinned, a press anywhere but on this item closes the tooltip. A
-    // press on the item itself is left to handleClick and to drag start.
+    // While pinned, a press anywhere but on this item or in its tooltip closes
+    // the tooltip. A press on the item itself is left to handleClick and to
+    // drag start; one in the tooltip is left to the links it holds.
     useEffect(() => {
         if (!isPinned) return;
         const handlePress = (event) => {
-            if (!itemRef.current?.contains(event.target)) setPinnedItemId(null);
+            if (itemRef.current?.contains(event.target) || tooltipRef.current?.contains(event.target)) return;
+            setPinnedItemId(null);
         };
         document.addEventListener('mousedown', handlePress, true);
         return () => document.removeEventListener('mousedown', handlePress, true);
@@ -100,6 +101,10 @@ function WorkflowMenuItem({ name, toolInfo, onDragStart, warningIcon }) {
             window.open(toolInfo.docUrl, '_blank', 'noopener,noreferrer');
         }
     };
+
+    // The tooltip is a child of the item to React, though not in the page: what
+    // is done in it (a click on a link) is kept from the item's own handlers.
+    const keepInTooltip = (event) => event.stopPropagation();
 
     return (
         <div
@@ -124,16 +129,14 @@ function WorkflowMenuItem({ name, toolInfo, onDragStart, warningIcon }) {
                 {name}
             </span>
 
-            {toolInfo &&
-                (isPinned || isHovered) &&
+            {showTooltip &&
                 createPortal(
                     <div
+                        ref={tooltipRef}
                         className="workflow-tooltip"
-                        style={{
-                            top: tooltipPos.top,
-                            left: tooltipPos.left,
-                            transform: 'translateY(-50%)',
-                        }}
+                        onClick={keepInTooltip}
+                        onDoubleClick={keepInTooltip}
+                        onDragStart={keepInTooltip}
                     >
                         {toolInfo.fullName && (
                             <div className="tooltip-section tooltip-fullname">
@@ -166,6 +169,14 @@ function WorkflowMenuItem({ name, toolInfo, onDragStart, warningIcon }) {
                             <span className="tooltip-label">Typical Use:</span>
                             <span className="tooltip-text">{toolInfo.typicalUse}</span>
                         </div>
+                        {toolInfo.links?.length > 0 && (
+                            <div className="tooltip-section">
+                                <span className="tooltip-label">References:</span>
+                                <span className="tooltip-text">
+                                    <TooltipLinks links={toolInfo.links} />
+                                </span>
+                            </div>
+                        )}
                     </div>,
                     document.body,
                 )}

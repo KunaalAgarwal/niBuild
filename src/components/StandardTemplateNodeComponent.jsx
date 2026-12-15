@@ -3,6 +3,8 @@ import RadialNodeInfo from './radial/RadialNodeInfo.jsx';
 import { usePinnableTooltip } from '../hooks/usePinnableTooltip.js';
 import IONodePanel from './IONodePanel.jsx';
 import RadialNode from './radial/RadialNode.jsx';
+import TooltipLinks from './TooltipLinks.jsx';
+import { referenceLinks } from '../data/templateReferences.js';
 
 /**
  * Renders Standard Template I/O nodes. Each node is bound to one template
@@ -18,6 +20,11 @@ const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isG
     const nodeRef = useRef(null);
     const [showIOPanel, setShowIOPanel] = useState(false);
     const infoTip = usePinnableTooltip();
+    const { source, licenseInfo } = template;
+    // Which version of the file a crate will hold: the day it was published.
+    const version = source.lastModified ? ` (version of ${source.lastModified.slice(0, 10)})` : '';
+    // The papers and pages behind the file, as links: the card has no room for them in words.
+    const links = referenceLinks(template.references);
 
     return (
         <>
@@ -52,7 +59,7 @@ const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isG
                         <span className="tooltip-label">Function:</span>
                         <span className="tooltip-text">
                             Provides a standard reference file (MNI152, fsaverage, atlas) to downstream tools. Bundled
-                            into <code>additional_inputs/</code> at export.
+                            into <code>data/</code> at export.
                         </span>
                     </div>
                     <div className="tooltip-section">
@@ -67,18 +74,35 @@ const StandardTemplateNodeComponent = ({ data, template, isScatterInherited, isG
                         <span className="tooltip-label">File:</span>
                         <span className="tooltip-text">{template.filename}</span>
                     </div>
-                    {template.citation && (
+                    <div className="tooltip-section">
+                        <span className="tooltip-label">Source:</span>
+                        <span className="tooltip-text">
+                            TemplateFlow, {source.path}
+                            {version}
+                        </span>
+                    </div>
+                    {links.length > 0 && (
                         <div className="tooltip-section">
-                            <span className="tooltip-label">Citation:</span>
-                            <span className="tooltip-text">{template.citation}</span>
+                            <span className="tooltip-label">References:</span>
+                            <span className="tooltip-text">
+                                <TooltipLinks links={links} />
+                            </span>
                         </div>
                     )}
-                    {template.license && (
-                        <div className="tooltip-section">
-                            <span className="tooltip-label">License:</span>
-                            <span className="tooltip-text">{template.license}</span>
-                        </div>
-                    )}
+                    <div className="tooltip-section">
+                        <span className="tooltip-label">License:</span>
+                        <span className="tooltip-text">
+                            {licenseInfo.label}
+                            {licenseInfo.caution && <strong> ({licenseInfo.caution})</strong>}
+                            {licenseInfo.template && (
+                                <>
+                                    {licenseInfo.of === 'atlas' ? ', of the atlas' : ', of this file'}. The template
+                                    itself: {licenseInfo.template.label}
+                                    {licenseInfo.template.caution && <strong> ({licenseInfo.template.caution})</strong>}
+                                </>
+                            )}
+                        </span>
+                    </div>
                 </RadialNodeInfo>
             )}
             <IONodePanel

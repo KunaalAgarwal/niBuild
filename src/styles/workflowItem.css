@@ -980,6 +980,17 @@
     line-height: 1.4;
 }
 
+/* A link in a tooltip row (the references of a template). */
+.tooltip-link {
+    color: var(--text-link);
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+}
+
+.tooltip-link:hover {
+    color: var(--text-link-hover);
+}
+
 /* ── Operation Order Panel (fslmaths etc.) ── */
 
 .operation-order-group {

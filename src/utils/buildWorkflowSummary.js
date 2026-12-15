@@ -8,16 +8,8 @@ import {
     runScriptSections,
     stepResources,
 } from './executionSettings.js';
-import { MANAGED_PYTHON_VERSION, TESTED_TOIL_VERSION, TOIL_PINNED_CWLTOOL } from './workflowTemplates.js';
-
-/** Text as inline code. The fence is longer than any run of backticks in the text. */
-function code(text) {
-    const value = String(text);
-    const longest = Math.max(0, ...(value.match(/`+/g) || []).map((run) => run.length));
-    const fence = '`'.repeat(longest + 1);
-    const pad = value.startsWith('`') || value.endsWith('`') ? ' ' : '';
-    return `${fence}${pad}${value}${pad}${fence}`;
-}
+import { templateSummaryLines } from './templateAttribution.js';
+import { code, MANAGED_PYTHON_VERSION, TESTED_TOIL_VERSION, TOIL_PINNED_CWLTOOL } from './workflowTemplates.js';
 
 /** Where a step's cores or memory come from, in words (the sources of `stepResources`). */
 const RESOURCE_SOURCES = {
@@ -57,8 +49,8 @@ function describeImage({ tag, digest, sameAs, pinned }) {
 }
 
 const UNFINISHED_RUN = {
-    ask: 'stop and ask (`--restart` continues it, `--fresh` starts over)',
-    restart: 'continue it (as `--restart` does)',
+    ask: 'stop and ask (`--continue` continues it, `--fresh` starts over)',
+    continue: 'continue it (as `--continue` does)',
     fresh: 'discard it and start over (as `--fresh` does)',
 };
 
@@ -129,17 +121,19 @@ function executionLines(execution, imageDigests) {
 
 /**
  * workflow_summary.md: the nodes of the workflow with their parameters, images
- * and resources, the edges, and how the workflow is set up to run.
+ * and resources, the reference templates the crate holds, the edges, and how
+ * the workflow is set up to run.
  *
  * @param {Object} expandedGraph - the canvas with custom workflow nodes expanded
  * @param {Function} getToolConfigSync - the tool registry's lookup by label
  * @param {Object} options.execution - the workspace's execution settings
  * @param {Object} options.imageDigests - the table that turns tags into builds
+ * @param {Array} options.templates - the reference templates the export staged, each with `staged`
  */
 export function buildWorkflowSummary(
     expandedGraph,
     getToolConfigSync,
-    { execution = null, imageDigests = IMAGE_DIGESTS } = {},
+    { execution = null, imageDigests = IMAGE_DIGESTS, templates = [] } = {},
 ) {
     const realNodes = expandedGraph.nodes.filter((n) => !n.data?.isDummy);
     const nodeById = new Map(expandedGraph.nodes.map((n) => [n.id, n]));
@@ -179,6 +173,9 @@ export function buildWorkflowSummary(
             }
         }
     }
+
+    // Which version of which TemplateFlow file each reference template is, with its license and references.
+    if (templates.length > 0) lines.push('', ...templateSummaryLines(templates));
 
     lines.push('');
     lines.push('### Edges');

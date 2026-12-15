@@ -70,7 +70,7 @@ const SLURM_FIELDS = [
 /** What a run does about a previous one that did not finish, as the list offers it. */
 const UNFINISHED_RUN_LABELS = {
     ask: 'Stop and ask',
-    restart: 'Continue it',
+    continue: 'Continue it',
     fresh: 'Discard it and start over',
 };
 
@@ -369,7 +369,7 @@ function Run({ settings, onSetting }) {
                     <span className="exec-hint">
                         Where the workflow writes its results. A path that does not start with / is inside the unpacked
                         crate folder. ~ and variables such as $SCRATCH are filled in when the script runs. For one run,
-                        --results DIR on the command line names another folder.
+                        --outdir DIR on the command line names another folder.
                     </span>
                 </label>
                 <label className="exec-form-field">
@@ -391,7 +391,7 @@ function Run({ settings, onSetting }) {
                     <span className="exec-hint">
                         What run_workflow.sh does when it finds a run that stopped before the end. Continuing keeps the
                         steps that finished and the inputs that run was started with. Starting over is what makes
-                        changes to the inputs take effect. For one run, --restart and --fresh on the command line
+                        changes to the inputs take effect. For one run, --continue and --fresh on the command line
                         decide.
                     </span>
                 </label>

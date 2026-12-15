@@ -1,66 +1,97 @@
+#!/usr/bin/env node
 /**
- * Download standard reference templates referenced in src/data/standardTemplates.js
- * into public/templates/ so the app can serve them from the same origin.
+ * Copy the bundled reference templates into public/templates/, so that the app
+ * serves them from its own origin and a bundled template exports without
+ * TemplateFlow being reachable.
  *
- * TemplateFlow's S3 bucket sets no Access-Control-Allow-Origin header, so the
- * browser cannot fetch directly. Node's `fetch` is exempt from CORS, so we
- * pull server-side at build time and ship the files inside the Vite bundle.
+ * Which bytes: the versions pinned in src/data/standardTemplatePins.js. Each
+ * file is downloaded from TemplateFlow's storage by its version id and checked
+ * against the pinned size and SHA-256. A copy already in public/templates/ is
+ * checked the same way and kept when it matches, replaced when it does not.
+ * Besides the templates this covers their companions (an atlas's label table)
+ * and the license texts, which go to public/templates/licenses/.
  *
- * Usage: node scripts/downloadStandardTemplates.mjs
+ * Usage, from the repository root (`npm run build` runs this first):
  *
- * Re-running skips files already present. To force a refresh, delete the
- * file under public/templates/ first. Exits non-zero if any download fails
- * so `npm run prebuild` blocks a broken build from deploying.
+ *   node scripts/downloadStandardTemplates.mjs
+ *
+ * Exits with status 1, and with it `npm run build`, when a file is not pinned,
+ * cannot be downloaded or does not match its pin: a build that cannot say
+ * which templates it holds is not deployed. A declared template without a pin
+ * is fixed by `npm run templates:pin`.
  */
 
-import { mkdir, stat, rename, unlink, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { STANDARD_TEMPLATES } from '../src/data/standardTemplates.js';
+import { bundledFiles } from '../src/data/standardTemplates.js';
+import { getBytes, sha256 } from './lib/templateflowS3.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const projectRoot = join(__dirname, '..');
-const outDir = join(projectRoot, 'public', 'templates');
+const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const OUT_DIR = join(projectRoot, 'public', 'templates');
 
-await mkdir(outDir, { recursive: true });
+/** True when `bytes` are the pinned version of `file`. */
+const matches = (bytes, file) => bytes.length === file.size && sha256(bytes) === file.sha256;
 
-let downloaded = 0;
-let skipped = 0;
-let failed = 0;
+/**
+ * Make sure `outDir` holds the pinned bytes of one file (see bundledFiles()).
+ * Returns 'verified' when the copy there was right and 'downloaded' when it
+ * was fetched; throws an Error that says what is wrong otherwise.
+ */
+export async function ensureFile(file, outDir, options = {}) {
+    if (!file.versionId || !file.sha256) throw new Error('not pinned: run `npm run templates:pin`');
+    const dest = join(outDir, file.dest);
+    const existing = await readFile(dest).catch(() => null);
+    if (existing && matches(existing, file)) return 'verified';
 
-for (const tpl of STANDARD_TEMPLATES) {
-    const dest = join(outDir, tpl.filename);
-    const url = tpl.source?.url;
-    if (!url) {
-        console.warn(`[skip] ${tpl.id}: no source.url`);
-        skipped++;
-        continue;
+    const bytes = await getBytes(file.path, file.versionId, options);
+    if (!matches(bytes, file)) {
+        throw new Error(`the ${bytes.length} bytes that arrived are not the pinned version (${file.size} bytes)`);
     }
-
-    const existing = await stat(dest).catch(() => null);
-    if (existing && existing.isFile() && existing.size > 0) {
-        console.log(`[skip] ${tpl.id}: cached (${existing.size} bytes)`);
-        skipped++;
-        continue;
-    }
-
-    process.stdout.write(`[fetch] ${tpl.id}: ${url} -> ${tpl.filename} ... `);
-    const tmp = `${dest}.tmp`;
+    await mkdir(dirname(dest), { recursive: true });
+    const partial = `${dest}.tmp`;
     try {
-        const res = await fetch(url, { redirect: 'follow' });
-        if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-        const buf = Buffer.from(await res.arrayBuffer());
-        await writeFile(tmp, buf);
-        await rename(tmp, dest);
-        console.log(`ok (${buf.length} bytes)`);
-        downloaded++;
-    } catch (err) {
-        await unlink(tmp).catch(() => {});
-        console.log(`FAIL: ${err.message}`);
-        failed++;
+        await writeFile(partial, bytes);
+        await rename(partial, dest);
+    } catch (error) {
+        await unlink(partial).catch(() => {});
+        throw error;
     }
+    return 'downloaded';
 }
 
-console.log(`\nSummary: ${downloaded} downloaded, ${skipped} skipped, ${failed} failed`);
-process.exit(failed > 0 ? 1 : 0);
+/**
+ * Run the script: returns its exit status. What a test replaces: `files` (see
+ * bundledFiles()), `outDir`, `fetch` (stands in for the bucket) and `print`.
+ */
+export async function main(
+    _args,
+    { files = bundledFiles(), outDir = OUT_DIR, fetch = globalThis.fetch, print = console } = {},
+) {
+    const counts = { verified: 0, downloaded: 0 };
+    const failures = [];
+    for (const file of files) {
+        try {
+            const outcome = await ensureFile(file, outDir, { fetch });
+            counts[outcome]++;
+            print.log(`[${outcome}] ${file.dest} (${file.size} bytes)`);
+        } catch (error) {
+            failures.push({ file, reason: error.message });
+            print.log(`[FAILED] ${file.dest}: ${error.message}`);
+        }
+    }
+    print.log(
+        `\nReference templates: ${counts.verified} verified, ${counts.downloaded} downloaded, ${failures.length} failed`,
+    );
+    if (failures.length > 0) {
+        print.error('\nThe build stops here: the site would otherwise serve templates it cannot vouch for.');
+        for (const { file, reason } of failures) print.error(`  ${file.path}  ${reason}`);
+        return 1;
+    }
+    return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    process.exit(await main(process.argv.slice(2)));
+}

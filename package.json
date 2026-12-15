@@ -10,6 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "templates:download": "node scripts/downloadStandardTemplates.mjs",
+    "templates:pin": "node scripts/pinStandardTemplates.mjs",
     "images:digests": "node scripts/fetchImageDigests.mjs",
     "lint": "eslint src/ scripts/",
     "lint:fix": "eslint src/ scripts/ --fix",

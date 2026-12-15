@@ -25,8 +25,23 @@ function inputs(tool) {
         ]),
     );
 }
+/** Whether a license lets a file be used commercially: true, false, or null when niBuild does not know the license. */
+const commercialUse = (license) => (typeof license?.commercial === 'boolean' ? license.commercial : null);
+
 async function templateAsset(t, checkAsset) {
-    const { source, id, ...detail } = t;
+    // What the contract's TemplateAsset holds, and no more of the registry's entry.
+    const detail = pick(t, [
+        'label',
+        'family',
+        'modality',
+        'resolution',
+        'filename',
+        'license',
+        'citation',
+        'kind',
+        'extensions',
+        'references',
+    ]);
     let available = false;
     try {
         if (checkAsset) available = await checkAsset(t);
@@ -39,7 +54,13 @@ async function templateAsset(t, checkAsset) {
     } catch {
         /* Local asset unavailable. */
     }
-    return { templateId: id, ...detail, sourceUrl: source.url, available };
+    return {
+        templateId: t.id,
+        ...detail,
+        commercialUse: commercialUse(t.licenseInfo),
+        sourceUrl: t.source.url,
+        available,
+    };
 }
 export async function catalogOperation(name, args = {}, context = {}) {
     const catalogVersion = context.catalogVersion || CATALOG_VERSION;

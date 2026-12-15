@@ -20,6 +20,16 @@ jobs:
       - name: Install dependencies
         uses: bahmutov/npm-install@v1
 
+      # The reference templates are pinned (src/data/standardTemplatePins.js), so
+      # the copies of an earlier build are the same bytes. The build checks every
+      # file against its pin and downloads only what is missing or different.
+      - name: Restore reference templates
+        uses: actions/cache@v4
+        with:
+          path: public/templates
+          key: templates-${{ hashFiles('src/data/standardTemplatePins.js') }}
+          restore-keys: templates-
+
       - name: Build project
         run: npm run build
 

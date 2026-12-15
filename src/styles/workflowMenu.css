@@ -49,8 +49,10 @@
     background-color: transparent;
 }
 
-/* Nested library headers (inside an expanded modality) — mixed case, lighter weight */
-.modality-content .library-header {
+/* Nested library headers (inside an expanded modality, or a template family
+   under I/O) — mixed case, lighter weight */
+.modality-content .library-header,
+.library-header.template-family-header {
     font-size: var(--size-md);
     font-weight: var(--weight-medium);
     text-transform: none;

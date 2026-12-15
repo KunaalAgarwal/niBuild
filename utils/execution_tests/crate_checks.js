@@ -38,7 +38,7 @@ const EXECUTION = {
     account: 'lab-1',
     stepTime: '2:00:00',
     resultsDir: '$SCRATCH/my study',
-    onUnfinishedRun: 'restart',
+    onUnfinishedRun: 'continue',
     setup: 'module load apptainer\nexport SITE_TMP=/tmp/$USER',
     env: [{ name: 'APPTAINER_CACHEDIR', value: '/scratch/$USER/cache' }],
     toilOptions: [
@@ -89,6 +89,7 @@ test('a crate holds one run script and what it installs with, and no scheduler s
         'cwl/fsl/bet.cwl',
         'cwl/fsl/fast.cwl',
         'cwl/fsl/siena.cwl',
+        'images/output_skeleton.svg',
         'nibuild_workspace.json',
         'ro-crate-metadata.json',
         'run_workflow.sh',
@@ -113,9 +114,9 @@ test('a crate holds one run script and what it installs with, and no scheduler s
             name,
         );
     }
-    // The README names the configured results folder, and nothing that is not exported.
-    assert.match(files['README.md'], /Results are written to `\$SCRATCH\/my study`/);
-    assert.doesNotMatch(files['README.md'], /Dockerfile|Singularity\.def|run\.sh\b|pip install/);
+    // The static README and its diagram are bundled.
+    assert.ok(files['README.md'].includes('run_workflow.sh'), 'README mentions the run script');
+    assert.ok(files['images/output_skeleton.svg'], 'diagram SVG is bundled');
 });
 
 test('the constraints file is for the Toil, the cwltool and the Python that the script installs', () => {
@@ -312,7 +313,7 @@ test('the summary shows the image behind each node and has a section on executio
         '- **Container runtime:** Singularity or Apptainer, which has to be on the machine',
         '- **Scheduler:** Slurm: each step is submitted as a job (`--local` runs on one machine without a scheduler)',
         '- **Results folder:** `$SCRATCH/my study`',
-        '- **If a previous run did not finish:** continue it (as `--restart` does)',
+        '- **If a previous run did not finish:** continue it (as `--continue` does)',
         '- **Partition:** `short`',
         '- **Account:** `lab-1`',
         '- **Step time limit:** `02:00:00`',
@@ -332,7 +333,7 @@ test('the summary shows the image behind each node and has a section on executio
     const plain = (await exported(workspace(), { imageDigests: TABLE })).files['workflow_summary.md'];
     for (const line of [
         '- **Results folder:** `results`',
-        '- **If a previous run did not finish:** stop and ask (`--restart` continues it, `--fresh` starts over)',
+        '- **If a previous run did not finish:** stop and ask (`--continue` continues it, `--fresh` starts over)',
         "- **Partition:** not set (the cluster's default)",
         "- **Account:** not set (the user's default)",
         "- **Step time limit:** not set (the partition's default)",
@@ -355,7 +356,7 @@ test('the metadata names the runner requirements and the workspace file, and no 
     const parts = root.hasPart.map((part) => part['@id']);
     // Every file of the crate is a part, and every part but the folder is a file of the crate.
     assert.deepEqual(
-        parts.filter((id) => id !== 'additional_inputs/').sort(),
+        parts.filter((id) => id !== 'data/').sort(),
         Object.keys(files)
             .filter((name) => name !== 'ro-crate-metadata.json')
             .sort(),
@@ -447,4 +448,43 @@ test('a crate that is imported again gives back the settings, the step resources
     assert.deepEqual(Object.keys(second.files).sort(), Object.keys(first.files).sort());
     for (const name of Object.keys(first.files)) assert.equal(second.files[name], first.files[name], name);
     assert.deepEqual(second.warnings, first.warnings);
+});
+
+/* ── README content ─────────────────────────────────────────────── */
+
+/** Extract all Markdown link anchors (](#...)) from a README. */
+const extractAnchors = (readme) => {
+    const anchors = [];
+    for (const m of readme.matchAll(/\]\(#([^)]+)\)/g)) anchors.push(m[1]);
+    return anchors;
+};
+
+/** Extract heading slugs from a Markdown document. */
+const headingSlugs = (readme) =>
+    [...readme.matchAll(/^#{1,6}\s+(.+)$/gm)].map(([, text]) =>
+        text
+            .toLowerCase()
+            .replace(/[^a-z0-9 -]/g, '')
+            .replace(/\s+/g, '-'),
+    );
+
+test('the README is the static bundle README with the diagram', async () => {
+    const { files } = await exported(configured(), { imageDigests: TABLE });
+    const readme = files['README.md'];
+    assert.ok(readme.includes('run_workflow.sh'), 'README mentions the run script');
+    assert.ok(readme.includes('--prepare'), 'README documents --prepare');
+    assert.ok(readme.includes('--continue'), 'README documents --continue');
+    assert.ok(readme.includes('--outdir'), 'README documents --outdir');
+    assert.ok(readme.includes('images/output_skeleton.svg'), 'README references the bundled diagram');
+    assert.ok(files['images/output_skeleton.svg'], 'diagram SVG is in the crate');
+});
+
+test('every in-page link in the README resolves to a heading', async () => {
+    const { files } = await exported(configured(), { imageDigests: TABLE });
+    const readme = files['README.md'];
+    const anchors = extractAnchors(readme);
+    const slugs = new Set(headingSlugs(readme));
+    for (const anchor of anchors) {
+        assert.ok(slugs.has(anchor), `link #${anchor} resolves to a heading`);
+    }
 });

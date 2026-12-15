@@ -185,8 +185,8 @@ MIN_PYTHON='${TOIL_MIN_PYTHON}'
 UV_VERSION='${UV_VERSION}'
 UV_SHA256_X86_64='${UV_SHA256.x86_64}'
 UV_SHA256_AARCH64='${UV_SHA256.aarch64}'
-# What to do when a previous run did not finish: ask, restart or fresh (set in
-# niBuild's Execution tab). --restart and --fresh decide it for one run.
+# What to do when a previous run did not finish: ask, continue or fresh (set in
+# niBuild's Execution tab). --continue and --fresh decide it for one run.
 ON_UNFINISHED_RUN='${sections.onUnfinishedRun}'
 
 JOB_STORE="$BUNDLE_DIR/.toil_jobstore"
@@ -229,12 +229,12 @@ usage() {
   say 'images) is installed on the first run. Later runs need no internet access.'
   say ''
   say '  (no option)       prepare what is missing, then run on Slurm in the background'
-  say '  --setup-only      prepare and stop: Python, Toil, the tool images and a check'
-  say '                    of the workflow (--prefetch means the same)'
+  say '  --prepare         prepare and stop: Python, Toil, the tool images and a check'
+  say '                    of the workflow'
   say '  --local           run on this machine without Slurm, in the foreground'
-  say '  --restart         continue the previous run, which did not finish'
+  say '  --continue        continue the previous run, which did not finish'
   say '  --fresh           discard what the previous run left behind and start over'
-  say '  --results DIR     write the results to DIR (--outdir DIR means the same)'
+  say '  --outdir DIR      write the results to DIR'
   say '  --foreground      stay in the terminal until the workflow ends'
   say '  --detach          run in the background (what a run on Slurm does anyway)'
   say '  --status          say whether the run is active and show the end of its log'
@@ -333,7 +333,7 @@ recorded_run() {
 
 # Whether a run left something that can be continued. Toil keeps its job store
 # when a run does not finish. A run that ended before the job store was made
-# (Toil did not accept an input, for example) leaves nothing, and --restart
+# (Toil did not accept an input, for example) leaves nothing, and --continue
 # would be refused.
 can_continue() {
   [ -d "$JOB_STORE" ]
@@ -344,7 +344,7 @@ show_status() {
   if [ ! -f "$STATE_FILE" ]; then
     if [ -d "$JOB_STORE" ]; then
       say 'No run is recorded for this folder, but one left its job store (.toil_jobstore).'
-      say "Continue it with:  bash $SCRIPT_NAME --restart"
+      say "Continue it with:  bash $SCRIPT_NAME --continue"
       say "or start over with:  bash $SCRIPT_NAME --fresh"
     else
       say 'No run has been started in this folder.'
@@ -364,7 +364,7 @@ show_status() {
       stopped)
         say "Stopped after $(elapsed "$(state_value started_epoch)" "$(state_value ended_epoch)") ($(state_value ended))."
         if can_continue; then
-          say "Continue it with:  bash $SCRIPT_NAME --restart"
+          say "Continue it with:  bash $SCRIPT_NAME --continue"
         else
           say "It had kept nothing to continue. Start it again with:  bash $SCRIPT_NAME"
         fi
@@ -373,7 +373,7 @@ show_status() {
         say "Finished: the workflow FAILED after $(elapsed "$(state_value started_epoch)" "$(state_value ended_epoch)") ($(state_value ended))."
         if can_continue; then
           say "toil-cwl-runner ended with status $(state_value exit_status). After fixing the cause, continue with:"
-          say "  bash $SCRIPT_NAME --restart"
+          say "  bash $SCRIPT_NAME --continue"
         else
           say "toil-cwl-runner ended with status $(state_value exit_status) and kept nothing to continue."
           say 'After fixing the cause, start the workflow again with:'
@@ -393,7 +393,7 @@ show_status() {
   elif can_continue; then
     say 'Not running: its process is gone and it recorded no end (it was killed, or the'
     say 'machine was restarted). What it had completed is kept. Continue it with:'
-    say "  bash $SCRIPT_NAME --restart"
+    say "  bash $SCRIPT_NAME --continue"
   else
     say 'Not running: its process is gone and it recorded no end (it was killed, or the'
     say 'machine was restarted). It had kept nothing to continue. Start it again with:'
@@ -443,7 +443,7 @@ stop_run() {
     say '  squeue -u "$USER"     (their names start with toil_job_)'
   fi
   if can_continue; then
-    say "Continue it with:  bash $SCRIPT_NAME --restart"
+    say "Continue it with:  bash $SCRIPT_NAME --continue"
     say "or start over with:  bash $SCRIPT_NAME --fresh"
   else
     say "Start it again with:  bash $SCRIPT_NAME"
@@ -1063,7 +1063,7 @@ lead() {
     stopped)
       if can_continue; then
         say "The workflow was stopped after $took. What it had completed is kept."
-        say "Continue it with:    bash $SCRIPT_NAME --restart"
+        say "Continue it with:    bash $SCRIPT_NAME --continue"
         say "or start over with:  bash $SCRIPT_NAME --fresh"
       else
         say "The workflow was stopped after $took. It had kept nothing to continue."
@@ -1078,7 +1078,7 @@ lead() {
       fi
       if can_continue; then
         say 'What it had completed is kept. After fixing the cause, continue with:'
-        say "  bash $SCRIPT_NAME --restart"
+        say "  bash $SCRIPT_NAME --continue"
         say 'A continued run keeps the inputs it was started with. For changes to'
         say "$JOB_FILE or to the workflow to take effect, start over:"
         say "  bash $SCRIPT_NAME --fresh"
@@ -1168,14 +1168,14 @@ toil_args=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h | --help) action=help ;;
-    --setup-only | --prefetch) action=setup ;;
+    --prepare) action=setup ;;
     --status) action=status ;;
     --stop) action=stop ;;
     --remove-runtime) remove_runtime=1 ;;
     --remove-images) remove_images=1 ;;
-    --restart | --fresh)
+    --continue | --fresh)
       if [ -n "$restart_flag" ] && [ "$restart_flag" != "\${1#--}" ]; then
-        echo 'Error: --restart and --fresh cannot be used together.' >&2
+        echo 'Error: --continue and --fresh cannot be used together.' >&2
         exit 1
       fi
       restart_flag="\${1#--}"
@@ -1183,7 +1183,7 @@ while [ "$#" -gt 0 ]; do
     --local) local_run=1 ;;
     --foreground) detach=0 ;;
     --detach) detach=1 ;;
-    --results | --outdir)
+    --outdir)
       if [ "$#" -lt 2 ] || [ -z "$2" ]; then
         echo "Error: $1 needs a folder, for example:  $1 /path/to/results" >&2
         exit 1
@@ -1191,7 +1191,7 @@ while [ "$#" -gt 0 ]; do
       results_arg="$2"
       shift
       ;;
-    --results=* | --outdir=*)
+    --outdir=*)
       results_arg="\${1#*=}"
       if [ -z "$results_arg" ]; then
         echo "Error: \${1%%=*} needs a folder, for example:  \${1%%=*} /path/to/results" >&2
@@ -1264,21 +1264,21 @@ if [ "$action" = run ]; then
   if [ -d "$JOB_STORE" ]; then
     if [ -z "$restart_mode" ]; then
       case "$ON_UNFINISHED_RUN" in
-        restart)
-          restart_mode=restart
+        continue)
+          restart_mode=continue
           say 'The previous run did not finish. It is continued, as set for this workflow in'
           say 'niBuild (--fresh starts over).'
           ;;
         fresh)
           restart_mode=fresh
           say 'The previous run did not finish. It is discarded and the workflow starts over,'
-          say 'as set for this workflow in niBuild (--restart continues it).'
+          say 'as set for this workflow in niBuild (--continue continues it).'
           ;;
         *)
           say 'The previous run of this workflow did not finish. What it had completed is kept'
           say 'in .toil_jobstore, so it can be continued. Say which you want:'
           say ''
-          say "  bash $SCRIPT_NAME --restart"
+          say "  bash $SCRIPT_NAME --continue"
           say '      Continue that run: the steps that finished are not run again. It keeps the'
           say '      inputs it was started with.'
           say "  bash $SCRIPT_NAME --fresh"
@@ -1290,7 +1290,7 @@ if [ "$action" = run ]; then
           ;;
       esac
     fi
-  elif [ "$restart_mode" = restart ]; then
+  elif [ "$restart_mode" = continue ]; then
     echo 'Error: there is nothing to continue: no run in this folder was left unfinished' >&2
     echo '(there is no .toil_jobstore). Start the workflow with:' >&2
     echo "  bash $SCRIPT_NAME" >&2
@@ -1333,7 +1333,7 @@ ${toilOptions}  # The batch system: Slurm, unless something names another one. T
   if [ -n "$named" ]; then
     BATCH_SYSTEM="$named"
   fi
-  if [ "$restart_mode" = restart ] && [ -n "$(state_value batch_system)" ]; then
+  if [ "$restart_mode" = continue ] && [ -n "$(state_value batch_system)" ]; then
     BATCH_SYSTEM="$(state_value batch_system)"
   fi
   if [ "$local_run" -eq 1 ]; then
@@ -1357,11 +1357,11 @@ ${toilOptions}  # The batch system: Slurm, unless something names another one. T
     RESULTS_DIR="$results_arg"
   elif [ -n "\${NIBUILD_RESULTS_DIR:-}" ]; then
     RESULTS_DIR="$NIBUILD_RESULTS_DIR"
-  elif [ "$restart_mode" = restart ] && [ -n "$(state_value results)" ]; then
+  elif [ "$restart_mode" = continue ] && [ -n "$(state_value results)" ]; then
     RESULTS_DIR="$(state_value results)"
   elif ! RESULTS_DIR="$(printf '%s' ${sections.resultsDir})" || [ -z "$RESULTS_DIR" ]; then
     echo ${shQuote(`Error: the results folder set for this workflow could not be worked out: ${resultsAsTyped}`)} >&2
-    echo 'Set the variable it names, or name a folder with --results DIR.' >&2
+    echo 'Set the variable it names, or name a folder with --outdir DIR.' >&2
     exit 1
   fi
   case "$RESULTS_DIR" in
@@ -1456,7 +1456,7 @@ if [ -n "$cwltool_program" ]; then
   # A new run has its inputs checked as well, so that an input that was left
   # unset is named here, before anything is started. A continued run is not
   # checked: it keeps the inputs it was started with.
-  if [ "$action" = run ] && [ "$restart_mode" != restart ]; then
+  if [ "$action" = run ] && [ "$restart_mode" != continue ]; then
     # For a check with inputs cwltool makes an empty folder. It is put where it
     # can be removed again.
     check_options=()
@@ -1499,7 +1499,7 @@ fi
 if [ "$restart_mode" = fresh ]; then
   say 'Discarding what the previous run left behind ...'
   "$(runner_tool toil)" clean "$JOB_STORE" >/dev/null 2>&1 || rm -rf -- "$JOB_STORE"
-elif [ "$restart_mode" = restart ]; then
+elif [ "$restart_mode" = continue ]; then
   RESTART=1
 fi
 
@@ -1509,7 +1509,7 @@ if ! mkdir -p "$RESULTS_DIR"; then
 fi
 if [ "$RESTART" -eq 0 ] && [ -n "$(ls -A "$RESULTS_DIR" 2>/dev/null)" ]; then
   echo "Warning: the results folder already holds files: $RESULTS_DIR" >&2
-  echo 'This run writes its results there as well. --results DIR names another folder.' >&2
+  echo 'This run writes its results there as well. --outdir DIR names another folder.' >&2
 fi
 mkdir -p "$WORK_DIR" "$LOG_DIR"
 
@@ -1555,36 +1555,280 @@ lead "\${command[@]}"
 };
 
 /* ====================================================================
+ *  Markdown helpers
+ * ==================================================================== */
+
+/** Text as inline code. The fence is longer than any run of backticks in the text. */
+export function code(text) {
+    const value = String(text);
+    const longest = Math.max(0, ...(value.match(/`+/g) || []).map((run) => run.length));
+    const fence = '`'.repeat(longest + 1);
+    const pad = value.startsWith('`') || value.endsWith('`') ? ' ' : '';
+    return `${fence}${pad}${value}${pad}${fence}`;
+}
+
+/* ====================================================================
  *  README template
  * ==================================================================== */
 
+/** A CWL type as a word for the README: File, File[], Directory, etc. */
+const typeLabel = (cwlType) => {
+    if (typeof cwlType === 'string') return cwlType;
+    if (Array.isArray(cwlType)) {
+        const nonNull = cwlType.filter((t) => t !== 'null');
+        const inner = nonNull.length === 1 ? typeLabel(nonNull[0]) : cwlType.join('|');
+        return cwlType.includes('null') ? `${inner}, optional` : inner;
+    }
+    if (typeof cwlType === 'object' && cwlType?.type === 'array') return `${typeLabel(cwlType.items)}[]`;
+    return String(cwlType);
+};
+
 /**
- * README.md of the crate. `options.execution` holds the workspace's execution
- * settings (the results folder is read from it) and `options.hasBIDS` says
- * whether the crate carries the BIDS resolver.
+ * Render the crate's file list as a Markdown tree.
+ *
+ * `files` is every path in the zip (folders end in `/`; `README.md` is added
+ * by the caller). `notes` maps a path to the note that goes beside it.
+ * Top-level entries are shown in a fixed order; unknown ones go last.
+ */
+const crateTree = (files, notes) => {
+    // Sort files into a tree of { children: Map<name, node>, note? }.
+    const root = { children: new Map() };
+    for (const p of files) {
+        const isDir = p.endsWith('/');
+        const parts = p.replace(/\/$/, '').split('/');
+        let node = root;
+        for (let i = 0; i < parts.length; i++) {
+            const name = parts[i];
+            if (!node.children.has(name)) node.children.set(name, { children: new Map() });
+            node = node.children.get(name);
+            if (i === parts.length - 1) {
+                node.isDir = isDir;
+                node.note = notes[p] || notes[name] || '';
+            }
+        }
+    }
+
+    // The order of top-level entries: known first, then unknown.
+    const TOP_ORDER = [
+        'README.md',
+        'run_workflow.sh',
+        'workflows/',
+        'cwl/',
+        'data/',
+        'resolve_bids.py',
+        'bids_query.json',
+        'bids_manifest.json',
+        'bids_queries/',
+        'toil-constraints.txt',
+        'workflow_summary.md',
+        'nibuild_workspace.json',
+        'nibuild-workflow.json',
+        'ro-crate-metadata.json',
+    ];
+    const sortEntries = (entries, isTop) => {
+        if (!isTop) return entries.sort((a, b) => a[0].localeCompare(b[0]));
+        const order = new Map(TOP_ORDER.map((name, i) => [name.replace(/\/$/, ''), i]));
+        return entries.sort((a, b) => {
+            const oa = order.get(a[0]) ?? 999;
+            const ob = order.get(b[0]) ?? 999;
+            return oa !== ob ? oa - ob : a[0].localeCompare(b[0]);
+        });
+    };
+
+    const lines = [];
+    const render = (node, prefix, isTop) => {
+        const entries = sortEntries([...node.children.entries()], isTop);
+        entries.forEach(([name, child], i) => {
+            const isLast = i === entries.length - 1;
+            const connector = isLast ? '└── ' : '├── ';
+            const display = child.children.size > 0 || child.isDir ? name + '/' : name;
+            const pad = child.note
+                ? new Array(Math.max(1, 30 - prefix.length - connector.length - display.length)).fill(' ').join('')
+                : '';
+            lines.push(`${prefix}${connector}${display}${pad}${child.note ? ' ' + child.note : ''}`);
+            if (child.children.size > 0) {
+                render(child, prefix + (isLast ? '    ' : '│   '), false);
+            }
+        });
+    };
+    render(root, '', true);
+    return lines;
+};
+
+/**
+ * README.md of the crate. `runtimeInputs` feeds the script (kept as is).
+ * `options` carries the facts for each section — see the plan.
  */
 export const generateReadme = (
     safeWorkflowName,
     runtimeInputs,
     dockerImages,
-    { hasBIDS = false, execution = null } = {},
+    {
+        hasBIDS = false,
+        execution = null,
+        files = [],
+        fileInputs = [],
+        placeholders = [],
+        stagedInputs = [],
+        outputs = null,
+        namingExample = null,
+        bidsDatasets = null,
+        usesJavascript = false,
+        templateAttribution = null,
+    } = {},
 ) => {
-    const { resultsDirText } = runScriptSections(execution);
+    const { resultsDirText, onUnfinishedRun } = runScriptSections(execution);
     const jobFile = `workflows/${safeWorkflowName}_job.yml`;
-    const inputListMd =
-        runtimeInputs.length > 0
-            ? runtimeInputs
-                  .map(({ name, type, isArray }) => {
-                      const typeLabel = isArray ? `${type}[]` : type;
-                      return `- \`${name}\` (${typeLabel})`;
-                  })
-                  .join('\n')
-            : '- *(none: all inputs of this workflow are parameters, which are already set)*';
 
-    const imageListMd = dockerImages.length > 0 ? dockerImages.map((img) => `- \`${img}\``).join('\n') : '- *(none)*';
+    /* ── File tree ──────────────────────────────────────────────────── */
+    const treeNotes = {
+        'README.md': 'this file',
+        'run_workflow.sh': 'prepares and runs the workflow',
+        [`workflows/${safeWorkflowName}.cwl`]: 'the workflow: its steps and how they are connected',
+        [jobFile]: 'the inputs and parameters of a run (the file you edit)',
+        cwl: 'the definition of each tool the workflow uses',
+        data: 'files that came with the workflow; your own can go here too',
+        'toil-constraints.txt': 'the versions that Toil is installed with',
+        'workflow_summary.md': 'the steps, their images and resources, and the settings of the run',
+        'nibuild_workspace.json': 'the workflow as niBuild edits it',
+        'nibuild-workflow.json': 'the workflow revision (agents)',
+        'ro-crate-metadata.json': 'a description of this folder as a Workflow RO-Crate',
+        'resolve_bids.py': 'finds BIDS files and writes their paths into the job file',
+        'bids_query.json': 'what to look for in the dataset',
+        'bids_manifest.json': 'what to look for in each dataset',
+    };
+    const treeLines = files.length > 0 ? crateTree(files, treeNotes) : [];
+    const treeBlock =
+        treeLines.length > 0
+            ? `\`\`\`text
+my_workflow/
+${treeLines.join('\n')}
+\`\`\`
 
-    const bidsSection = hasBIDS
-        ? `## Inputs from a BIDS dataset
+To change the workflow, upload the crate to niBuild, edit it there and export it again.
+
+A run adds:
+
+| Added | What it is |
+|---|---|
+| \`results/\` | The results (see [Results](#results)) |
+| \`logs/leader.log\` | What Toil reported. Every run adds to it |
+| \`logs/steps/\` | The output of each Slurm job |
+| \`.toil_jobstore/\` | What an unfinished run has completed. A run that succeeds removes it |
+| \`.toil_work/\` | Working files of the steps |
+| \`.nibuild_run\` | A note on the last run: when and where it started, and how it ended |
+
+\`ls -a\` shows the last three. Python, Toil and the tool images are kept outside this folder
+(see [What the first run installs](#what-the-first-run-installs)).`
+            : '';
+
+    /* ── Inputs ─────────────────────────────────────────────────────── */
+    const inputParts = [];
+
+    const namingSentence =
+        namingExample && Object.keys(outputs || {}).length > 1
+            ? `An input is named after its step:\n${code(namingExample.input)} is the input ${code(namingExample.port)} of the step ${code(namingExample.step)}. Go through these before the first run:\n`
+            : 'Go through these before the first run:\n';
+
+    if (fileInputs.length > 0) {
+        inputParts.push(
+            `**Files to give.** The workflow requires them:\n\n` +
+                fileInputs
+                    .map(({ name, type, isArray }) => `- ${code(name)} (${isArray ? type + '[]' : type})`)
+                    .join('\n'),
+        );
+        if (fileInputs.some((f) => f.isArray)) {
+            inputParts.push('\nAn empty list `[]` passes the check, so look at the lists yourself.');
+        }
+    }
+    if (placeholders.length > 0) {
+        inputParts.push(
+            `**Placeholders to replace.** Their tools require these parameters and no value was set in\nniBuild, so the file holds a placeholder for each:\n\n` +
+                placeholders.map(({ name, value }) => `- ${code(name)}: ${code(value)}`).join('\n') +
+                '\n\nThe runner takes a placeholder as it takes any value, so a run does not stop for one. Tools\noften name their result files after a parameter like these, and steps that are left at the\nsame placeholder write files of the same name.',
+        );
+    }
+
+    // Optional file inputs: those in runtimeInputs with nullable type.
+    const optionalFileInputs = runtimeInputs.filter((r) => r.nullable);
+    if (optionalFileInputs.length > 0) {
+        inputParts.push(
+            `**Optional files.** \`null\` means that no file is given:\n\n` +
+                optionalFileInputs
+                    .map(({ name, type, isArray }) => `- ${code(name)} (${isArray ? type + '[]' : type})`)
+                    .join('\n'),
+        );
+    }
+
+    if (stagedInputs.length > 0) {
+        inputParts.push(
+            `**Already set.** These files came with this folder:\n\n` +
+                stagedInputs.map(({ name, path }) => `- ${code(name)}: ${code(path)}`).join('\n'),
+        );
+    }
+
+    const nothingLeft =
+        fileInputs.length === 0 &&
+        placeholders.length === 0 &&
+        optionalFileInputs.length === 0 &&
+        stagedInputs.length === 0;
+
+    const inputGroupsMd = nothingLeft
+        ? 'Nothing is left to set: every input of this workflow has its value.'
+        : inputParts.join('\n\n');
+
+    const fileYamlGuide =
+        !nothingLeft && (fileInputs.length > 0 || optionalFileInputs.length > 0)
+            ? `\nThe other lines are the parameters of the tools: a value that was set in niBuild, a tool's
+own default (marked \`# tool default\`), or \`null\` for an option that is not in use.
+
+A file is given by its path:
+
+\`\`\`yaml
+${fileInputs[0]?.name || optionalFileInputs[0]?.name || 'input_name'}:
+  class: File
+  path: /full/path/to/the/file
+\`\`\`
+
+Give a full path, or a path from the folder \`workflows/\` (a file in \`data/\` is
+\`../data/<its name>\`). The compute nodes of the cluster have to be able to read it.
+
+Before a run starts, the script has the runner check the inputs. When a file that the
+workflow requires is still \`null\`, it says so and starts nothing.`
+            : nothingLeft
+              ? ''
+              : `\nThe other lines are the parameters of the tools: a value that was set in niBuild, a tool's
+own default (marked \`# tool default\`), or \`null\` for an option that is not in use.`;
+
+    /* ── BIDS ───────────────────────────────────────────────────────── */
+    let bidsSection = '';
+    if (hasBIDS) {
+        if (bidsDatasets && bidsDatasets.length > 1) {
+            const datasetLines = bidsDatasets
+                .map(
+                    ({ slot, name }) =>
+                        `  --bids-dir ${slot}=/full/path/to/${name ? name.replace(/\s+/g, '_') : slot} \\`,
+                )
+                .join('\n');
+            bidsSection = `### Inputs from a BIDS dataset
+
+This workflow takes inputs from ${bidsDatasets.length} BIDS datasets. \`resolve_bids.py\` finds the files in your
+datasets that \`bids_manifest.json\` asks for and writes their paths into the job file. The
+parameters that are already in the job file stay as they are. It needs Python 3.6 or newer
+and nothing else.
+
+\`\`\`bash
+python3 resolve_bids.py \\
+${datasetLines}
+  --query bids_manifest.json \\
+  --job ${jobFile}
+bash run_workflow.sh
+\`\`\`
+
+Give each dataset as a full path. To choose the files yourself, edit \`${jobFile}\` by hand.
+`;
+        } else {
+            bidsSection = `### Inputs from a BIDS dataset
 
 This workflow takes inputs from a BIDS dataset. \`resolve_bids.py\` finds the files in your
 dataset that \`bids_query.json\` asks for and writes their paths into the job file. The
@@ -1600,10 +1844,88 @@ bash run_workflow.sh
 \`\`\`
 
 Give the dataset as a full path. To choose the files yourself, edit \`${jobFile}\` by hand.
+`;
+        }
+    }
 
-`
+    /* ── Results / outputs ──────────────────────────────────────────── */
+    const resultsFolder = `Results are written to ${code(resultsDirText)}${resultsDirText.startsWith('/') || /^[~$]/.test(resultsDirText) ? '' : ' in this folder'}. \`bash run_workflow.sh --outdir DIR\` names another folder for one\nrun, and the environment variable \`NIBUILD_RESULTS_DIR\` does the same.`;
+
+    let outputsMd = '';
+    if (outputs && Object.keys(outputs).length > 0) {
+        const rows = Object.entries(outputs).map(([name, def]) => {
+            const kind = typeLabel(def.type);
+            // The step is the first part of the output's outputSource.
+            const source = typeof def.outputSource === 'string' ? def.outputSource : '';
+            const step = source.split('/')[0] || '';
+            return `| ${code(name)} | ${kind} | ${code(step)} |`;
+        });
+        outputsMd = `\nThe workflow keeps these outputs:
+
+| Output | Kind | Step |
+|---|---|---|
+${rows.join('\n')}
+
+An optional output is kept when its step wrote it, which depends on the parameters of the
+step. \`File[]\` is a list of files.
+
+The files are put side by side in the results folder, under the names their tools gave them.
+When two have the same name, the second gets \`_2\` at its end. What a step wrote besides
+these outputs is not kept.
+
+When the run ends, the runner prints a description of the outputs as JSON: each output by its
+name, with the path of its file. It is near the end of \`logs/leader.log\`.
+
+Which outputs a workflow keeps is chosen in niBuild, on its Output node, where any output of
+any step can be picked. A workflow without an Output node keeps every output of its last steps.`;
+    } else if (outputs && Object.keys(outputs).length === 0) {
+        outputsMd = `\nThis workflow keeps no outputs: nothing is picked on its Output node, so a run leaves the\nresults folder empty. Pick outputs on the Output node in niBuild and export the workflow again.`;
+    }
+
+    /* ── Unfinished-run sentence ────────────────────────────────────── */
+    const unfinishedExtra = {
+        ask: '\nAfter an unfinished run, a plain `bash run_workflow.sh` starts nothing and asks which of the two you want.',
+        continue:
+            '\nThis workflow was set in niBuild to continue: after an unfinished run, a plain `bash run_workflow.sh` does what `--continue` does.',
+        fresh: '\nThis workflow was set in niBuild to start over: after an unfinished run, a plain `bash run_workflow.sh` does what `--fresh` does.',
+    };
+
+    /* ── Tool images ────────────────────────────────────────────────── */
+    const imageListMd = dockerImages.length > 0 ? dockerImages.map((img) => `- ${code(img)}`).join('\n') : '- *(none)*';
+    const jsSentence = usesJavascript
+        ? `\nThis workflow also uses JavaScript expressions. On a machine without Node.js the runner\nevaluates them in the image ${code(JAVASCRIPT_IMAGE.image)}, which the script downloads with the others.`
         : '';
 
+    /* ── Apptainer cache ────────────────────────────────────────────── */
+    const apptainerCache = `- **Apptainer's own cache.** While it downloads an image, Apptainer keeps the layers and a
+  copy of the result in a cache of its own: \`~/.apptainer/cache\`, or the folder that
+  \`APPTAINER_CACHEDIR\` names (\`~/.singularity/cache\` and \`SINGULARITY_CACHEDIR\` on
+  Singularity). It can take about twice the space of the images.
+  \`apptainer cache clean\` empties it. The workflow does not need it once the images are
+  in \`~/niBuild/images\`.`;
+
+    /* ── Reference templates ────────────────────────────────────────── */
+    let templateSection = '';
+    if (templateAttribution && templateAttribution.templates.length > 0) {
+        const tplLines = templateAttribution.templates.map((tpl) => {
+            let line = `- ${code(tpl.filename)}: ${tpl.label}`;
+            if (tpl.licenseCaution) line += ` — **${tpl.licenseCaution}**`;
+            return line;
+        });
+        templateSection = `## Reference templates
+
+This crate holds reference files ("templates") in \`data/\`. See
+\`workflow_summary.md\` for the version, checksum, license and references of each.
+
+${tplLines.join('\n')}
+${templateAttribution.cautions.length > 0 ? '\n' + templateAttribution.cautions.map((c) => `> ${c}`).join('\n') + '\n' : ''}
+Cite TemplateFlow when using these files:
+${templateAttribution.citation}
+
+`;
+    }
+
+    /* ── Assemble ───────────────────────────────────────────────────── */
     return `# niBuild workflow: ${safeWorkflowName}
 
 This folder holds a workflow built with [niBuild](https://github.com/KunaalAgarwal/niBuild),
@@ -1629,23 +1951,18 @@ program that runs the workflow, and downloads the container images of the tools 
 [What the first run installs](#what-the-first-run-installs)). On many clusters Singularity
 or Apptainer is loaded with a module, for example \`module load apptainer\`.
 
-### Inputs
+${treeBlock ? `## What is in this folder\n\n${treeBlock}\n\n` : ''}## Inputs
 
-Set these file inputs in \`${jobFile}\` before the first run:
+\`${jobFile}\` holds every input of the workflow. ${namingSentence}
+${inputGroupsMd}
+${fileYamlGuide}
+${bidsSection ? '\n' + bidsSection : ''}
+## Results
 
-${inputListMd}
+${resultsFolder}
+${outputsMd}
 
-The parameters of the tools (thresholds, flags and so on) are already in that file. Give
-files as full paths that the compute nodes of the cluster can read. Before a run starts,
-the script has the runner check the inputs. If one that the workflow requires is still
-unset, it says so and starts nothing.
-
-### Results
-
-Results are written to \`${resultsDirText}\`${resultsDirText.startsWith('/') || /^[~$]/.test(resultsDirText) ? '' : ' in this folder'}. \`bash run_workflow.sh --results DIR\` names another folder for one
-run, and the environment variable \`NIBUILD_RESULTS_DIR\` does the same.
-
-### While it runs
+## While it runs
 
 | Command | What it does |
 |---|---|
@@ -1654,13 +1971,13 @@ run, and the environment variable \`NIBUILD_RESULTS_DIR\` does the same.
 | \`tail -f logs/leader.log\` | Follows what Toil reports |
 | \`ls logs/steps/\` | The output of each Slurm job |
 
-### When a run does not finish
+## When a run does not finish
 
 What a run has completed is kept in \`.toil_jobstore\`. After fixing the cause:
 
 \`\`\`bash
-bash run_workflow.sh --restart    # continue: the steps that finished are not run again
-bash run_workflow.sh --fresh      # discard the unfinished run and start over
+bash run_workflow.sh --continue    # continue: the steps that finished are not run again
+bash run_workflow.sh --fresh       # discard the unfinished run and start over
 \`\`\`
 
 A continued run keeps the inputs it was started with. For changes to the job file or to
@@ -1669,6 +1986,7 @@ the workflow to take effect, start over with \`--fresh\`.
 A run that ended before Toil had kept anything leaves no \`.toil_jobstore\`, so there is
 nothing to continue. The script says so, and \`bash run_workflow.sh\` starts the workflow
 again.
+${unfinishedExtra[onUnfinishedRun] || ''}
 
 ### Without Slurm
 
@@ -1684,11 +2002,11 @@ a single node that you were given for an interactive session.
 | Option | Effect |
 |---|---|
 | *(none)* | Prepare what is missing, then run on Slurm in the background |
-| \`--setup-only\` | Prepare (Python, Toil, images, a check of the workflow) and stop. \`--prefetch\` means the same |
+| \`--prepare\` | Prepare (Python, Toil, images, a check of the workflow) and stop |
 | \`--local\` | Run on this machine without Slurm, in the foreground |
-| \`--restart\` | Continue the previous run, which did not finish |
+| \`--continue\` | Continue the previous run, which did not finish |
 | \`--fresh\` | Discard what the previous run left behind and start over |
-| \`--results DIR\` | Write the results to \`DIR\`. \`--outdir DIR\` means the same |
+| \`--outdir DIR\` | Write the results to \`DIR\` |
 | \`--foreground\` / \`--detach\` | Stay in the terminal, or run in the background |
 | \`--status\` | Say whether the run is active and show the end of its log |
 | \`--stop\` | Stop the run |
@@ -1732,17 +2050,7 @@ for it.
   possible, \`NIBUILD_PYTHON\` names a Python ${TOIL_MIN_PYTHON} or newer to use in place of the downloaded
   one, and \`NIBUILD_UV\` a uv that is already installed. Images can be copied into the image
   folder from a machine that has them.
-
-## Contents of this folder
-
-- \`run_workflow.sh\`: prepares and runs the workflow
-- \`workflows/${safeWorkflowName}.cwl\`: the workflow
-- \`${jobFile}\`: its inputs and parameters
-- \`cwl/\`: the definitions of the tools it uses
-- \`toil-constraints.txt\`: the versions that Toil is installed with
-- \`workflow_summary.md\`: the steps, their images and resources, and the settings of the run
-- \`nibuild_workspace.json\`: the workflow as niBuild edits it (upload the crate to niBuild to change it)
-- \`ro-crate-metadata.json\`: a description of this folder as a [Workflow RO-Crate](https://w3id.org/workflowhub/workflow-ro-crate/1.0)
+${apptainerCache}
 
 ## Tool images
 
@@ -1752,8 +2060,9 @@ ${imageListMd}
 
 An image named with \`@sha256:\` is one exact build, the same wherever the workflow runs.
 One named with a tag only is whatever that tag points to when it is downloaded.
+${jsSentence}
 
-${bidsSection}## More
+${templateSection}## More
 
 - [Toil documentation](https://toil.readthedocs.io)
 - [CWL user guide](https://www.commonwl.org/user_guide/)

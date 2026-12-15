@@ -142,7 +142,7 @@ try {
     const resolved = YAML.load(await readFile(path.join(dir, resolvedJob), 'utf8'));
     const reference = compiled.inputBindings.find((b) => b.nodePath === 'reference');
     const staged = resolved[reference.inputName];
-    assert.deepEqual(staged, { class: 'File', path: '../additional_inputs/MNI152_T1_2mm_brain_mask.nii.gz' });
+    assert.deepEqual(staged, { class: 'File', path: '../data/MNI152_T1_2mm_brain_mask.nii.gz' });
     const stagedFile = await readFile(path.resolve(dir, path.dirname(resolvedJob), staged.path));
     assert.deepEqual([...stagedFile.subarray(0, 2)], [0x1f, 0x8b]);
     for (const b of compiled.inputBindings.filter((b) => b.nodePath !== 'reference')) {

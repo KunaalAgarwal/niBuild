@@ -18,7 +18,9 @@ import { serializeNodes } from '../utils/workflowDiff.js';
 import { executionToSave, moveResourceRequirementToHints } from '../utils/executionSettings.js';
 import { useLog } from '../context/LogContext.jsx';
 import { getTemplateById } from '../data/standardTemplates.js';
-import { generateRunWorkflowSh, generateReadme, TESTED_TOIL_VERSION } from '../utils/workflowTemplates.js';
+import { fetchTemplateFile } from '../utils/templateFetch.js';
+import { templateSideFiles } from '../utils/templateAttribution.js';
+import { generateRunWorkflowSh, TESTED_TOIL_VERSION } from '../utils/workflowTemplates.js';
 import { buildWorkflowSummary } from '../utils/buildWorkflowSummary.js';
 
 /* ====================================================================
@@ -347,47 +349,25 @@ export async function buildWorkflowCrate(
 
     /* ---------- stage Standard Template files ---------- */
     // One file per distinct template on the canvas, wired or not — several
-    // nodes of the same template share one file in additional_inputs/.
-    // Files are served same-origin from public/templates/.
+    // nodes of the same template share one file in data/. Each
+    // is checked against the version it is pinned to (see templateFetch.js).
     const templateIds = new Set(
         expandedGraph.nodes.filter((n) => n.data?.isStandardTemplate).map((n) => n.data.templateId),
     );
-    const stagedTemplates = []; // registry entries whose file made it into the zip
+    const stagedTemplates = []; // the templates whose file made it into the zip, with what was staged
     for (const templateId of templateIds) {
         const tpl = getTemplateById(templateId);
         if (!tpl) throw new Error('Unknown standard template: ' + templateId);
-        const url = `${base}templates/${tpl.filename}`;
-        try {
-            const res = await fetch(url, { signal });
-            if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-            let bytes = new Uint8Array(await res.arrayBuffer());
-            const prefix = new TextDecoder().decode(bytes.subarray(0, 4096));
-            // Some static servers send .nii.gz as Content-Encoding: gzip, which
-            // Fetch transparently decodes. Rewrap a recognized NIfTI payload so
-            // the staged file still matches its .nii.gz name on either host.
-            if (
-                tpl.filename.endsWith('.nii.gz') &&
-                bytes[0] !== 0x1f &&
-                (prefix.slice(344, 348) === 'n+1\0' || prefix.slice(4, 8) === 'n+2\0')
-            ) {
-                const compressed = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
-                bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
-            }
-            if (
-                !bytes.length ||
-                res.headers.get('content-type')?.includes('text/html') ||
-                (tpl.filename.endsWith('.gz') && (bytes[0] !== 0x1f || bytes[1] !== 0x8b)) ||
-                (tpl.filename.endsWith('.gii') && !/<GIFTI\b/i.test(prefix))
-            ) {
-                throw new Error('Response is not the expected reference image.');
-            }
-            zip.file(`additional_inputs/${tpl.filename}`, bytes);
-            stagedTemplates.push(tpl);
-        } catch (err) {
-            throw Object.assign(new Error(`Missing template ${tpl.filename}: ${err.message}`), {
-                code: 'ASSET_UNAVAILABLE',
-            });
-        }
+        const file = { ...tpl.source, filename: tpl.filename };
+        const { bytes, sha256, repacked } = await fetchTemplateFile(file, { base, signal });
+        zip.file(`data/${tpl.filename}`, bytes);
+        stagedTemplates.push({ ...tpl, staged: { sha256, size: bytes.length, repacked } });
+    }
+    // What goes along with them: label tables and license texts. Which version
+    // of which TemplateFlow file each template is, is said in workflow_summary.md.
+    for (const side of templateSideFiles(stagedTemplates)) {
+        const { bytes } = await fetchTemplateFile(side, { base, signal });
+        zip.file(`data/${side.filename}`, bytes);
     }
 
     /* ---------- BIDS query files ---------- */
@@ -442,13 +422,10 @@ export async function buildWorkflowCrate(
     };
     for (const [name, text] of Object.entries(runFiles)) zip.file(name, text);
 
-    /* ---------- generate README ---------- */
-    zip.file('README.md', generateReadme(safeWorkflowName, runtimeInputs, imageReferences, { hasBIDS, execution }));
-
     /* ---------- generate workflow summary ---------- */
     zip.file(
         'workflow_summary.md',
-        buildWorkflowSummary(expandedGraph, getToolConfigSync, { execution, imageDigests }),
+        buildWorkflowSummary(expandedGraph, getToolConfigSync, { execution, imageDigests, templates: stagedTemplates }),
     );
 
     /* ---------- generate RO-Crate metadata (Workflow RO-Crate 1.0) ---------- */
@@ -484,7 +461,7 @@ export async function buildWorkflowCrate(
         }),
     );
 
-    zip.folder('additional_inputs');
+    zip.folder('data');
 
     /* ---------- nibuild workspace snapshot (for round-trip import) ---------- */
     if (workspaceGraph) {
@@ -512,6 +489,16 @@ export async function buildWorkflowCrate(
 
     /* ---------- authoring revision snapshot (agent exports) ---------- */
     if (snapshot) zip.file('nibuild-workflow.json', JSON.stringify(snapshot, null, 2));
+
+    /* ---------- bundle the static README and its diagram ---------- */
+    const [readmeText, svgResponse] = await Promise.all([
+        fetchAppFile(base, 'scripts/README.md', signal),
+        fetch(`${base}images/output_skeleton.svg`, { signal }),
+    ]);
+    zip.file('README.md', readmeText);
+    if (svgResponse.ok) {
+        zip.file('images/output_skeleton.svg', await svgResponse.arrayBuffer());
+    }
 
     const blob = await zip.generateAsync({ type: 'blob' });
     signal?.throwIfAborted();

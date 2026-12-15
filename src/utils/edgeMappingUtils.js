@@ -124,9 +124,10 @@ export const checkTypeCompatibility = (
 export const getToolIO = (nodeData) => {
     const { label: toolLabel, isDummy, isCustomWorkflow, internalNodes } = nodeData;
 
-    // Standard Template nodes: one File output named after the template id.
-    // A node whose id is not in the registry falls through to the generic
-    // dummy-node handling below.
+    // Standard Template nodes: one File output named after the template id,
+    // offering what the file is (".surf.gii" is not ".nii.gz"), so that it
+    // connects to the inputs that take it and to no others. A node whose id is
+    // not in the registry falls through to the generic dummy-node handling below.
     const tpl = isDummy && nodeData.isStandardTemplate ? getTemplateById(nodeData.templateId) : null;
     if (tpl) {
         return {
@@ -136,7 +137,7 @@ export const getToolIO = (nodeData) => {
                     type: 'File',
                     label: tpl.label,
                     description: tpl.citation || '',
-                    extensions: ['.nii.gz', '.nii', '.gii', '.mgz', '.mgh'],
+                    extensions: tpl.extensions,
                 },
             ],
             inputs: [],

@@ -483,7 +483,7 @@ test(
             '--local',
             '--setEnv',
             'A=b c',
-            '--results',
+            '--outdir',
             'out put',
             '--',
             '--status',
@@ -504,7 +504,7 @@ test(
         assert.equal(valueAfter(words, '--outdir'), path.join(box.bundle, 'out put'));
         assert.equal(valueAfter(words, '--batchSystem'), 'single_machine');
 
-        for (const args of [['--restart', '--fresh'], ['--results'], ['--outdir=']]) {
+        for (const args of [['--continue', '--fresh'], ['--outdir=']]) {
             const refused = box.run(args);
             assert.equal(refused.status, 1, args.join(' '));
             assert.match(refused.err, /^Error: /);
@@ -532,8 +532,8 @@ test(
             outdir(['--outdir', box.at('typed out')], { NIBUILD_RESULTS_DIR: 'from_env' }),
             box.at('typed out'),
         );
-        assert.equal(outdir(['--results=~/typed'], { NIBUILD_RESULTS_DIR: 'from_env' }), box.at('home', 'typed'));
-        assert.equal(outdir(['--results', 'relative/dir']), path.join(box.bundle, 'relative', 'dir'));
+        assert.equal(outdir(['--outdir=~/typed'], { NIBUILD_RESULTS_DIR: 'from_env' }), box.at('home', 'typed'));
+        assert.equal(outdir(['--outdir', 'relative/dir']), path.join(box.bundle, 'relative', 'dir'));
 
         const plain = box.crate('plain', { settings: null });
         box.forgetCalls();
@@ -547,7 +547,7 @@ test(
         assert.doesNotMatch(again.err, /Warning/, 'the first run left the folder empty');
         fs.writeFileSync(path.join(plain, 'results', 'old.txt'), '');
         const third = box.run(['--local'], { crate: plain });
-        assert.match(third.err, /Warning: the results folder already holds files: .*plain\/results\n.*--results DIR/);
+        assert.match(third.err, /Warning: the results folder already holds files: .*plain\/results\n.*--outdir DIR/);
 
         // A variable that is not set is an error, not a folder in the wrong place.
         const unset = box.crate('unset', { settings: { resultsDir: '$NOT_SET_ANYWHERE/out' } });
@@ -617,11 +617,11 @@ test('the Slurm settings reach Toil through the environment, on Slurm only', { s
 /* ── Setup ────────────────────────────────────────────────────── */
 
 test(
-    '--setup-only prepares everything and never starts Toil; a second run downloads nothing',
+    '--prepare prepares everything and never starts Toil; a second run downloads nothing',
     { skip: SKIP },
     async (t) => {
         const box = sandbox(t, { programs: WITHOUT_TOIL });
-        for (const flag of ['--setup-only', '--prefetch']) {
+        for (const flag of ['--prepare']) {
             const run = box.run([flag]);
             assert.equal(run.status, 0, run.all);
             assert.deepEqual(box.calls('toil-cwl-runner'), [], `${flag} does not start the workflow`);
@@ -653,7 +653,7 @@ test(
         // The first run said what it installed and where.
         const first = box.crate('second');
         box.forgetCalls();
-        const again = box.run(['--setup-only'], { crate: first });
+        const again = box.run(['--prepare'], { crate: first });
         assert.equal(again.status, 0, again.all);
         assert.deepEqual(
             box.calls().map((call) => call[0]),
@@ -670,7 +670,7 @@ test(
     async (t) => {
         const box = sandbox(t, { programs: WITHOUT_TOIL });
         const environment = path.join(box.home, `toil-${TESTED_TOIL_VERSION}`);
-        const run = box.run(['--setup-only'], { env: { PYTHONPATH: '/somewhere', PYTHONHOME: '/else' } });
+        const run = box.run(['--prepare'], { env: { PYTHONPATH: '/somewhere', PYTHONHOME: '/else' } });
         assert.equal(run.status, 0, run.all);
 
         assert.deepEqual(box.calls('uv'), [
@@ -715,7 +715,7 @@ test(
         fs.rmSync(path.join(environment, '.complete'));
         fs.writeFileSync(path.join(environment, 'leftover'), '');
         box.forgetCalls();
-        assert.equal(box.run(['--setup-only']).status, 0);
+        assert.equal(box.run(['--prepare']).status, 0);
         assert.equal(box.calls('uv').filter((call) => call[0] === 'venv').length, 1);
         assert.equal(fs.existsSync(path.join(environment, 'leftover')), false);
         assert.ok(fs.existsSync(path.join(environment, '.complete')));
@@ -729,7 +729,7 @@ test('a Toil on PATH is used only when it is the tested release', { skip: SKIP }
     assert.equal(fs.existsSync(path.join(box.home, `toil-${TESTED_TOIL_VERSION}`)), false);
 
     box.forgetCalls();
-    const other = box.run(['--setup-only'], { env: { STUB_TOIL_VERSION: '9.5.0' } });
+    const other = box.run(['--prepare'], { env: { STUB_TOIL_VERSION: '9.5.0' } });
     // The stand-in that uv "installs" reports the same other version, so the script must refuse it too.
     assert.equal(other.status, 1);
     assert.match(other.err, new RegExp(`does not start as Toil ${TESTED_TOIL_VERSION}`));
@@ -753,7 +753,7 @@ test('uv is downloaded once and only used when its checksum is the pinned one', 
 
     // With the checksum of another file, the download is refused and deleted, and a Python of the machine is used.
     fs.copyFileSync(box.at('source', 'python'), box.at('bin', 'python3.12'));
-    const refused = box.run(['--setup-only'], { env });
+    const refused = box.run(['--prepare'], { env });
     assert.equal(refused.status, 0, refused.all);
     assert.match(refused.err, /is not the uv [\d.]+ that this script expects, so it was deleted and is not used\./);
     assert.match(
@@ -774,7 +774,7 @@ test('uv is downloaded once and only used when its checksum is the pinned one', 
     const good = box.crate('good', { text: pinned });
     fs.rmSync(path.join(box.home, `toil-${TESTED_TOIL_VERSION}`), { recursive: true });
     box.forgetCalls();
-    const run = box.run(['--setup-only'], { crate: good, env });
+    const run = box.run(['--prepare'], { crate: good, env });
     assert.equal(run.status, 0, run.all);
     const [download] = box.calls('curl');
     assert.equal(
@@ -790,12 +790,12 @@ test('uv is downloaded once and only used when its checksum is the pinned one', 
     // Another crate finds that uv and downloads nothing.
     fs.rmSync(path.join(box.home, `toil-${TESTED_TOIL_VERSION}`), { recursive: true });
     box.forgetCalls();
-    assert.equal(box.run(['--setup-only'], { crate: good, env: { NIBUILD_UV: '' } }).status, 0);
+    assert.equal(box.run(['--prepare'], { crate: good, env: { NIBUILD_UV: '' } }).status, 0);
     assert.deepEqual(box.calls('curl'), []);
 
     // Without a download and without a Python, the message says what was fetched, from where, and what it needs.
     const offline = sandbox(t, { programs: [...WITHOUT_TOIL, 'curl'] });
-    const failed = offline.run(['--setup-only'], { env: { NIBUILD_UV: '', STUB_PYTHON_TOO_OLD: '1' } });
+    const failed = offline.run(['--prepare'], { env: { NIBUILD_UV: '', STUB_PYTHON_TOO_OLD: '1' } });
     assert.equal(failed.status, 1);
     assert.match(
         failed.err,
@@ -813,13 +813,13 @@ test(
     async (t) => {
         const box = sandbox(t, { programs: WITHOUT_TOIL });
         const python = box.at('source', 'python');
-        const run = box.run(['--setup-only'], { env: { NIBUILD_PYTHON: python } });
+        const run = box.run(['--prepare'], { env: { NIBUILD_PYTHON: python } });
         assert.equal(run.status, 0, run.all);
         assert.deepEqual(box.calls('uv'), [], 'no managed Python is installed');
         assert.match(run.out, /installed Toil [\d.]+ \(.*\/source\/python, named by NIBUILD_PYTHON\)/);
 
         const old = sandbox(t, { programs: WITHOUT_TOIL });
-        const refused = old.run(['--setup-only'], { env: { NIBUILD_PYTHON: python, STUB_PYTHON_TOO_OLD: '1' } });
+        const refused = old.run(['--prepare'], { env: { NIBUILD_PYTHON: python, STUB_PYTHON_TOO_OLD: '1' } });
         assert.equal(refused.status, 1);
         assert.match(refused.err, /Error: NIBUILD_PYTHON names .*, which is not a Python 3\.10 or newer\./);
         assert.deepEqual(old.calls('uv'), [], 'and nothing else is tried in its place');
@@ -828,7 +828,7 @@ test(
 
 test('with apptainer alone, a singularity link is made in the runtime folder and used', { skip: SKIP }, async (t) => {
     const box = sandbox(t, { programs: ['apptainer', 'sbatch', 'toil-cwl-runner', 'toil', 'cwltool'] });
-    const run = box.run(['--setup-only']);
+    const run = box.run(['--prepare']);
     assert.equal(run.status, 0, run.all);
     const link = path.join(box.home, 'bin', 'singularity');
     assert.equal(fs.readlinkSync(link), box.at('bin', 'apptainer'));
@@ -854,7 +854,7 @@ test('with apptainer alone, a singularity link is made in the runtime folder and
     assert.doesNotMatch(again.out, /installed a "singularity" link/, 'the link is made once');
 
     const none = sandbox(t, { programs: ['sbatch', 'toil-cwl-runner', 'toil', 'cwltool'] });
-    const refused = none.run(['--setup-only']);
+    const refused = none.run(['--prepare']);
     assert.equal(refused.status, 1);
     assert.match(refused.err, /Error: neither "singularity" nor "apptainer" was found\./);
     assert.equal(fs.existsSync(none.home), false);
@@ -865,7 +865,7 @@ test(
     { skip: SKIP },
     async (t) => {
         const box = sandbox(t, { programs: WITHOUT_TOIL });
-        const run = box.run(['--setup-only']);
+        const run = box.run(['--prepare']);
         assert.equal(run.status, 0, run.all);
         assert.match(run.out, new RegExp(`Created ${box.home}: what niBuild workflows install`));
         assert.deepEqual(fs.readdirSync(box.home).sort(), [
@@ -895,7 +895,7 @@ test(
         const taken = sandbox(t, { programs: WITHOUT_TOIL });
         fs.mkdirSync(path.join(taken.home, 'src'), { recursive: true });
         fs.writeFileSync(path.join(taken.home, 'package.json'), '{}');
-        const refused = taken.run(['--setup-only']);
+        const refused = taken.run(['--prepare']);
         assert.equal(refused.status, 1);
         assert.match(refused.err, /exists and was not made by a niBuild workflow[\s\S]*export NIBUILD_HOME=/);
         assert.deepEqual(fs.readdirSync(taken.home).sort(), ['package.json', 'src']);
@@ -910,16 +910,16 @@ test(
         // NIBUILD_HOME names another folder, and an empty one is taken over.
         const elsewhere = taken.at('runtime');
         fs.mkdirSync(elsewhere);
-        assert.equal(taken.run(['--setup-only'], { env: { NIBUILD_HOME: elsewhere } }).status, 0);
+        assert.equal(taken.run(['--prepare'], { env: { NIBUILD_HOME: elsewhere } }).status, 0);
         assert.ok(fs.existsSync(path.join(elsewhere, '.nibuild-runtime')));
         assert.deepEqual(fs.readdirSync(taken.home).sort(), ['package.json', 'src']);
-        assert.equal(taken.run(['--setup-only'], { env: { NIBUILD_HOME: 'relative/folder' } }).status, 1);
+        assert.equal(taken.run(['--prepare'], { env: { NIBUILD_HOME: 'relative/folder' } }).status, 1);
     },
 );
 
 test('--remove-runtime keeps the images, --remove-images removes only them', { skip: SKIP }, async (t) => {
     const box = sandbox(t, { programs: ['apptainer', 'sbatch'] });
-    assert.equal(box.run(['--setup-only']).status, 0);
+    assert.equal(box.run(['--prepare']).status, 0);
     fs.mkdirSync(path.join(box.home, 'python'));
     fs.mkdirSync(path.join(box.home, 'cache'));
     fs.mkdirSync(path.join(box.home, 'uv-0.0.1'));
@@ -933,7 +933,7 @@ test('--remove-runtime keeps the images, --remove-images removes only them', { s
     assert.match(runtime.out, new RegExp(`Kept in ${box.home}: images`));
 
     // What was removed is put back by the next run.
-    assert.equal(box.run(['--setup-only']).status, 0);
+    assert.equal(box.run(['--prepare']).status, 0);
     assert.ok(fs.existsSync(path.join(box.home, `toil-${TESTED_TOIL_VERSION}`, '.complete')));
 
     const removed = box.run(['--remove-images']);
@@ -953,7 +953,7 @@ test('--remove-runtime keeps the images, --remove-images removes only them', { s
 
     // Images kept elsewhere are not this script's to delete.
     const own = box.at('my images');
-    assert.equal(box.run(['--setup-only'], { env: { CWL_SINGULARITY_CACHE: own } }).status, 0);
+    assert.equal(box.run(['--prepare'], { env: { CWL_SINGULARITY_CACHE: own } }).status, 0);
     assert.equal(fs.readdirSync(own).filter((name) => name.endsWith('.sif')).length, IMAGES.length);
     assert.equal(fs.existsSync(path.join(box.home, 'images')), false);
     const kept = box.run(['--remove-images'], { env: { CWL_SINGULARITY_CACHE: own } });
@@ -966,7 +966,7 @@ test(
     { skip: SKIP },
     async (t) => {
         const box = sandbox(t);
-        const failed = box.run(['--setup-only'], { env: { STUB_PULL_FAILS: '1' } });
+        const failed = box.run(['--prepare'], { env: { STUB_PULL_FAILS: '1' } });
         assert.equal(failed.status, 1);
         assert.match(
             failed.err,
@@ -980,7 +980,7 @@ test(
         fs.mkdirSync(lock);
         fs.writeFileSync(path.join(lock, 'pid'), '999999\n');
         fs.writeFileSync(path.join(lock, 'host'), `${os.hostname()}\n`);
-        const run = box.run(['--setup-only']);
+        const run = box.run(['--prepare']);
         assert.equal(run.status, 0, run.all);
         assert.equal(fs.existsSync(lock), false);
 
@@ -989,7 +989,7 @@ test(
             path.join(invalid, 'run_workflow.sh'),
             generateRunWorkflowSh('demo', INPUTS, ['fsl image; rm -rf ~']),
         );
-        const refused = box.run(['--setup-only'], { crate: invalid });
+        const refused = box.run(['--prepare'], { crate: invalid });
         assert.equal(refused.status, 1);
         assert.match(
             refused.err,
@@ -1061,7 +1061,7 @@ test('an input that was left unset is named before anything starts', { skip: SKI
 
     // Preparing does not need the inputs yet.
     box.forgetCalls();
-    const setup = box.run(['--setup-only'], { env: unset });
+    const setup = box.run(['--prepare'], { env: unset });
     assert.equal(setup.status, 0, setup.all);
     assert.deepEqual(box.calls('cwltool'), [['--disable-color', '--validate', 'workflows/demo.cwl']]);
 
@@ -1080,7 +1080,7 @@ test('an input that was left unset is named before anything starts', { skip: SKI
 
     // A continued run keeps the inputs it was started with, so they are not checked again.
     box.forgetCalls();
-    const continued = box.run(['--local', '--restart'], { env: unset });
+    const continued = box.run(['--local', '--continue'], { env: unset });
     assert.equal(continued.status, 0, continued.all);
     assert.deepEqual(box.calls('cwltool'), [['--disable-color', '--validate', 'workflows/demo.cwl']]);
     assert.ok(runnerCall(box).includes('--restart'));
@@ -1153,8 +1153,8 @@ test('what a new run does about an unfinished one follows the flag, then the set
         return failed;
     };
 
-    // No job store: a new run with no flag or --fresh, an error with --restart.
-    let run = attempt(['--restart']);
+    // No job store: a new run with no flag or --fresh, an error with --continue.
+    let run = attempt(['--continue']);
     assert.equal(run.status, 1);
     assert.match(run.err, /Error: there is nothing to continue/);
     assert.deepEqual(box.calls('toil-cwl-runner'), []);
@@ -1168,14 +1168,14 @@ test('what a new run does about an unfinished one follows the flag, then the set
     assert.ok(fs.existsSync(jobStore));
     assert.match(
         failed.out,
-        /The workflow did not finish: toil-cwl-runner ended with status 3 after [\s\S]*continue with:\n {2}bash run_workflow\.sh --restart\nA continued run keeps the inputs it was started with\. For changes to\nworkflows\/demo_job\.yml or to the workflow to take effect, start over:\n {2}bash run_workflow\.sh --fresh\n/,
+        /The workflow did not finish: toil-cwl-runner ended with status 3 after [\s\S]*continue with:\n {2}bash run_workflow\.sh --continue\nA continued run keeps the inputs it was started with\. For changes to\nworkflows\/demo_job\.yml or to the workflow to take effect, start over:\n {2}bash run_workflow\.sh --fresh\n/,
     );
     assert.equal(box.state().outcome, 'failed');
     assert.equal(box.state().exit_status, '3');
 
     assert.match(
         box.run(['--status']).out,
-        /FAILED after [\s\S]*After fixing the cause, continue with:\n {2}bash run_workflow\.sh --restart\n/,
+        /FAILED after [\s\S]*After fixing the cause, continue with:\n {2}bash run_workflow\.sh --continue\n/,
     );
 
     // Job store present, no flag, nothing set: stop and explain both.
@@ -1183,15 +1183,15 @@ test('what a new run does about an unfinished one follows the flag, then the set
     assert.equal(run.status, 1);
     assert.match(
         run.out,
-        /did not finish[\s\S]*bash run_workflow\.sh --restart[\s\S]*bash run_workflow\.sh --fresh[\s\S]*Nothing was started\./,
+        /did not finish[\s\S]*bash run_workflow\.sh --continue[\s\S]*bash run_workflow\.sh --fresh[\s\S]*Nothing was started\./,
     );
     assert.deepEqual(box.calls(), [], 'nothing is set up or cleaned for it');
     assert.ok(fs.existsSync(jobStore));
 
-    // --restart keeps the job store and tells Toil to continue.
+    // --continue keeps the job store and tells Toil to continue.
     fs.writeFileSync(path.join(jobStore, 'kept'), '');
     box.runnerEndsWith(4);
-    run = attempt(['--restart']);
+    run = attempt(['--continue']);
     assert.equal(run.status, 4);
     let words = runnerCall(box);
     assert.deepEqual(words.slice(words.indexOf('--jobStore'), words.indexOf('--jobStore') + 3), [
@@ -1212,7 +1212,7 @@ test('what a new run does about an unfinished one follows the flag, then the set
     assert.equal(fs.existsSync(jobStore), false, 'a run that succeeds leaves no job store');
 
     // The setting decides when no flag is given, and a flag decides over the setting.
-    const resumes = box.crate('resumes', { settings: { onUnfinishedRun: 'restart' } });
+    const resumes = box.crate('resumes', { settings: { onUnfinishedRun: 'continue' } });
     failRun(resumes);
     run = attempt([], resumes);
     assert.equal(run.status, 0, run.all);
@@ -1234,7 +1234,7 @@ test('what a new run does about an unfinished one follows the flag, then the set
     assert.deepEqual(box.calls('toil'), [['clean', path.join(startsOver, '.toil_jobstore')]]);
     assert.equal(runnerCall(box).includes('--restart'), false);
     failRun(startsOver);
-    run = attempt(['--restart'], startsOver);
+    run = attempt(['--continue'], startsOver);
     assert.ok(runnerCall(box).includes('--restart'));
     assert.deepEqual(box.calls('toil'), []);
 });
@@ -1252,7 +1252,7 @@ test('a run that ended before Toil kept anything is started again, not continued
         failed.out,
         /The workflow did not finish: toil-cwl-runner ended with status 1 after .*\n {2}What Toil reported: {2}.*\/logs\/leader\.log\nNothing of this run was kept to continue \(there is no \.toil_jobstore\)\. After\nfixing the cause, start the workflow again with:\n {2}bash run_workflow\.sh\n/,
     );
-    assert.doesNotMatch(failed.out, /--restart|--fresh/, 'it does not offer what the script would refuse');
+    assert.doesNotMatch(failed.out, /--continue|--fresh/, 'it does not offer what the script would refuse');
     assert.equal(box.state().outcome, 'failed');
 
     const status = box.run(['--status']);
@@ -1260,10 +1260,10 @@ test('a run that ended before Toil kept anything is started again, not continued
         status.out,
         /FAILED after .*\ntoil-cwl-runner ended with status 1 and kept nothing to continue\.\nAfter fixing the cause, start the workflow again with:\n {2}bash run_workflow\.sh\n/,
     );
-    assert.doesNotMatch(status.out, /--restart/);
+    assert.doesNotMatch(status.out, /--continue/);
 
-    // What the advice names is what works: --restart is refused, a plain run starts.
-    const refused = box.run(['--local', '--restart']);
+    // What the advice names is what works: --continue is refused, a plain run starts.
+    const refused = box.run(['--local', '--continue']);
     assert.equal(refused.status, 1);
     assert.match(refused.err, /Error: there is nothing to continue/);
     box.runnerEndsWith(0);
@@ -1282,14 +1282,14 @@ test('a run that ended before Toil kept anything is started again, not continued
         stopped.out,
         /The run has stopped\. It had kept nothing to continue\.\n[\s\S]*Start it again with: {2}bash run_workflow\.sh\n$/,
     );
-    assert.doesNotMatch(stopped.out, /--restart|--fresh/);
+    assert.doesNotMatch(stopped.out, /--continue|--fresh/);
     assert.equal(box.state().outcome, 'stopped');
     const stoppedStatus = box.run(['--status']).out;
     assert.match(
         stoppedStatus,
         /Stopped after .*\nIt had kept nothing to continue\. Start it again with: {2}bash run_workflow\.sh\n/,
     );
-    assert.doesNotMatch(stoppedStatus, /--restart/);
+    assert.doesNotMatch(stoppedStatus, /--continue/);
     assert.match(
         fs.readFileSync(path.join(box.bundle, 'logs', 'leader.log'), 'utf8'),
         /The workflow was stopped after .*\. It had kept nothing to continue\.\nStart it again with: {2}bash run_workflow\.sh\n/,
@@ -1308,7 +1308,7 @@ test('a run that ended before Toil kept anything is started again, not continued
         gone,
         /Not running: its process is gone and it recorded no end \(it was killed, or the\nmachine was restarted\)\. It had kept nothing to continue\. Start it again with:\n {2}bash run_workflow\.sh\n/,
     );
-    assert.doesNotMatch(gone, /--restart/);
+    assert.doesNotMatch(gone, /--continue/);
 });
 
 test(
@@ -1317,10 +1317,10 @@ test(
     async (t) => {
         const box = sandbox(t);
         box.runnerEndsWith(2);
-        assert.equal(box.run(['--local', '--results', 'first place']).status, 2);
+        assert.equal(box.run(['--local', '--outdir', 'first place']).status, 2);
         box.runnerEndsWith(0);
         box.forgetCalls();
-        const run = box.run(['--restart']);
+        const run = box.run(['--continue']);
         assert.equal(run.status, 0, run.all);
         const words = runnerCall(box);
         assert.equal(valueAfter(words, '--outdir'), path.join(box.bundle, 'first place'));
@@ -1365,7 +1365,7 @@ test(
         assert.match(status.out, /The end of .*leader\.log:\n[\s\S]* {2}stand-in runner: started\n/);
 
         // A second run, and a setup that would pull the ground from under it, are refused.
-        for (const args of [[], ['--restart'], ['--fresh'], ['--local']]) {
+        for (const args of [[], ['--continue'], ['--fresh'], ['--local']]) {
             const second = box.run(args);
             assert.equal(second.status, 1, args.join(' '));
             assert.match(
@@ -1408,7 +1408,7 @@ test(
         const after = box.run(['--status']);
         assert.match(
             after.out,
-            /Finished: the workflow FAILED after 0h 00m \d\ds[\s\S]*toil-cwl-runner ended with status 5\.[\s\S]*bash run_workflow\.sh --restart/,
+            /Finished: the workflow FAILED after 0h 00m \d\ds[\s\S]*toil-cwl-runner ended with status 5\.[\s\S]*bash run_workflow\.sh --continue/,
         );
         assert.match(
             after.out,
@@ -1419,7 +1419,7 @@ test(
         // Continuing it in the background, to a good end.
         box.runnerEndsWith(0);
         box.forgetCalls();
-        assert.equal(box.run(['--restart']).status, 0);
+        assert.equal(box.run(['--continue']).status, 0);
         const good = await box.finished();
         assert.equal(good.outcome, 'succeeded');
         assert.equal(good.exit_status, '0');
@@ -1447,7 +1447,7 @@ test('--stop ends a background run through Toil and records that it was stopped'
     assert.equal(stopped.status, 0, stopped.all);
     assert.match(
         stopped.out,
-        /The run has stopped\. What it had completed is kept\.[\s\S]*squeue -u "\$USER"[\s\S]*--restart/,
+        /The run has stopped\. What it had completed is kept\.[\s\S]*squeue -u "\$USER"[\s\S]*--continue/,
     );
     assert.deepEqual(
         box.calls('toil-cwl-runner-ended'),
@@ -1461,7 +1461,7 @@ test('--stop ends a background run through Toil and records that it was stopped'
     assert.equal(state.outcome, 'stopped');
     assert.equal(state.exit_status, '1');
     assert.ok(fs.existsSync(path.join(box.bundle, '.toil_jobstore')), 'the job store is kept');
-    assert.match(box.run(['--status']).out, /Stopped after [\s\S]*--restart/);
+    assert.match(box.run(['--status']).out, /Stopped after [\s\S]*--continue/);
 
     // A leader that was killed outright leaves a run that is neither active nor ended.
     box.forgetCalls();
@@ -1514,10 +1514,10 @@ test('--help lists the options, the inputs and the folders in use, and starts no
         const help = box.run(['--local', flag]);
         assert.equal(help.status, 0, help.all);
         for (const option of [
-            '--setup-only',
-            '--restart',
+            '--prepare',
+            '--continue',
             '--fresh',
-            '--results DIR',
+            '--outdir DIR',
             '--local',
             '--foreground',
             '--detach',
@@ -1534,7 +1534,7 @@ test('--help lists the options, the inputs and the folders in use, and starts no
         assert.ok(help.out.includes(`  ${path.join(box.home, 'images')}\n`));
     }
     assert.match(
-        box.run(['--help', '--results', '/elsewhere']).out,
+        box.run(['--help', '--outdir', '/elsewhere']).out,
         /Results folder: {13}\/elsewhere {2}\(from the command line\)/,
     );
     assert.deepEqual(box.calls(), []);

@@ -1,23 +1,24 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { placeTooltipBeside } from '../utils/tooltipPlacement.js';
 import '../styles/workflowMenuItem.css';
 
 const TOOLTIP_DELAY_MS = 250;
 
 function ModalityTooltip({ children, name, description }) {
     const [isHovered, setIsHovered] = useState(false);
-    const [tooltipPos, setTooltipPos] = useState({ top: 0, left: 0 });
     const elementRef = useRef(null);
+    const tooltipRef = useRef(null);
     const tooltipTimer = useRef(null);
 
+    // The tooltip is placed once it is in the page, when its size is known, and
+    // before it is painted: beside the heading, all of it on screen.
+    useLayoutEffect(() => {
+        if (!isHovered || !tooltipRef.current || !elementRef.current) return;
+        placeTooltipBeside(tooltipRef.current, elementRef.current.getBoundingClientRect());
+    });
+
     const handleMouseEnter = () => {
-        if (elementRef.current) {
-            const rect = elementRef.current.getBoundingClientRect();
-            setTooltipPos({
-                top: rect.top + rect.height / 2,
-                left: rect.right + 10,
-            });
-        }
         if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
         tooltipTimer.current = setTimeout(() => setIsHovered(true), TOOLTIP_DELAY_MS);
     };
@@ -46,14 +47,7 @@ function ModalityTooltip({ children, name, description }) {
             {isHovered &&
                 description &&
                 createPortal(
-                    <div
-                        className="workflow-tooltip"
-                        style={{
-                            top: tooltipPos.top,
-                            left: tooltipPos.left,
-                            transform: 'translateY(-50%)',
-                        }}
-                    >
+                    <div ref={tooltipRef} className="workflow-tooltip">
                         <div className="tooltip-section tooltip-fullname">
                             <span className="tooltip-text">{name}</span>
                         </div>

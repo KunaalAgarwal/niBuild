@@ -10,7 +10,7 @@ import {
     dummyNodes,
 } from '../utils/toolAnnotations';
 import { useCustomWorkflowsContext } from '../context/CustomWorkflowsContext.jsx';
-import { getStandardTemplateMenuNodes } from '../data/standardTemplates.js';
+import { getStandardTemplateMenuNodes, groupTemplateMenuNodes } from '../data/standardTemplates.js';
 import '../styles/workflowMenu.css';
 
 // VS Code–style chevron: points right when collapsed, rotates 90° when expanded.
@@ -89,10 +89,12 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
 
     // The I/O section: the static dummy nodes (Input / Output / BIDS Input)
     // followed by a "Standard Templates" sub-group — one draggable node per
-    // template variant. `ioNodes` is the flattened union used for drag lookup
-    // and search; the two halves render as separate sub-groups below. Stable
-    // for the component's lifetime — derived entirely from module data.
+    // template variant, in collapsible groups by family and, inside a family,
+    // by what the file is. `ioNodes` is the flattened union used for drag
+    // lookup and search; the two halves render as separate sub-groups below.
+    // Stable for the component's lifetime — derived entirely from module data.
     const templateMenuNodes = useMemo(() => getStandardTemplateMenuNodes(), []);
+    const templateGroups = useMemo(() => groupTemplateMenuNodes(templateMenuNodes), [templateMenuNodes]);
     const ioNodes = useMemo(() => [...dummyNodes['I/O'], ...templateMenuNodes], [templateMenuNodes]);
 
     const handleDragStart = useCallback(
@@ -424,6 +426,7 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
                                 keyPoints: r.tool.keyPoints,
                                 typicalUse: r.tool.typicalUse,
                                 docUrl: r.tool.docUrl,
+                                links: r.tool.links,
                             }}
                             onDragStart={
                                 r.isSavedEntry
@@ -575,22 +578,53 @@ function WorkflowMenu({ onEditWorkflow, onDeleteWorkflow }) {
                                         </div>
                                         <div className="subsection">
                                             <div className="subsection-header">Standard Templates</div>
-                                            <div className="subsection-tools">
-                                                {templateMenuNodes.map((tool, index) => (
-                                                    <WorkflowMenuItem
-                                                        key={`tpl-${index}`}
-                                                        name={tool.name}
-                                                        toolInfo={{
-                                                            fullName: tool.fullName,
-                                                            function: tool.function,
-                                                            typicalUse: tool.typicalUse,
-                                                        }}
-                                                        onDragStart={(event, name) =>
-                                                            handleDragStart(event, name, true)
-                                                        }
-                                                    />
-                                                ))}
-                                            </div>
+                                            {templateGroups.map(({ family, count, kinds }) => {
+                                                const familyKey = `Templates::${family}`;
+                                                const isFamilyExpanded = expandedSections[familyKey];
+                                                return (
+                                                    <div key={familyKey} className="library-section">
+                                                        <div
+                                                            className="library-header template-family-header"
+                                                            onClick={() => toggleSection(familyKey)}
+                                                        >
+                                                            <Chevron expanded={isFamilyExpanded} />
+                                                            <span className="library-name">{family}</span>
+                                                            <span className="tool-count">{count}</span>
+                                                        </div>
+
+                                                        {isFamilyExpanded && (
+                                                            <div className="library-tools">
+                                                                {kinds.map(({ kind, label, nodes }) => (
+                                                                    <div key={kind} className="subsection">
+                                                                        <div className="subsection-header">{label}</div>
+                                                                        <div className="subsection-tools">
+                                                                            {nodes.map((tool) => (
+                                                                                <WorkflowMenuItem
+                                                                                    key={`tpl-${tool.templateId}`}
+                                                                                    name={tool.name}
+                                                                                    toolInfo={{
+                                                                                        fullName: tool.fullName,
+                                                                                        function: tool.function,
+                                                                                        typicalUse: tool.typicalUse,
+                                                                                        links: tool.links,
+                                                                                    }}
+                                                                                    onDragStart={(event, name) =>
+                                                                                        handleDragStart(
+                                                                                            event,
+                                                                                            name,
+                                                                                            true,
+                                                                                        )
+                                                                                    }
+                                                                                />
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                 )}

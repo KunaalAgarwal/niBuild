@@ -56,7 +56,7 @@ export const BASELINE_STEP_MEMORY_GB = 4;
 export const DEFAULT_RESULTS_DIR = 'results';
 
 /** What an exported workflow does when it finds a previous run that did not finish. */
-export const UNFINISHED_RUN_POLICIES = ['ask', 'restart', 'fresh'];
+export const UNFINISHED_RUN_POLICIES = ['ask', 'continue', 'fresh'];
 
 /** A Slurm partition or account: one word that needs no quoting. */
 const SCHEDULER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.@:,+/-]{0,63}$/;
@@ -299,7 +299,7 @@ export function toilOptionValue({ flag, value }) {
  *     stepCores, stepMemoryGB,                       defaults for every step
  *     partition, account, stepTime,                  the Slurm jobs of the steps
  *     resultsDir,                                    where the results go ("results" when unset)
- *     onUnfinishedRun: 'restart' | 'fresh',          unset means "ask"
+ *     onUnfinishedRun: 'continue' | 'fresh',          unset means "ask"
  *     setup: 'line\nline',                           commands run before the workflow
  *     env: [{ name, value }],                        exported before the workflow
  *     toilOptions: [{ flag, value: string | true }], true marks a switch (see toilOptionValue)
@@ -736,7 +736,7 @@ function wordsOfToilOption({ flag, value }) {
  *     resultsDir,       the results folder as a bash word (a relative path is
  *                       read from the bundle folder by the script)
  *     resultsDirText,   the results folder as it was typed, for text to read
- *     onUnfinishedRun,  'ask', 'restart' or 'fresh'
+ *     onUnfinishedRun,  'ask', 'continue' or 'fresh'
  *   }
  */
 export function runScriptSections(execution) {

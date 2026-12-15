@@ -1,5 +1,7 @@
-// Verify that the browser stages real assets once per ID, preserves a collapsed
-// custom graph, and rejects a deployment returning its HTML fallback for an image.
+// Verify that the browser stages real assets once per ID, with the license text
+// of their template and their version in the workflow summary, preserves a
+// collapsed custom graph, and rejects a deployment returning its HTML fallback
+// for an image.
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -13,6 +15,12 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN |
 const temp = await mkdtemp(join(tmpdir(), 'nibuild-template-'));
 try {
     const page = await pageFor(browser, 'template-test');
+    // A template is read from this copy of niBuild: nothing is asked of TemplateFlow.
+    const askedOfTemplateFlow = [];
+    await page.route('https://templateflow.s3.amazonaws.com/**', (route) => {
+        askedOfTemplateFlow.push(route.request().url());
+        return route.abort();
+    });
     const call = (name, args) =>
         page.evaluate(([name, args]) => window.niBuild.call(name, args), ['nibuild_' + name, args]);
     const { catalogVersion } = await call('list_templates', {});
@@ -51,17 +59,29 @@ try {
     assert.ok(receipt.artifactId, JSON.stringify(receipt.error));
     const bytes = await download(page, () => page.getByRole('link', { name: /Download .*crate.zip/ }).click());
     const archive = await JSZip.loadAsync(bytes);
-    const staged = archive.file('additional_inputs/' + template.filename);
+    const staged = archive.file('data/' + template.filename);
     assert.deepEqual(
         gunzipSync(await staged.async('nodebuffer')),
         gunzipSync(await readFile(new URL('../../public/templates/' + template.filename, import.meta.url))),
     );
-    assert.equal(
-        Object.values(archive.files).filter((e) => e.name.startsWith('additional_inputs/') && !e.dir).length,
-        1,
+    // The image once, though two nodes name it, and beside it the license text of its template.
+    assert.deepEqual(
+        Object.values(archive.files)
+            .filter((e) => e.name.startsWith('data/') && !e.dir)
+            .map((e) => e.name)
+            .sort(),
+        ['data/' + template.filename, 'data/licenses/MNI152NLin6Asym.txt'].sort(),
+    );
+    // Which version of which TemplateFlow file it is, is said in the summary of the workflow.
+    const summary = await archive.file('workflow_summary.md').async('string');
+    assert.ok(summary.includes('- File: `' + template.filename + '`: '), 'the summary lists the template');
+    assert.ok(
+        summary.includes('  - Address: ' + template.sourceUrl + '\n'),
+        'the summary gives the address of the version',
     );
     assert.equal(JSON.parse(await archive.file('nibuild-workflow.json').async('string')).graph.nodes[2].kind, 'custom');
     assert.deepEqual((await checkCrate(bytes, temp, 'export')).cwl, compiled.cwl);
+    assert.deepEqual(askedOfTemplateFlow, [], 'an export of templates asks nothing of TemplateFlow');
     await page.route('**/templates/' + template.filename, (r) =>
         r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html></html>' }),
     );

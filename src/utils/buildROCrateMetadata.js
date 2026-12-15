@@ -5,6 +5,7 @@
  * Returns a JSON string — no external dependencies needed.
  */
 import { runScriptSections } from './executionSettings.js';
+import { licenseTerms, templateCitations, templateSideFiles } from './templateAttribution.js';
 import { TESTED_TOIL_VERSION, TOIL_PINNED_CWLTOOL } from './workflowTemplates.js';
 
 /* ========== URL constants ========== */
@@ -155,13 +156,13 @@ function buildSupportEntities(runFiles, resultsDir) {
             '@type': 'File',
             name: 'Workflow summary',
             description:
-                'Human-readable summary of the workflow: its nodes with their parameters, images and resources, the edges, and how it is set up to run',
+                'Human-readable summary of the workflow: its nodes with their parameters, images and resources, the reference templates it holds, the edges, and how it is set up to run',
             encodingFormat: 'text/markdown',
         },
     ];
 
     entities.push({
-        '@id': 'additional_inputs/',
+        '@id': 'data/',
         '@type': 'Dataset',
         name: 'Additional inputs',
         description:
@@ -176,20 +177,123 @@ function buildSupportEntities(runFiles, resultsDir) {
     return entities;
 }
 
-/** Build entities for standard reference templates staged into additional_inputs/. */
+/**
+ * The files a crate holds for its reference templates, as paths in the crate:
+ * the templates and what goes along with them (label tables, license texts).
+ * `standardTemplates` are the templates the export staged.
+ */
+function templateCrateFiles(standardTemplates) {
+    return [
+        ...standardTemplates.map((tpl) => `data/${tpl.filename}`),
+        ...templateSideFiles(standardTemplates).map((file) => `data/${file.filename}`),
+    ];
+}
+
+/**
+ * Build entities for the reference templates staged into data/.
+ *
+ * A template is recorded as the exact file it is: the address of its version
+ * in TemplateFlow's storage (`url`), the version id (`version`), its size and
+ * its SHA-256 (`identifier`, as for a container image). Its license is an
+ * entity of its own: the license text in the crate where TemplateFlow
+ * publishes one, the license's web page otherwise. What the license allows is
+ * said there, in a sentence.
+ */
 function buildStandardTemplateEntities(standardTemplates) {
-    return standardTemplates.map((tpl) => {
-        const entity = {
-            '@id': `additional_inputs/${tpl.filename}`,
+    if (standardTemplates.length === 0) return [];
+    const entities = [];
+    const licenses = new Map(); // '@id' → entity, for the licenses that are not a file of the crate
+    const papers = new Map(); // link → citation in words
+
+    /** The '@id' of a template's license, or null when its template names none and publishes no text. */
+    const licenseOf = (tpl) => {
+        const info = tpl.licenseInfo;
+        if (info?.file) return `data/${info.file.filename}`;
+        if (!info?.id) return null;
+        const id = info.url || `#license-${info.id}`;
+        if (!licenses.has(id)) {
+            const note = licenseTerms(info);
+            licenses.set(id, {
+                '@id': id,
+                '@type': 'CreativeWork',
+                name: info.label,
+                identifier: info.id,
+                ...(note && { description: note }),
+            });
+        }
+        return id;
+    };
+
+    for (const tpl of standardTemplates) {
+        const { source, staged = {} } = tpl;
+        const what = [tpl.family, tpl.modality, tpl.resolution].filter(Boolean).join(', ');
+        // The file as it is in the crate: the version's own bytes, which the export checked.
+        const size = staged.size ?? source.size;
+        const sum = staged.sha256 ?? source.sha256;
+        const license = licenseOf(tpl);
+        const remarks = [
+            `Standard reference template (${what}): the file ${source.path} of TemplateFlow.`,
+            tpl.atlas && `It is part of the atlas ${tpl.atlas.name || tpl.atlas.id}.`,
+            staged.repacked &&
+                'The exporting server unpacked it and niBuild packed it again, so the image is that version and the packed bytes are not.',
+            tpl.licenseInfo?.note,
+        ];
+        entities.push({
+            '@id': `data/${tpl.filename}`,
             '@type': 'File',
             name: tpl.label || tpl.filename,
-            description: `Standard reference template (${tpl.family}, ${tpl.modality}, ${tpl.resolution})`,
-        };
-        if (tpl.license) entity.license = tpl.license;
-        if (tpl.citation) entity.citation = tpl.citation;
-        if (tpl.source?.url) entity.url = { '@id': tpl.source.url };
-        return entity;
-    });
+            description: remarks.filter(Boolean).join(' '),
+            ...(size != null && { contentSize: String(size) }),
+            ...(sum && { identifier: `sha256:${sum}` }),
+            ...(source.versionId && { version: source.versionId }),
+            ...(source.lastModified && { dateModified: source.lastModified }),
+            ...(source.url && { url: { '@id': source.url } }),
+            ...(license && { license: { '@id': license } }),
+            citation: templateCitations(tpl, papers),
+        });
+    }
+
+    for (const file of templateSideFiles(standardTemplates)) {
+        if (file.role === 'license') {
+            const note = licenseTerms(file.license);
+            // A text of its own goes with every file of the template that is under that license.
+            const whose = file.own
+                ? `files of the ${file.template} template that have a license of their own`
+                : `the ${file.template} template`;
+            entities.push({
+                '@id': `data/${file.filename}`,
+                '@type': 'File',
+                name: file.license.id ? `${file.license.label}: the license of ${whose}` : `License of ${whose}`,
+                ...(file.license.id && { identifier: file.license.id }),
+                description: [
+                    file.own
+                        ? 'The license text that TemplateFlow publishes with the template for the files under this license.'
+                        : 'The license text that TemplateFlow publishes beside the template.',
+                    note,
+                ]
+                    .filter(Boolean)
+                    .join(' '),
+                encodingFormat: 'text/plain',
+                ...(file.url && { url: { '@id': file.url } }),
+            });
+        } else {
+            const license = licenseOf(file.template);
+            entities.push({
+                '@id': `data/${file.filename}`,
+                '@type': 'File',
+                name: file.filename,
+                description: `Goes with ${file.template.filename}: the file ${file.path} of TemplateFlow.`,
+                ...(file.size != null && { contentSize: String(file.size) }),
+                ...(file.versionId && { version: file.versionId }),
+                ...(file.url && { url: { '@id': file.url } }),
+                ...(license && { license: { '@id': license } }),
+            });
+        }
+    }
+
+    entities.push(...licenses.values());
+    for (const [link, words] of papers) entities.push({ '@id': link, '@type': 'ScholarlyArticle', name: words });
+    return entities;
 }
 
 /** Build entities for BIDS integration files. */
@@ -258,8 +362,8 @@ export function buildROCrateMetadata({
         { '@id': 'workflow_summary.md' },
         ...runFiles.map((f) => ({ '@id': f })),
         ...toolCWLPaths.map((p) => ({ '@id': p })),
-        { '@id': 'additional_inputs/' },
-        ...standardTemplates.map((tpl) => ({ '@id': `additional_inputs/${tpl.filename}` })),
+        { '@id': 'data/' },
+        ...templateCrateFiles(standardTemplates).map((path) => ({ '@id': path })),
         ...bidsFiles.map((path) => ({ '@id': path })),
         ...(hasBIDS ? [{ '@id': 'resolve_bids.py' }] : []),
     ];

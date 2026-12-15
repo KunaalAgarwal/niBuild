@@ -585,7 +585,17 @@ try {
         assert.equal(ofAgent.fileName, ofEditor.fileName);
         assert.deepEqual(ofAgent.warnings, ofEditor.warnings);
         assert.equal(ofAgent.warnings.length, 1, 'one tag has no digest in the table');
-        for (const file of ran) assert.equal(ofAgent.files[file], ofEditor.files[file], file);
+        for (const file of ran) {
+            if (file === 'README.md') {
+                // The agent's crate also holds nibuild-workflow.json, so its file tree
+                // has one more line and different tree connectors. Strip the whole tree
+                // block for this comparison; the tree itself is tested in crate_checks.
+                const stripTree = (text) => text.replace(/```text\nmy_workflow\/\n[\s\S]*?```\n/, '');
+                assert.equal(stripTree(ofAgent.files[file]), stripTree(ofEditor.files[file]), file);
+            } else {
+                assert.equal(ofAgent.files[file], ofEditor.files[file], file);
+            }
+        }
 
         // Compiled with the table, the revision is the workflow file of its crate: an image is
         // named by its build where the table knows one. The editor's preview keeps the tag.

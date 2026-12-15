@@ -516,7 +516,7 @@ export function buildCWLWorkflowObject(graph) {
     const bidsEdges = graph.edges.filter((e) => bidsNodeIds.has(e.source));
 
     // Extract Standard Template nodes — they generate workflow-level File inputs
-    // and pre-fill the job template with a relative path into additional_inputs/.
+    // and pre-fill the job template with a relative path into data/.
     const templateNodes = graph.nodes.filter((n) => n.data?.isStandardTemplate && getTemplateById(n.data.templateId));
     const templateNodeIds = new Set(templateNodes.map((n) => n.id));
     const templateEdges = graph.edges.filter((e) => templateNodeIds.has(e.source));
@@ -620,7 +620,7 @@ export function buildCWLWorkflowObject(graph) {
 
     // Generate workflow-level File inputs for Standard Templates consumed by
     // non-dummy nodes. The job template is pre-filled with a relative path
-    // pointing to the staged file under additional_inputs/.
+    // pointing to the staged file under data/.
     const consumedTemplates = new Map(); // templateId -> template registry entry
     for (const edge of templateEdges) {
         if (dummyNodeIds.has(edge.target)) continue;
@@ -637,7 +637,7 @@ export function buildCWLWorkflowObject(graph) {
         wf.inputs[templateId] = { type: 'File' };
         jobDefaults[templateId] = {
             class: 'File',
-            path: `../additional_inputs/${tpl.filename}`,
+            path: `../data/${tpl.filename}`,
         };
     }
 
@@ -679,7 +679,7 @@ export function buildCWLWorkflowObject(graph) {
 
     // Add Standard Template edges to the wired inputs map. Source is a
     // workflow-level input named after the templateId; the job YAML carries
-    // the relative path to the staged file under additional_inputs/.
+    // the relative path to the staged file under data/.
     for (const edge of templateEdges) {
         const mappings = edge.data?.mappings || [];
         for (const m of mappings) {
